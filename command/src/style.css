@@ -1130,3 +1130,18 @@ button {
 .cmd-pio details { padding:.75rem 0; }
 .cmd-pio :focus-visible { outline:2px solid var(--calcite-color-brand); outline-offset:3px; }
 @media (max-width:700px) { .cmd-pio .section-toolbar calcite-button,.cmd-pio .button-row calcite-button { flex:1 1 100%; } }
+
+/* Caltrans camera still image and on-demand video in Details. */
+.camera-evidence img,
+.camera-evidence video {
+  display: block;
+  width: 100%;
+  max-height: 22rem;
+  object-fit: contain;
+  background: #0d1418;
+  border-radius: 4px;
+}
+.camera-evidence img[hidden],
+.camera-evidence video[hidden] { display: none; }
+#flood-zone-key { margin-top: .4rem; }
+#flood-zone-note { font-size: .85em; opacity: .85; }

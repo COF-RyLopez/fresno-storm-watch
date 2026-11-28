@@ -26,6 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
@@ -365,7 +366,9 @@ export function createCommandFeeds({
     careRoadIndex = [],
     watersheds,
     timeline,
-    mapContext;
+    mapContext,
+    cameraWatchlist,
+    cameraCatalog = null;
   const read = async (name) => {
     const r = await fetchImpl(new URL("data/" + name, baseUrl), {
       credentials: "omit",
@@ -472,6 +475,24 @@ export function createCommandFeeds({
         if (alive) {
           watersheds = w;
           timeline = t;
+        }
+      }),
+      job("County sandbag sites", async () => {
+        const next = sandbagConcerns(await read("county-sandbags-latest.json"));
+        if (alive) sources.sandbags = next;
+      }),
+      job("Caltrans cameras", async () => {
+        cameraWatchlist ??= await read("camera-watchlist.json");
+        try {
+          const r = await fetchImpl(CAMERA_FEED, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(25000) });
+          if (!r.ok) throw Error(`Caltrans HTTP ${r.status}`);
+          cameraCatalog = { ...(await r.json()), checkedAt: Date.now() };
+          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, null);
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "Camera catalog request timed out" : error.message || "Camera catalog unavailable";
+          // Keep the last catalog's places; availability turns to "check failed" and media links are withheld.
+          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, message);
+          throw Error(message);
         }
       }),
       job("Burn scars & city boundaries", async () => {
