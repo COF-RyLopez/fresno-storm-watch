@@ -107,11 +107,14 @@ Found in the classic app's modules with no matching module in Command (code sear
 - [x] Inundation scenario fly-to and in-map playback: Command links to `flood-scenario-3js.html`; in-map playback becomes the phase 4 scenario layer, not a classic port
 - [ ] Mission follow-up, planning questions: check against Command's Work follow-ups and the planning page before classic is deleted
 
-### Proposed drops (waiting on Ryan, 2026-11-28)
+### Dropped (Ryan, 2026-11-29)
 
-- [ ] Basemap gallery and Google Photorealistic 3D: the county scene replaces both
-- [ ] Waze reports: needs a private partner key; no current snapshot is published in the repo
-- [ ] Phone alert summary (NWS badge): Command's attention list already shows NWS alerts on phones
+- [x] Basemap gallery and Google Photorealistic 3D: the county scene replaces both. Deleted with classic, not ported
+
+### Port later (Ryan kept these, 2026-11-29)
+
+- [ ] Waze reports: needs the private partner key (`WAZE_FEED_URL`) and a published snapshot before Command can show them
+- [ ] Phone alert summary (NWS badge): a compact NWS count on Command's phone layout
 
 ### Also needed before classic is deleted
 
@@ -134,3 +137,4 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #165: Command defaults to the 3D county map on desktops, with automatic MapLibre fallback; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #164: weather delivery lab defaults to the 3D county map; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
+- 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
