@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
@@ -368,7 +368,10 @@ export function createCommandFeeds({
     timeline,
     mapContext,
     cameraWatchlist,
-    cameraCatalog = null;
+    cameraCatalog = null,
+    dwrCatalog,
+    dwrData = null,
+    dwrChecked = null;
   const read = async (name) => {
     const r = await fetchImpl(new URL("data/" + name, baseUrl), {
       credentials: "omit",
@@ -492,6 +495,20 @@ export function createCommandFeeds({
           const message = error.name === "TimeoutError" ? "Camera catalog request timed out" : error.message || "Camera catalog unavailable";
           // Keep the last catalog's places; availability turns to "check failed" and media links are withheld.
           if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, message);
+          throw Error(message);
+        }
+      }),
+      job("DWR flood-fight supplies", async () => {
+        dwrCatalog ??= await read("dwr-flood-fight.json");
+        try {
+          counties ??= await loadCounties(new URL("data/counties.geojson", baseUrl), fetchImpl);
+          dwrData = await loadDwrFloodFight({ catalog: dwrCatalog, county: counties.find(c => c.properties.GEOID === "06019"), fetchImpl });
+          dwrChecked = Date.now();
+          if (alive) sources.dwr = dwrConcerns(dwrData, { catalog: dwrCatalog, checked: dwrChecked });
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "DWR service request timed out" : error.message || "DWR services unavailable";
+          // Keep the last returned sites, marked as retained.
+          if (alive) sources.dwr = dwrConcerns(dwrData, { catalog: dwrCatalog, checked: dwrChecked, error: message });
           throw Error(message);
         }
       }),

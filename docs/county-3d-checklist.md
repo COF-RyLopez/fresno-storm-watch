@@ -90,9 +90,10 @@ Found in the classic app's modules with no matching module in Command (code sear
 - [x] Caltrans cameras with snapshots and video: the eight curated river-area cameras as map points and searchable records; Details shows the still image with its file time and plays HLS video on demand. Media is withheld when the catalog check fails or is overdue (PR #166)
 - [x] County sandbags and yards: every county sandbag record as a searchable reference with status, hours where the county page lists them, and an "Sandbag sites" overview on the map. Address-only sites are listed with a map gap, never an inferred point (PR #166)
 
+- [x] DWR flood-fight layers and supply planning: DWR flood-fight supply locations (with every reported inventory quantity and the inspection age) and DWR offices in Fresno County, read live from the dashboard's public services as searchable records with a "DWR flood-fight supplies" overview. A selected site shows nearby gauges on the map and reviewed road records in Nearby concerns (PR #167). Not carried over: Classic's 10/25/50 km river-area radius picker with WPC rainfall per area, and the background layers (levees, levee agencies, rivers, flood-fight regions, hydrologic regions). The levee service is already gone at DWR ("Service not found" in the catalog); Command has its own waterways and watersheds
+
 ### Port next (recommended order)
 
-- [ ] DWR flood-fight layers and supply planning (`data/dwr-flood-fight.json`, public; reference points like sandbags)
 - [ ] Release and gauge trends; reservoir watch summary; Pine Flat telemetry (evidence charts in Details for the Millerton and Pine Flat records; public USACE / USGS / HADS)
 - [ ] Power: facility and critical-site power review, power network and power-buildings maps (`data/power-network.json`, `data/power-buildings/`; Command already has PG&E/SCE outages)
 - [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps)
@@ -138,3 +139,4 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #164: weather delivery lab defaults to the 3D county map; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
 - 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
+- 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
