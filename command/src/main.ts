@@ -80,6 +80,13 @@ let showAll = false,
   pendingFit = false,
   lastEvidence = "";
 let burnContextPreference = true;
+// FEMA flood zones: off by default, loaded once on first use (thousands of polygons), drawn as map context only.
+let floodZonePreference = false,
+  floodZones: any = null,
+  floodZoneError = "",
+  floodZoneLoading: Promise<void> | undefined;
+let cameraView: { id: string; stop: () => void } | undefined;
+const referenceTools = moduleAt("command-reference");
 let referenceMatches: any[] = [],
   referenceResults = new Map<string, Concern>(),
   searchGeneration = 0,
@@ -412,7 +419,7 @@ function select(id: string) {
   }
   if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane(["alert", "burn-scar"].includes(clicked?.kind || "") && clicked?.features.length ? "map" : "details");
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
   }
 }
 $("search").onsubmit = (e) => {
@@ -689,6 +696,7 @@ function chart(e: any) {
 }
 function renderEvidence() {
   const c = current();
+  if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
   inspector.selection(c?.id??null);
   if (!c) {
     lastEvidence = "";
@@ -740,6 +748,7 @@ function renderEvidence() {
     out.append(guidance);
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
+  if (c.camera) out.append(cameraSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -876,6 +885,71 @@ function renderEvidence() {
     if (e.source && /^https?:\/\//.test(e.source))
       details.append(link(e.label + " source", e.source));
   out.append(details);
+}
+/** Caltrans still image (fetched, so the file time can be shown) and on-demand video. Refreshes only while shown. */
+function cameraSection(c: Concern) {
+  cameraView?.stop();
+  const cam = c.camera!, section = el("section", undefined, "camera-evidence");
+  section.append(el("h3", "Camera image"));
+  const img = el("img") as HTMLImageElement;
+  img.alt = `Caltrans highway camera: ${c.name}. Read the on-image timestamp; river visibility is unverified.`;
+  img.hidden = true;
+  const freshness = el("p", cam.usable ? "Loading the latest still image…" : `Media withheld · ${c.change}`, "quality");
+  const fileTime = el("p", "", "when");
+  const video = document.createElement("video");
+  video.controls = true; video.playsInline = true; video.hidden = true;
+  const videoStatus = el("p", "Video is on demand", "when");
+  let objectUrl = "", timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined,
+    image: { modified: number | null; loaded: number; error: string | null } | null = null, stopped = false, player: any;
+  const maxAge = Math.max(300_000, (cam.intervalMs || 60_000) * 3);
+  const paint = (tools: any) => {
+    const age = tools.cameraImageFreshness(image, Date.now(), maxAge);
+    freshness.textContent = age.label;
+    fileTime.textContent = image ? `Image file time ${image.modified ? date(image.modified) : "not supplied"} · loaded ${date(image.loaded)}` : "";
+  };
+  const refresh = async () => {
+    clearTimeout(timer);
+    if (stopped || !cam.usable || !cam.imageUrl) return;
+    const tools = await referenceTools;
+    if (document.hidden) { timer = setTimeout(refresh, 60_000); return; }
+    controller?.abort(); controller = new AbortController();
+    try {
+      const r = await fetch(cam.imageUrl, { credentials: "omit", cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) });
+      if (!r.ok) throw Error(`Image HTTP ${r.status}`);
+      if (!r.headers.get("content-type")?.startsWith("image/")) throw Error("Publisher did not return an image");
+      const url = URL.createObjectURL(await r.blob());
+      if (stopped) { URL.revokeObjectURL(url); return; }
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = url; img.src = url; img.hidden = false;
+      const modified = Date.parse(r.headers.get("last-modified") || "");
+      image = { modified: Number.isFinite(modified) ? modified : null, loaded: Date.now(), error: null };
+    } catch (e: any) {
+      if (stopped || e?.name === "AbortError") return;
+      image = { ...(image || { modified: null, loaded: Date.now() }), error: e?.message || "Image unavailable" };
+    }
+    paint(tools);
+    timer = setTimeout(refresh, Math.max(60_000, cam.intervalMs || 0));
+  };
+  const actions = el("div", undefined, "actions");
+  const refreshButton = button("Refresh image", () => void refresh());
+  refreshButton.disabled = !cam.usable || !cam.imageUrl;
+  const playButton = button("Play video", async () => {
+    const tools = await referenceTools;
+    player ??= tools.createCameraVideo(video, (message: string, active: boolean) => {
+      videoStatus.textContent = message; playButton.textContent = active ? "Stop video" : "Play video";
+    });
+    if (player.active) player.stop("Video stopped · still-image view");
+    else void player.play(cam.videoUrl);
+  });
+  playButton.disabled = !cam.usable || !cam.videoUrl;
+  actions.append(refreshButton, playButton);
+  section.append(img, freshness, fileTime, video, videoStatus, actions);
+  cameraView = { id: c.id, stop: () => {
+    stopped = true; clearTimeout(timer); controller?.abort(); player?.stop("Video stopped");
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  } };
+  void refresh();
+  return section;
 }
 function renderCoverage() {
   const target = $("coverage-list");
@@ -1021,7 +1095,9 @@ function updateMap() {
   $("burn-context-label").textContent = burnFailed || burnOld ? "Burn reference · check Coverage"
     : !burnFeatures.length ? "No burn areas returned · coverage unassessed" : "Burn areas · reference";
   const selectedBurns = new Set(c?.features.filter(f=>f.properties?.kind === "burn-scar").map(f=>f.properties.id));
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id].join("|"),counties:feeds.counties,
+  renderFloodZoneKey();
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked].join("|"),counties:feeds.counties,
+    floodZones:floodZonePreference?floodZones:null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
   $("context-note").textContent = feeds.mapContext ? `Recent mapped fires 2024–26 · reference checked ${date(Date.parse(feeds.mapContext.generatedAt))}. Coverage is incomplete. City boundaries: Census Jan. 1, 2026 reference.`
@@ -1234,6 +1310,50 @@ $("explore-burn-scars").onclick = () => {
   else notify("Burn-scar references have not loaded. Check Coverage & sources.");
 };
 $<HTMLInputElement>("show-burn-scars").onchange = () => {burnContextPreference=$<HTMLInputElement>("show-burn-scars").checked;updateMap();};
+$<HTMLInputElement>("show-flood-zones").onchange = () => setFloodZones($<HTMLInputElement>("show-flood-zones").checked);
+$("explore-flood-zones").onclick = () => {
+  setFloodZones(true);
+  pane("map");
+  void ensureMap().then(() => map?.focus([-120.92, 35.9, -118.36, 37.59], true));
+};
+$("explore-sandbags").onclick = () => {
+  if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
+  else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
+};
+$("explore-cameras").onclick = () => {
+  if (feeds.reference.some(r => r.id === "cameras")) select("cameras");
+  else notify("The camera list is still loading.");
+};
+function setFloodZones(on: boolean) {
+  floodZonePreference = on;
+  if (on && !floodZones && !floodZoneLoading) {
+    floodZoneError = "";
+    floodZoneLoading = referenceTools
+      .then(r => r.loadFloodZones())
+      .then(value => { floodZones = value; })
+      .catch((e: any) => { floodZoneError = e?.name === "TimeoutError" ? "FEMA flood zone request timed out" : e?.message || "FEMA flood zones unavailable"; })
+      .finally(() => { floodZoneLoading = undefined; renderFloodZoneKey(); updateMap(); });
+  }
+  renderFloodZoneKey();
+  updateMap();
+}
+function renderFloodZoneKey() {
+  $<HTMLInputElement>("show-flood-zones").checked = floodZonePreference;
+  $("flood-zone-key").hidden = !floodZonePreference;
+  if (!floodZonePreference) return;
+  if (!$("flood-zone-colors").childElementCount) {
+    for (const [label, color] of [["1% annual chance (special flood hazard area)", "#8f6fbe"], ["0.2% annual chance", "#dba64f"], ["Zone D · undetermined risk", "#aeb6bd"]]) {
+      const item = el("span", undefined, "legend-band"), swatch = el("i", undefined, "legend-swatch");
+      swatch.style.backgroundColor = color;
+      item.append(swatch, document.createTextNode(label));
+      $("flood-zone-colors").append(item);
+    }
+  }
+  $("flood-zone-note").textContent = floodZoneLoading ? "Loading FEMA flood zones for Fresno County…"
+    : floodZoneError ? `${floodZoneError}. Check the FEMA Map Service Center directly.`
+    : floodZones ? `${floodZones.features.length.toLocaleString("en-US")} mapped zones${floodZones.limited ? " (first part only; coverage incomplete)" : ""} · loaded ${date(floodZones.checked)}. Effective FEMA maps via Esri Living Atlas, simplified for display. A planning reference, not a flood forecast or current extent; other zones are not shown.`
+    : "";
+}
 const collector = data.createCommandFeeds({
   baseUrl: root,
   onChange: (value: FeedState) => {

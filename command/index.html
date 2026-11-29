@@ -134,6 +134,9 @@
               Pine Flat <span>Kings River</span>
             </button>
             <button id="explore-burn-scars">Burn scars &amp; rainfall</button>
+            <button id="explore-flood-zones">FEMA flood zones</button>
+            <button id="explore-sandbags">Sandbag sites</button>
+            <button id="explore-cameras">River-area cameras</button>
           </div>
           <calcite-block class="coverage" collapsible heading="Coverage &amp; sources">
             <p id="coverage-title">Coverage &amp; sources</p>
@@ -235,6 +238,11 @@
                 <dt class="key-gauge" aria-hidden="true"></dt><dd>Gauge level &amp; trend — tap for readings</dd>
               </dl>
               <label><input id="show-burn-scars" type="checkbox"> Recent fire perimeters</label>
+              <label><input id="show-flood-zones" type="checkbox"> FEMA flood zones (planning reference)</label>
+              <div id="flood-zone-key" hidden>
+                <div id="flood-zone-colors"></div>
+                <p id="flood-zone-note"></p>
+              </div>
               <calcite-block collapsible heading="Gauge thresholds &amp; reference outlines">
                 <div id="gauge-colors"></div>
                 <p>Dashed light outlines: county boundaries. Thin pale outlines: incorporated cities. Tan outlines: recent fire perimeters, not burn severity or debris-flow inundation.</p>

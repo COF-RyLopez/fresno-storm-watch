@@ -53,6 +53,7 @@ export interface Modules {
   "command-rain": typeof import("../../site/lib/command-rain.js");
   "command-private": typeof import("../../site/lib/command-private.js");
   "command-private-ui": typeof import("../../site/lib/command-private-ui.js");
+  "command-reference": typeof import("../../site/lib/command-reference.js");
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");

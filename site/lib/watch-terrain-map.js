@@ -44,7 +44,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  map.addLayer({id:'watch-road-blocks',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road']],layout:{'icon-image':'road-block','icon-size':.75,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#15191a','icon-halo-width':1.5}});
  map.addLayer({id:'watch-facilities',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'facility']],layout:{'icon-image':'facility','icon-size':.6,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#e8f6fb','icon-halo-width':1}});
  const fonts=style.layers.find(l=>l.type==='symbol'&&l.layout?.['text-font']?.includes('Ubuntu Regular'))?.layout['text-font'];
- for(const id of ['watch-counties','watch-cities','watch-burn-scars'])map.addSource(id,{type:'geojson',data:empty});
+ for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],
   'line-width':['case',['==',['get','GEOID'],'06019'],2,1],'line-opacity':.7,'line-dasharray':[6,3]}},'watch-lines');
@@ -55,6 +55,9 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   layout:{'text-field':['concat',['get','name'],' (city)'],'text-size':11,...(fonts?{'text-font':fonts}:{})},
   paint:{'text-color':'#d7e5df','text-halo-color':'#172126','text-halo-width':2}},'watch-lines');
  // Reference perimeters sit beneath official alert polygons and their outlines.
+ // FEMA flood zones (planning reference) sit beneath burn perimeters and every record.
+ map.addLayer({id:'watch-flood-zone-fill',type:'fill',source:'watch-flood-zones',paint:{'fill-color':['get','color'],'fill-opacity':['coalesce',['get','fill'],.3]}},'watch-polygons');
+ map.addLayer({id:'watch-flood-zone-lines',type:'line',source:'watch-flood-zones',minzoom:10,paint:{'line-color':['get','color'],'line-width':.6,'line-opacity':.8}},'watch-polygons');
  map.addLayer({id:'watch-burn-fill',type:'fill',source:'watch-burn-scars',paint:{'fill-color':'#cda986','fill-opacity':.07}},'watch-polygons');
  map.addLayer({id:'watch-burn-outlines',type:'line',source:'watch-burn-scars',paint:{'line-color':'#cda986','line-width':1.5,'line-dasharray':[2,2]}},'watch-polygons');
  let contextKey,countiesRef;
@@ -189,12 +192,13 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
   regionalRadar(image){return setImage('watch-regional-radar',image,{'raster-opacity':.65});},
-  context({key,counties,cities,burnScars}){
+  context({key,counties,cities,burnScars,floodZones=null}){
    if(destroyed||key===contextKey&&counties===countiesRef)return;
    contextKey=key;countiesRef=counties;
    map.getSource('watch-counties').setData(counties?.length?{type:'FeatureCollection',features:counties}:empty);
    map.getSource('watch-cities').setData(cities||empty);
    map.getSource('watch-burn-scars').setData(burnScars||empty);
+   map.getSource('watch-flood-zones').setData(floodZones||empty);
   },
   rain(image){return setImage('watch-basin-rain',image,{'raster-opacity':.55});},
   gust(image){return setImage('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'});},

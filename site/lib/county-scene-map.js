@@ -21,6 +21,17 @@ const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map 
 const empty = { type: 'FeatureCollection', features: [] };
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const rings = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+const boxes = new WeakMap();
+/** Lon/lat bounding box of a feature, cached per feature object. */
+const zoneBox = f => {
+  let b = boxes.get(f);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const poly of rings(f.geometry)) for (const r of poly) for (const [x, y] of r) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+    boxes.set(f, b);
+  }
+  return b;
+};
 const paths = g => !g ? [] : g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
 const points = g => !g ? [] : g.type === 'Point' ? [g.coordinates] : g.type === 'MultiPoint' ? g.coordinates : [];
 
@@ -33,7 +44,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const frame = createFrame(COUNTY_BOUNDS), k = frame.k;
 
   // ---------- state shown on the map ----------
-  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null };
+  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null };
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
@@ -61,6 +72,13 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       ctx.globalAlpha = r.opacity; ctx.imageSmoothingEnabled = !r.nearest;
       ctx.drawImage(r.bitmap, ax, ay, bx - ax, by - ay);
       ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
+    }
+    // FEMA flood zones (planning reference) sit under every other outline. Cull to the canvas: thousands of polygons county-wide.
+    for (const f of context.floodZones?.features ?? []) {
+      const b = zoneBox(f), [ax, ay] = project(b[0], b[3]), [bx, by] = project(b[2], b[1]);
+      if (bx < 0 || by < 0 || ax > level.canvasPx || ay > level.canvasPx) continue;
+      const p = f.properties || {};
+      polygon(f.geometry, hexAlpha(p.color || '#8f6fbe', p.fill ?? 0.3), p.color || '#8f6fbe', 0.6);
     }
     for (const f of context.burnScars?.features ?? []) polygon(f.geometry, 'rgba(205,169,134,.07)', '#cda986', 1.5, [2, 2]);
     for (const f of context.counties ?? []) {
@@ -625,9 +643,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     restore(view) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, 0); },
     resize() {},
     watershed(feature) { basin = feature || null; drape.invalidate(); },
-    context({ key, counties, cities, burnScars }) {
+    context({ key, counties, cities, burnScars, floodZones = null }) {
       if (destroyed || (key === contextKey && counties === countiesRef)) return;
-      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars }; drape.invalidate();
+      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones }; drape.invalidate();
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },

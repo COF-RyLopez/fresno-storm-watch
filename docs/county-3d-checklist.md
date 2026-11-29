@@ -82,24 +82,44 @@ Done in PR #165 for desktops. Still needed before calling it accepted:
 
 ## Classic-only tools (must reach Command, or be dropped on purpose, before classic retires)
 
-Found in the classic app's modules with no matching module in Command (code search, 2026-11-28). Each needs a decision: move into Command (any renderer), or drop.
+Found in the classic app's modules with no matching module in Command (code search, 2026-11-28). Each needs a decision: move into Command (any renderer), or drop. Triaged 2026-11-28 in priority order; the order is value during a flood event against porting cost.
 
-- [ ] FEMA flood zones (1% / 0.2% / Zone D)
-- [ ] Inundation scenario fly-to and in-map playback (Command links out to the flood page instead)
-- [ ] DWR flood-fight layers and supply planning
-- [ ] Forecast review: rank forecast differences across the seven river areas
-- [ ] Release and gauge trends; reservoir watch summary; Pine Flat telemetry
-- [ ] Waterway / irrigation connections
-- [ ] Briefing nearby-record search around gauges and dams
-- [ ] Facility and critical-site power review; power network and power-buildings maps
-- [ ] Drainage: nearby connections, pump power, review
-- [ ] Population: ACS / AFN / zone population panels
-- [ ] Caltrans cameras with snapshots and video
-- [ ] Waze reports (private key)
-- [ ] County sandbags and yards
-- [ ] Map search for lakes, streams, roads and assets
-- [ ] Basemap gallery and Google Photorealistic 3D (likely dropped: the county scene replaces both)
-- [ ] Phone alert summary, mission follow-up, planning questions
+### Moved into Command
+
+- [x] FEMA flood zones (1% / 0.2% / Zone D): Map key toggle and "FEMA flood zones" in Explore. Off by default, loaded once for the county box from the same Esri Living Atlas copy classic used, drawn as reference context under every record on both maps (`site/lib/command-reference.js`, PR #166)
+- [x] Caltrans cameras with snapshots and video: the eight curated river-area cameras as map points and searchable records; Details shows the still image with its file time and plays HLS video on demand. Media is withheld when the catalog check fails or is overdue (PR #166)
+- [x] County sandbags and yards: every county sandbag record as a searchable reference with status, hours where the county page lists them, and an "Sandbag sites" overview on the map. Address-only sites are listed with a map gap, never an inferred point (PR #166)
+
+### Port next (recommended order)
+
+- [ ] DWR flood-fight layers and supply planning (`data/dwr-flood-fight.json`, public; reference points like sandbags)
+- [ ] Release and gauge trends; reservoir watch summary; Pine Flat telemetry (evidence charts in Details for the Millerton and Pine Flat records; public USACE / USGS / HADS)
+- [ ] Power: facility and critical-site power review, power network and power-buildings maps (`data/power-network.json`, `data/power-buildings/`; Command already has PG&E/SCE outages)
+- [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps)
+- [ ] Forecast review: rank forecast differences across the seven river areas (`data/comparison-latest.json`; a Details section for river records)
+- [ ] Waterway / irrigation connections (`data/irrigation-sources.json`; reference text for waterway search results)
+
+### Already covered in Command, or by a kept page
+
+- [x] Map search for lakes, streams, roads and assets: Command's search uses the same name indexes (roads, waterways, waterbodies) and now includes sandbag sites and cameras. Classic's ArcGIS address geocoder is not carried over (no county address search in Command yet)
+- [x] Briefing nearby-record search around gauges and dams: Details "Nearby concerns" lists mapped records near any selection
+- [x] Population: ACS / AFN / zone population panels: evacuation zones in Command link to `zone-population.html`, which stays (2D by design)
+- [x] Inundation scenario fly-to and in-map playback: Command links to `flood-scenario-3js.html`; in-map playback becomes the phase 4 scenario layer, not a classic port
+- [ ] Mission follow-up, planning questions: check against Command's Work follow-ups and the planning page before classic is deleted
+
+### Dropped (Ryan, 2026-11-29)
+
+- [x] Basemap gallery and Google Photorealistic 3D: the county scene replaces both. Deleted with classic, not ported
+
+### Port later (Ryan kept these, 2026-11-29)
+
+- [ ] Waze reports: needs the private partner key (`WAZE_FEED_URL`) and a published snapshot before Command can show them
+- [ ] Phone alert summary (NWS badge): a compact NWS count on Command's phone layout
+
+### Also needed before classic is deleted
+
+- [ ] Care facility records in Command link to `../?view=watch&care=1` (classic). Repoint or drop that link
+- [ ] Check FEMA zones, cameras and sandbag points on Ryan's Mac in both `?renderer=three` and `?renderer=maplibre` (the cloud container cannot reach services.arcgis.com, cwwp2.dot.ca.gov or the map tiles, and has no hardware GPU)
 
 ## Infrastructure
 
@@ -116,3 +136,5 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #164: deleted `flood-scenario-3d.html` and `flood-scenario-3d.js` (ArcGIS SceneView flood page, superseded by `flood-scenario-3js.html`). No redirect. Ryan's okay in the project thread.
 - 2026-11-28, PR #165: Command defaults to the 3D county map on desktops, with automatic MapLibre fallback; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #164: weather delivery lab defaults to the 3D county map; MapLibre at `?renderer=maplibre`.
+- 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
+- 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.

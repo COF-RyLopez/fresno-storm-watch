@@ -39,6 +39,7 @@ export interface Concern {
   private?: boolean;
   mapGap?: string;
   memberIds?: string[];
+  camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
     publisher: string; text: string; customers: number | null;
