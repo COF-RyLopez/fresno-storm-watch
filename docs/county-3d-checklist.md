@@ -101,7 +101,8 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 ### Port next (recommended order)
 
-- [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps). Includes Classic's "facilities and pumps near this circuit" list (`power-nearby-*`), which needs the same private inventories
+- [x] Pump and facility power: an authorized pump or county facility shows "Utility power" in Details, naming any active PG&E or SCE outage or PSPS polygon that contains it (exact containment, no buffers), as Classic's pump power review did (pump-power PR)
+- [ ] Drainage: nearby FMFCD connections (upstream / downstream tracing), the drainage review queue with rainfall timing, and pump task assignments (county sign-in). Includes Classic's "facilities and pumps near this circuit" list (`power-nearby-*`), which needs the same private inventories
 
 ### Already covered in Command, or by a kept page
 

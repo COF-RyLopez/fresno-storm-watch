@@ -723,6 +723,7 @@ function renderEvidence() {
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
     c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
+    c.private && (c.kind === "pump" || c.kind === "asset") ? feeds.reference.filter((r: Concern) => r.kind === "power").map((r: Concern) => [r.id, r.change]) : null,
     c.forecastReview ? [c.forecastReview.checked, c.forecastReview.review, c.forecastReview.complete, c.forecastReview.items.map(i => i.value)] : null,
     nearby(c).map((r: Concern) => [r.id, r.change, r.time, r.quality]),
   ]);
@@ -758,6 +759,7 @@ function renderEvidence() {
   if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.forecastReview) out.append(forecastSection(c.forecastReview));
+  if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1403,6 +1405,24 @@ function renderPowerNetworkNote() {
     : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
     : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
     : "";
+}
+/** Authorized pump or facility inside a published utility polygon. Exact containment only, as in Classic's pump power review. */
+function sitePowerSection(c: Concern) {
+  const section = el("section", undefined, "site-power");
+  section.append(el("h3", "Utility power"));
+  const at = c.features.find(f => f.geometry?.type === "Point")?.geometry.coordinates;
+  const matches = at ? data.careUtilityAreas({ x: at[0], y: at[1] }, feeds.reference) : [];
+  if (!at) section.append(el("p", "No point location; utility areas are not checked.", "quality"));
+  else if (!matches.length) section.append(el("p", !feeds.bundle ? "Utility outage records have not loaded, so power is unassessed."
+    : feeds.errors["River & reservoir evidence"] ? "The latest utility outage check failed; this uses the last returned records. Verify with the utility."
+    : "Not inside any active published PG&E or SCE outage or PSPS area. Point-only utility records are not matched; this is not confirmation of power.", "quality"));
+  for (const m of matches) {
+    const row = el("p");
+    row.append(button(m.name, () => select(m.id)), document.createTextNode(` · ${m.change}`));
+    section.append(row);
+  }
+  if (matches.length) section.append(el("p", "Inside the utility's published area. The site's own service, backup power and fuel are unverified.", "quality"));
+  return section;
 }
 function forecastSection(f: NonNullable<Concern["forecastReview"]>) {
   const section = el("section", undefined, "forecast-review");

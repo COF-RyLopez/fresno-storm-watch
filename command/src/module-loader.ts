@@ -4,7 +4,7 @@ type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => un
 const exportsByModule = {
   "auth": ["setupAuth"],
   "command-assets": ["createCommandAssets"],
-  "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns"],
+  "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],
   "command-gust": ["loadGustForecast", "gustPointFeatures", "loadGustImage"],
   "command-model": ["createCommandState", "routeState", "advisoryForecastMode", "geometryBounds"],
   "command-rain": ["createCommandRainDelivery"],
