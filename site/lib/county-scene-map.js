@@ -9,6 +9,7 @@ import { createDrape } from './county3d/drape.js';
 import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
+import { createPowerGlow } from './county3d/power-glow.js';
 import { CONFIG } from '../config.js';
 import { gaugeIcon } from './command-gauge.js';
 import { createMapPreview } from './map-preview.js';
@@ -93,7 +94,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       } else {
         const b = zoneBox(f), [ax, ay] = project(b[0], b[3]), [bx, by] = project(b[2], b[1]);
         if (bx < 0 || by < 0 || ax > level.canvasPx || ay > level.canvasPx) continue;
-        line(f.geometry, p.color, p.width || 1.2, p.dashed ? [4, 2] : []);
+        // Lines with a 3D glow state are drawn above the ground; the drape keeps a faint ground trace under them.
+        if (p.glow) line(f.geometry, p.glow === 'off' ? 'rgba(77,86,96,.7)' : 'rgba(143,233,255,.18)', p.glow === 'off' ? 1.4 : 1, p.glow === 'off' ? [4, 3] : []);
+        else line(f.geometry, p.color, p.width || 1.2, p.dashed ? [4, 2] : []);
       }
     }
     for (const f of context.counties ?? []) {
@@ -524,6 +527,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         #include <colorspace_fragment>
       }`
   });
+  const powerGlow = createPowerGlow({ scene, county, frame, k, camera, controls });
   const windLines = new THREE.Mesh(windGeom, windMaterial);
   windLines.frustumCulled = false; windLines.visible = false; windLines.renderOrder = 6; scene.add(windLines);
   const windNote = Object.assign(document.createElement('div'), { textContent: 'Lines: HRRR 10 m wind for this forecast hour · motion sped up to show direction' });
@@ -660,7 +664,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     watershed(feature) { basin = feature || null; drape.invalidate(); },
     context({ key, counties, cities, burnScars, floodZones = null, powerNetwork = null }) {
       if (destroyed || (key === contextKey && counties === countiesRef)) return;
+      const powerChanged = powerNetwork !== context.powerNetwork;
       contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones, powerNetwork }; drape.invalidate();
+      if (powerChanged) powerGlow.set(powerNetwork);
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },
@@ -687,7 +693,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     radar: noop, forecastClouds: noop, forecastWind: noop,
     destroy() {
       if (destroyed) return; destroyed = true;
-      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose();
+      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
       cloudTops(null); radarVolume(null); setWind(null); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();

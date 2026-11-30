@@ -61,7 +61,9 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  map.addLayer({id:'watch-burn-fill',type:'fill',source:'watch-burn-scars',paint:{'fill-color':'#cda986','fill-opacity':.07}},'watch-polygons');
  map.addLayer({id:'watch-burn-outlines',type:'line',source:'watch-burn-scars',paint:{'line-color':'#cda986','line-width':1.5,'line-dasharray':[2,2]}},'watch-polygons');
  // Utility lines and substations (planning reference) above burn perimeters, beneath every record.
- map.addLayer({id:'watch-power-lines',type:'line',source:'watch-power-network',filter:['!=',['geometry-type'],'Point'],paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':.85}},'watch-polygons');
+ map.addLayer({id:'watch-power-lines',type:'line',source:'watch-power-network',filter:['all',['!=',['geometry-type'],'Point'],['!=',['get','glow'],'off']],paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':.85}},'watch-polygons');
+ // Inside a published outage / PSPS shutoff area: dark dashes (the 3D map draws the same state without glow).
+ map.addLayer({id:'watch-power-lines-off',type:'line',source:'watch-power-network',filter:['==',['get','glow'],'off'],paint:{'line-color':'#59636d','line-width':['get','width'],'line-opacity':.9,'line-dasharray':[2,1.5]}},'watch-polygons');
  map.addLayer({id:'watch-power-substations',type:'circle',source:'watch-power-network',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':4,'circle-color':'#241b31','circle-stroke-color':['get','color'],'circle-stroke-width':2}},'watch-polygons');
  let contextKey,countiesRef;
  map.addLayer({id:'watch-nws-corridor-labels',type:'symbol',source:'watch-records',minzoom:8,filter:['==',['get','kind'],'nws-corridor'],layout:{'text-field':['get','citation'],'symbol-placement':'line','text-size':12,...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#c9eef4','text-halo-color':'#172126','text-halo-width':2}});

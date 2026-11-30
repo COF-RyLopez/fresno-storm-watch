@@ -91,7 +91,8 @@ let floodZonePreference = false,
 let powerNetworkPreference = false,
   powerNetwork: any = null,
   powerNetworkError = "",
-  powerNetworkLoading: Promise<void> | undefined;
+  powerNetworkLoading: Promise<void> | undefined,
+  powerLines: any = null, powerLinesVersion = 0, powerLinesFor: [any, string | null] | null = null;
 let cameraView: { id: string; stop: () => void } | undefined;
 const referenceTools = moduleAt("command-reference");
 let referenceMatches: any[] = [],
@@ -1118,9 +1119,9 @@ function updateMap() {
   const selectedBurns = new Set(c?.features.filter(f=>f.properties?.kind === "burn-scar").map(f=>f.properties.id));
   renderFloodZoneKey();
   renderPowerNetworkNote();
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,powerNetworkPreference,powerNetwork?.generatedAt].join("|"),counties:feeds.counties,
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
     floodZones:floodZonePreference?floodZones:null,
-    powerNetwork:powerNetworkPreference?powerNetwork?.collection||null:null,
+    powerNetwork:powerNetworkPreference&&powerNetwork?(powerLineCollection()):null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
   $("context-note").textContent = feeds.mapContext ? `Recent mapped fires 2024–26 · reference checked ${date(Date.parse(feeds.mapContext.generatedAt))}. Coverage is incomplete. City boundaries: Census Jan. 1, 2026 reference.`
@@ -1395,6 +1396,23 @@ function loadNetwork() {
   }
   return powerNetworkLoading || Promise.resolve();
 }
+/** Lines split by published outage / PSPS areas (glow / dark), recomputed when the network or utility records change. */
+function powerLineCollection() {
+  // Keyed on the river bundle revision: utility records are rebuilt every minute for freshness, but only change with it.
+  const revision = feeds.bundle?.dataId ?? null, power = feeds.power || null;
+  if (!powerLinesFor || powerLinesFor[0] !== powerNetwork || powerLinesFor[1] !== revision) {
+    powerLinesFor = [powerNetwork, revision];
+    const network = powerNetwork;
+    void moduleAt("power-line-glow").then(m => {
+      if (powerNetwork !== network || (feeds.bundle?.dataId ?? null) !== revision) return;
+      powerLinesVersion++;
+      powerLines = m.powerLineStates({ collection: network.collection, rows: power?.rows || [], snapshot: network.snapshot });
+      renderPowerNetworkNote(); updateMap();
+    });
+    return powerNetwork.collection;
+  }
+  return powerLines || powerNetwork.collection;
+}
 function powerNetworkProblems(problems: string[]) {
   if (!problems.length) return "";
   const reasons = new Set(problems.map(p => p.slice(p.indexOf(": ") + 2)));
@@ -1415,7 +1433,7 @@ function renderPowerNetworkNote() {
   if (!powerNetworkPreference) return;
   note.textContent = powerNetworkLoading ? "Loading the utility network reference…"
     : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
-    : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
+    : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} ${powerLines?.counts ? ` On the 3D map, lines glow where no published outage covers them${powerLines.counts.off ? `; ${powerLines.counts.off} line section${powerLines.counts.off === 1 ? " is" : "s are"} dark inside a published outage or PSPS shutoff area` : ""}${powerLines.counts.watch ? `; ${powerLines.counts.watch} amber in a PSPS warning area` : ""}. That is the utility's published area, not live switching; heights are estimates.` : ""} Line weight is line type, not capacity or operating state.`
     : "";
 }
 async function readiness() {
