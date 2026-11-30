@@ -446,3 +446,4 @@ These append-only receipts identify their earlier problem section explicitly; or
 - verdict: pilot remains preview; narrow map-fit/status fixes next, not a card redesign.
 
 
+- final_receipt: Outcome commit1e99be90; PR168 verify46357184358 passed on that head. Main public refresh46356224970 succeeded; no merge or full hydrography acquisition claimed.
