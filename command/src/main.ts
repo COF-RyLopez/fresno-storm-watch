@@ -5,6 +5,7 @@ import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { createCommandStatus } from "./status";
 import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
 // Existing verified collectors stay separate from this build and its rendering engine.
@@ -104,6 +105,7 @@ let authorizedSites: Concern[] = [];
 let privateScope = "";
 let privateCamera = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
+const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
 const weather = createCommandWeather({
@@ -135,8 +137,7 @@ function clearPrivateContext() {
   referenceMatches = [];
   state.patch({ query: "" });
   $<HTMLInputElement>("find-place").value = "";
-  $("save-message").textContent = "";
-  $("save-message").hidden = true;
+  status.clear();
   if (wasPrivate) {
     state.patch({ camera: null });
     map?.restore({
@@ -176,6 +177,7 @@ const assets = (await moduleAt("command-assets")).createCommandAssets({
 const privateController = privateModel.createCommandPrivate({
   config: eoc.EOC_CONFIG,
   onChange: (s: any) => {
+    status.reconcileCaptures(s.captures);
     const nextScope = JSON.stringify([s.username || "", s.incident || ""]);
     if (privateScope !== nextScope) {
       privateScope = nextScope;
@@ -306,13 +308,9 @@ const current = (): Concern | undefined =>
   privateSelection ||
   feeds.reference.find((c) => c.id === state.value.selected) ||
   referenceResults.get(state.value.selected || "");
-function notify(text: string) {
-  $("save-message").textContent = text;
-  $("save-message").hidden = false;
+function notify(text: string, captureId?: string) {
+  status.show(text, captureId);
 }
-$("save-message").onclick = () => {
-  $("save-message").hidden = true;
-};
 function navigate(
   view: string,
   selected: string | null = state.value.selected,
@@ -554,7 +552,7 @@ function renderList() {
             .then((c: Concern) => {
               if (epoch !== searchGeneration) return;
               referenceResults.set(c.id, c);
-              $("save-message").hidden = true;
+              status.clear();
               select(c.id);
             })
             .catch(() => {
@@ -788,7 +786,7 @@ function renderEvidence() {
     ),
     button("Add to briefing", () => {
       try {
-        privateController.capture({
+        const capture = privateController.capture({
           ...model.snapshotConcern(c),
           rendering: {
             camera: state.value.camera,
@@ -797,7 +795,7 @@ function renderEvidence() {
           },
           revision: c.revision,
         });
-        notify("Evidence captured in the private briefing draft.");
+        notify("Evidence captured in the private briefing draft.", capture.id);
       } catch (e: any) {
         notify(e.message);
         navigate("briefing");
@@ -1120,9 +1118,7 @@ function updateMap() {
     ? [c.change, "nearby records shown"].filter(Boolean).join(" · ")
     : "Reference terrain · major waterways");
   if (pendingFit && c) {
-    const b = model.geometryBounds(triggerFeatures.length
-      ? [...triggerFeatures, ...(c.kind === "care" ? c.features : [])]
-      : [...c.features, ...floodGauges, ...(basin ? [basin] : [])]);
+    const b = model.concernFocusBounds(c, {triggers:triggerFeatures, gauges:floodGauges, watershed:basin});
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
     else if (c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
     pendingFit = false;
