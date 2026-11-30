@@ -162,6 +162,7 @@ export function geometryBounds(features) {
  * Other concern types retain their existing focused presentation.
  * @param {{kind: string, features: object[]}} concern
  * @param {{triggers?: object[], gauges?: object[], watershed?: object | null}} context
+ * @returns {[number, number, number, number] | null}
  */
 export function concernFocusBounds(concern, {triggers = [], gauges = [], watershed = null} = {}) {
   if (concern.kind === "river")
