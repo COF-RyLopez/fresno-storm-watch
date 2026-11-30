@@ -420,7 +420,7 @@ function select(id: string) {
   }
   if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
   }
 }
 $("search").onsubmit = (e) => {
@@ -1321,6 +1321,10 @@ $("explore-flood-zones").onclick = () => {
 $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
+};
+$("explore-dwr").onclick = () => {
+  if (feeds.reference.some(r => r.id === "dwr-flood-fight")) select("dwr-flood-fight");
+  else notify("DWR flood-fight supplies are still loading.");
 };
 $("explore-cameras").onclick = () => {
   if (feeds.reference.some(r => r.id === "cameras")) select("cameras");
