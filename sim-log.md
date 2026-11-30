@@ -365,6 +365,18 @@ Access check2026-11-27: no ToolSearch tool is exposed in Codex. Tool inventory s
 - score:1165/1165 Node; compiler/build/site gates3/3; operator cases0 verified/10, all10 unverified rather than scored as app failures.
 - verdict: baseline retained; next repair targets confirmed secondary-workflow build prerequisite.
 
++### A13 — live public source check for Pine Flat and draft DWR references
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:a2d7366a; branch:fix/pine-flat-pilot-readiness
+- edit:No new map behavior. Read published pilot/reservoir/timeline metadata and query the two public DWR services used by draft PR167 with its Fresno bounds/filter and WGS84 output. Compare returned completeness, field dates, county geometry and unknown/retained labeling requirements.
+- rationale:The author's cloud could not reach DWR; source reachability and timestamps need independent verification before claiming the three.js pilot current.
+- predicted_fixed:Public DWR queries should return complete WGS84 results without authentication; inspection dates may be historical and must remain distinct from query time/availability. Published Pine Flat observations and gauge checks receive explicit fresh/stale/unknown results based on their own timestamps. No data is silently relabeled current. Actual map/UI checks stay unverified if browser access remains unavailable.
+- confidence:0.80
+- status:pending
+- prediction_commit:Local log commit recorded before network evaluation.
+
 ## Problem: hydrography-build-prerequisite
 
 - domain:fresno-storm-watch
