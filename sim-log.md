@@ -407,3 +407,42 @@ Access check2026-11-27: no ToolSearch tool is exposed in Codex. Tool inventory s
 - take_row:1, gbrain sim/problems/fresno-storm-watch-hydrography-build-prerequisite; holder:world per authorized fallback.
 - prediction_commit:This block is committed before reproduction and repair.
 
+## Outcome receipts — November29 pilot pass
+
+These append-only receipts identify their earlier problem section explicitly; original predictions remain unchanged.
+
+#### A13 outcome — county-3d-picture
+
+- prediction_commit:d4043c3f191e006258ee9759f5df3ae709596e4e
+- observed_fixed: Public source audit at2026-11-30T04:53:40Z reached both draft PR167 DWR services without sign-in. Supply query returned2 Fresno records; office bounding-box query returned3, of which2 are inside county geometry. Both complete WGS84 responses, CORS*. Supply inspection dates2024-09-25/2024-10-01 remain historical, not availability confirmation. Published reservoir/pilot/timeline copies were approximately3.5hours old; finite PNF162cfs/762.04ft and HADS PFQC1 1.47ft/PFTC1 762.06ft exist, so latest null daily slots do not prove no data. Browser access later recovered: published three.js Command displays release/gauge charts and pool under Details, with overdue qualifications and unverified downstream travel times.
+- missed: Draft PR167 map rendering is still unverified; source access alone does not accept it. Rain initially exposes only one72-hour frame, not the intended six-hour playback; subsequent refreshed delivery needs checking. Actual-device and full private-save workflow not yet accepted.
+- regressions: No application behavior changed by this source audit.
+- score: Public DWR services reachable/complete2/2; exact source observations/dates recorded separately from1165/1165 unit baseline. Ten operator cases tracked separately in audit; no blanket pass.
+- verdict: bounded source audit retained; full pilot readiness remains partial.
+
+#### A2 outcome — retained-feed-freshness
+
+- prediction_commit:d679e9454c341bade78bf51a8f199ab98f6ee2da
+- observed_fixed: Main verify/deploy run46356224970 succeeded. Published pilot generatedAt advanced01:18:33Z to04:58:33Z; reservoir01:17:15Z to04:56:19Z; watershed timeline01:17:17Z to04:56:20Z on2026-11-30. HADS pool PFTC1 now762.08ft and PFQC1 near-dam stage1.46ft at04:00Z, no source error. Command Refresh retained Pine Flat selection and showed newer CDEC762.07ft pool/158cfs release with independent observation times; existing review rules updated the reason. Six-hour rain delivery recovered13 timeline entries after refreshing/reselecting rain.
+- missed: Permanent unattended15-minute dispatch remains unverified; coordinator's401 credential issue and R2 refresh setup are not repaired. Initial stale app required evidence refresh and rain reselection before full frames appeared. This is one bounded refresh, not a reliability certification.
+- regressions: No application, credential or permission changes. No test operational records saved.
+- score: One requested main verify/deploy1/1; three published collection times advanced3/3. All-feed availability, actual-device FPS and long-duration reliability remain separate unknowns.
+- verdict: kept public refresh; schedule ownership remains open.
+
+#### A1 outcome — hydrography-build-prerequisite
+
+- prediction_commit:5f8a4db5a3c44a612c3a953292416c6102879a12
+- observed_fixed: Missing generated Command index reproduced the exact ENOENT in npm run check; npm run build:command regenerated it and unchanged validation passed. One build prerequisite added to hydrography.yml in d4043c3f. Node1165/1165, TypeScript/build/site checks pass; PR168 verify run46356681453 passed on a clean GitHub runner. PR deploy correctly skipped.
+- missed: Full weekly USGS acquire/apply workflow has not been rerun with this branch, so restored reference freshness is not claimed. Published last-good geometry/failed status remains until a successful actual refresh.
+- regressions: None observed in tested scope; map behavior, source permissions and private records unchanged.
+- score: Missing-index reproduction fails as expected, after-build check passes;1165/1165 Node; PR verify1/1. Live hydrography refresh not measured.
+- verdict: kept in PR168, awaiting review/merge; failure handling retained.
+
+#### A12 operator audit supplement — county-3d-picture
+
+- observed_fixed: Browser recovered; current published three.js desktop,390x844 layout, explicit fallback, chart/source qualifications, assignment incident gate and memory-only briefing handoff checked. Fresh six-hour rain frames played to the end. Own unsaved capture removed, assignment canceled; no saved test records.
+- missed: Trigger-only fit omits the wider basin/downstream picture. Persistent capture notice obscures phone legend and survives removal. Protected facilities/private saves, actual devices, smoothness/FPS and long-duration acceptance remain unverified. Last browser attempt to restorethree.js/reset viewport timed out; final UI state unknown.
+- score:10-case audit4 pass/1 fail/5 partial; Node baseline1165/1165 separately. See docs/pine-flat-pilot-audit.md for per-case limits.
+- verdict: pilot remains preview; narrow map-fit/status fixes next, not a card redesign.
+
+
