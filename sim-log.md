@@ -336,3 +336,23 @@ Access check2026-11-27: no ToolSearch tool is exposed in Codex. Tool inventory s
 - regressions: none observed. Mid-session slip: deleting a scratch .claude/ in the worktree removed tracked .claude/skills/calcite; restored before committing, never committed.
 - score: 1135/1135 tests; fps unmeasured (prediction not confirmed).
 - verdict: kept on feat/flood-threejs (701e8aba) for review; fps check pending a visible-pane run.
+
+## Problem: county-3d-picture
+
+- domain: fresno-storm-watch
+- root_cause: Storm Watch's maps do not give emergency managers a consistent operational picture across renderers and workflows.
+- symptoms: Current three.js migration checklist still defers release/gauge trend evidence, live service checks, Briefing continuity and staff/device acceptance. Canonical history A1-A11 is in gbrain sim/problems/fresno-storm-watch-county-3d-picture; do not renumber or rewrite it here.
++
+### A12 — Pine Flat/Kings River pilot-readiness baseline on current three.js Command
+
+- date: 2026-11-29
+- agent: Codex Windows; model: GPT-6 family, exact runtime model not exposed
+- domain: fresno-storm-watch; round:12; repo/base:a2d7366a608733c20ae7a77562639fbb0779aee0; branch:fix/pine-flat-pilot-readiness
+- edit: First audit, not a renderer migration. Check live rainfall/release/pool/downstream-gauge freshness, selected-place/map evidence, Work/Briefing continuity and desktop/phone fallback. Review draft PR167 against live DWR responses. Record each check as pass/fail/unverified before any scoped repair. Preserve three.js as desktop default and existing MapLibre fallback.
+- files: command/src/main.ts, command/src/renderer.ts, site/lib/county-scene-map.js, site/lib/command-data.js, docs/county-3d-checklist.md, PR167 diff; initial changes limited to plan/audit log.
+- rationale: Earlier project summary lagged the implemented renderer. Current checklist explicitly defers release/gauge trend evidence and live DWR/actual-device acceptance. A user workflow must be evaluated against the current three.js entry, not the legacy map or recorded benchmark.
+- predicted_fixed: Baseline should reproduce at least one missing reservoir trend/detail capability in Command; current renderer choice should match renderer.ts (three on capable desktop, MapLibre fallback on phone/failure). Retained source dates should not become current after failed checks. Score10 scripted pilot cases separately from Node pass/total and TypeScript/build checks. Source availability, account-dependent writes and actual-device acceptance may remain unverified; record these rather than claiming success. No operational records, activation changes, permissions, credentials or public sharing are changed by this audit.
+- confidence:0.75
+- status:pending
+- prediction_commit: The local prediction commit will be linked before evaluation. This round records baseline findings; subsequent fixes require a new attempt.
+
