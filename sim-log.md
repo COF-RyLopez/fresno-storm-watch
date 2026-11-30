@@ -624,3 +624,12 @@ These append-only receipts identify their earlier problem section explicitly; or
 #### retained-feed-freshness A4 intermediate review finding
 
 Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-review found Pause during pending autoplay draw B leaves desiredWindow at A, so queued refresh jumps back despite B's presentation. A4 remains pending; add this exact sequence before final outcome. Original prediction be77bb21 covers preserving pending selection; no result is rewritten or newly claimed.
+
+#### retained-feed-freshness A4 outcome — local and reviewed
+
+- prediction_commit:be77bb219302fac205384e267c0262c52606c896; gbrain take8, holder world.
+- observed_fixed:Four review cases RED27/31 then GREEN31/31; additional Pause-during-draw RED31/32 then GREEN32/32. Queued refresh waits for requested selection settlement; desired time is distinct from displayed snapshot. Existing controls/player remain alive during candidate preparation, and candidate swap waits if playback restarted. Current collector timeline is reread after fallback await. Autoplay intent is captured before map drawing so Pause retains the pending committed interval; later explicit choices supersede it. Candidate abort/disposal and current-request guards prevent obsolete repaint. Reviewer confirms exact findings resolved.
+- missed:Rendered live browser/actual-phone/time-to-task acceptance and unattended dispatcher credentials remain unverified; no simulation, source owner or hazard-threshold changes.
+- regressions:A4 intermediate re-review found paused presentation could restore preceding time; preserved in ded8ed95 and new regression, then repaired. No remaining unit/type/build/site failures observed. Existing Vite runtime stylesheet warning remains unchanged.
+- score:Final controller32/32; focused controller/rain/player63/63; full1207/1207 (A3 1202/1202; prior main1193/1193). TypeScript, Command build, import-map and site validation pass; remote PR CI pending.
+- verdict:kept on feature branch for draft PR and final CI; no merge/deployment or private operational saves.

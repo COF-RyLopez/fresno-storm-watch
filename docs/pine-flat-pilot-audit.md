@@ -101,3 +101,15 @@ Collectors need network access and may report unavailable/stale publisher data. 
 4. Test reduced motion and, with an authorized exercise incident, memory-only capture removal/newer-error preservation. Save no operational records. Record actual device/browser and distinguish desktop iframe checks from real touch hardware.
 
 Automated projection and focus tests do not establish rendered Mac geometry, screen-reader behavior or actual-device performance. These rechecks remain acceptance gates.
+
+## Fresh rainfall handoff — November30 follow-up
+
+PR170 merged as008aaf79; main verify/deploy46513353960 succeeded. The next scoped repair addresses item3 above, without changing the renderer or cards.
+
+The watershed collector now notifies the weather owner when validated rain-window identities change. Rain coalesces those updates with its existing fifteen-minute timer, waits while the map is hidden or playback is running, then adopts the newest available prepared/publisher delivery. A refresh keeps the chosen start/end through layer-ID rollover and starts paused. If that interval is no longer published, the displayed replacement is explicitly qualified. Source revisions, issue/valid dates and freshness guards remain unchanged.
+
+During preparation, existing time controls stay usable; a candidate cannot erase a newer manual time choice. Early-advisory fallback loading rechecks the collector on arrival, so a newer timeline is not mistakenly marked consumed. Product/scope changes abort preparation, dispose obsolete candidates and prevent late repaint. Map camera, place, incident and official alert state are untouched.
+
+Browser handoff: open Rain before watershed timing finishes; supported six-hour slots should arrive without toggling Rain. Select a six-hour period, deliver a newer same-time revision, and confirm time/legend/image agree. While playing, queue an update then scrub/Next/Pause; retain that newly requested time. Start Play while a replacement manifest is still loading; it must not stop the new playback. Repeat Watch→Work→Watch, phone Attention→Map, missing/expired windows and sign-out. These are pending rendered checks, not measured actual-device results.
+
+This repair does not configure the dispatcher token or R2 secrets, guarantee fifteen-minute public collection, remove exercise guards or alter stored briefings.
