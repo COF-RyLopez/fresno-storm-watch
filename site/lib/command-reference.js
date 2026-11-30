@@ -10,6 +10,7 @@ import { validateNetworkSnapshot, networkSourceProblem, matchPowerCircuit, NETWO
 import { buildingPowerTarget } from './power-buildings-model.js';
 import { loadPowerBuildings } from './power-buildings-data.js';
 import { pointInRings } from './power-geometry.js';
+import { validateQuestions, questionsFor, questionOwner, QUESTION_KINDS, COUNTY } from './planning-questions-model.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
 export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
@@ -290,4 +291,35 @@ export function waterwayConcerns(data, stations) {
       ...(request?.priorityAgencies?.length ? [`District coordination: ${request.priorityAgencies.join(', ')}.`] : [])],
     links: [{ label: 'Planning guide · district sources', url: '../planning.html#irrigation-connections' },
       { label: 'District data request text', url: '../irrigation-data-request.txt' }] }, ...rows];
+}
+
+// ---------- planning questions ----------
+export const QUESTION_COLOR = '#b9a2e8';
+
+/** Classic's prepared planning questions as reference records: what the data raises before a storm and who can answer it.
+ * Assigning a follow-up in Work is how a question gets answered. @param {object} data site/data/planning/questions.json */
+export function planningQuestionConcerns(data) {
+  const d = validateQuestions(data), generated = Date.parse(d.generatedAt);
+  const common = { kind: 'planning-question', group: 3, review: false, evidence: [], links: [], revision: d.generatedAt,
+    time: Number.isFinite(generated) ? generated : null, timeLabel: 'Questions prepared', quality: 'Prepared from public and county references · unanswered here' };
+  const rows = questionsFor(d.questions, COUNTY).map(q => {
+    const id = 'question:' + q.id, owner = questionOwner(q), at = Number.isFinite(q.lon) && Number.isFinite(q.lat);
+    const features = [];
+    if (q.geometry) features.push({ type: 'Feature', id: id + ':area', geometry: { type: 'Polygon', coordinates: q.geometry.rings },
+      properties: { id, name: `${q.title} · flood-zone pocket`, kind: 'planning-question', color: QUESTION_COLOR } });
+    if (at) features.push(point(id, q.lon, q.lat, { name: q.title, kind: 'planning-question', color: QUESTION_COLOR }));
+    return { ...common, id, name: q.title, change: `${QUESTION_KINDS[q.kind]} · ${q.place}`, features,
+      ...(at ? {} : { mapGap: 'County-wide question; no map location.' }),
+      nextAction: `Answer from ${owner}. Assign a follow-up to record the answer.`,
+      details: [q.detail, `Answer from: ${owner}.`, `Source: ${q.source}.`,
+        ...(q.nearby || []).map(n => `Nearby · ${n.name} (${n.kind}) · ${n.miles.toFixed(1)} mi${n.address ? ' · ' + n.address : ''}`)] };
+  });
+  const counts = Object.entries(QUESTION_KINDS).map(([k, label]) => [label, d.questions.filter(q => q.kind === k).length]).filter(([, n]) => n);
+  return [{ ...common, id: 'planning-questions', name: 'Planning questions', change: `${rows.length} prepared questions · ${counts.map(([l, n]) => `${n} ${l.toLowerCase()}`).join(' · ')}`,
+    features: rows.flatMap(r => r.features.filter(f => f.geometry.type === 'Point')),
+    nextAction: 'Select a question to see why it is asked and who can answer it.',
+    details: ['Questions the data raises before a storm, and which agency can answer each. Prepared from FEMA flood zones, county parcels and sandbag sites, the National Inventory of Dams, levee references and the County buildings inventory; they are not findings or deficiencies.',
+      ...counts.map(([l, n]) => `${l}: ${n}`),
+      ...Object.entries(d.exposure || {}).map(([place, e]) => `${place} · ${e.sfhaParcels} parcels in the 1% zone · ${e.sandbagSites} sandbag site${e.sandbagSites === 1 ? '' : 's'} · ${e.fireStations} fire station${e.fireStations === 1 ? '' : 's'}`)],
+    links: [{ label: 'Planning guide', url: '../planning.html' }] }, ...rows];
 }

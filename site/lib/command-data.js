@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -573,6 +573,10 @@ export function createCommandFeeds({
         const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
         const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
         if (alive) sources.waterways = next;
+      }),
+      job("Planning questions", async () => {
+        const next = planningQuestionConcerns(await read("planning/questions.json"));
+        if (alive) sources.questions = next;
       }),
       job("Caltrans cameras", async () => {
         cameraWatchlist ??= await read("camera-watchlist.json");

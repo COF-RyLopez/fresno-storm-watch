@@ -202,3 +202,17 @@ test('waterway connections are reference records anchored to existing reservoir 
   assert(missing.length&&missing.every(r=>/No location is inferred/.test(r.mapGap)));
   assert.throws(()=>waterwayConcerns({version:2},[]),/invalid/);
 });
+
+test('planning questions are reference records with their owner, never attention items', async () => {
+  const {planningQuestionConcerns}=await import('../site/lib/command-reference.js');
+  const data=await json('planning/questions.json');
+  const [all,...rows]=planningQuestionConcerns(data);
+  assert.equal(all.id,'planning-questions');assert.equal(rows.length,data.questions.length);
+  assert([all,...rows].every(r=>r.review===false&&r.group===3&&r.kind==='planning-question'));
+  assert(rows.every(r=>r.details.some(d=>d.startsWith('Answer from: '))));
+  // Sandbag gaps come first, by parcels; pockets with an outline draw it as a polygon.
+  assert(rows[0].id.startsWith('question:sandbags:'));
+  const pocket=data.questions.find(q=>q.geometry),row=rows.find(r=>r.id==='question:'+pocket.id);
+  assert(row.features.some(f=>f.geometry.type==='Polygon'));
+  assert.throws(()=>planningQuestionConcerns({schemaVersion:2}));
+});

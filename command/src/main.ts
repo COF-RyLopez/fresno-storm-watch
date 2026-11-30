@@ -1337,6 +1337,10 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-questions").onclick = () => {
+  if (feeds.reference.some(r => r.id === "planning-questions")) select("planning-questions");
+  else notify(feeds.errors["Planning questions"] ? "Planning questions could not be loaded. See Coverage." : "Planning questions are still loading.");
+};
 $("explore-waterways").onclick = () => {
   if (feeds.reference.some(r => r.id === "waterway-connections")) select("waterway-connections");
   else notify(feeds.errors["Waterway connections"] ? "Waterway connections could not be loaded. See Coverage." : "Waterway connections are still loading.");
