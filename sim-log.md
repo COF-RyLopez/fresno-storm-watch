@@ -589,3 +589,14 @@ These append-only receipts identify their earlier problem section explicitly; or
 - regressions:First focused11-case run5/11 (six expected repair failures); initial implementation11/11. Independent reviewer caught body as a false eligible origin; new regression RED8/9 status cases, then GREEN9/9 after excluding body/documentElement. Full-suite import-map failure and regeneration recorded under A17. Vite retains its existing runtime vendor-CSS warning.
 - score:Final status9/9, combined focused12/12, full1193/1193; TypeScript/build/site checks pass. Mac original checklist2 pass/3 partial per browser remains the last visual score, not upgraded by unit tests.
 - verdict:kept in draftPR170; local logic verified, browser acceptance pending.
+
+### retained-feed-freshness A3 — hand fresh rainfall windows to the active weather view
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:008aaf7947cafdbc33ad660ec03c177b28b49e78; branch:fix/command-rain-refresh
+- edit:Notify rain owner of changed collector timeline; coalesce periodic/source refresh, defer while playing/hidden, retain exact selected valid interval across layer rollover, reject obsolete async completions. Existing prepared/publisher checks remain.
+- rationale:Pilot audit needed refresh/reselection after overview-only rain. Collector never informs weather owner; timer destroys player regardless of visibility/playback.
+- predicted_fixed:New late-timeline, unchanged-input, revised-cycle, hidden/resume, playback/pause, coalescing and superseded-product regressions RED then GREEN. Existing1193 plus added tests, type/build/import-map/site/PR CI pass. No camera/place reset or automatic playback restart. Live unattended dispatcher/R2 credentials and device/FPS acceptance remain unverified.
+- confidence:0.82
+- status:pending
