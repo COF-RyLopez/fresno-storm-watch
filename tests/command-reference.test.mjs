@@ -108,3 +108,46 @@ test('Command loads the reference module through the allow-list', async () => {
   const loaded=await createModuleLoader(root)('command-reference');
   for(const name of ['loadFloodZones','floodZoneSummary','cameraImageFreshness','createCameraVideo'])assert.equal(typeof loaded[name],'function');
 });
+
+import {loadDwrFloodFight,dwrConcerns} from '../site/lib/command-reference.js';
+const dwrCatalog=await json('dwr-flood-fight.json');
+const counties=await json('counties.geojson');
+const fresno=counties.features.find(c=>c.properties.GEOID==='06019');
+const supplyFeature=(id,extra={})=>({attributes:{Location:'Fresno Yard '+id,Location_ID:' '+id+' ',Type:'Warehouse',Region:'South',County:'Fresno',Address:'1 Main',City:'Fresno',Inspection_Date:Date.parse('2026-01-15T00:00:00Z'),Burlap_Sandbags__ea_:1200,Plastic_Sandbags__ea_:0,Plastic__rolls_:null,Super_Sack__ea_:40,...extra},geometry:{x:-119.78,y:36.74}});
+
+test('DWR supplies and Fresno offices load from the catalog services, in WGS84', async () => {
+  const calls=[];
+  const fetchImpl=async url=>{const u=new URL(url);calls.push(u);
+    const body=u.href.startsWith(dwrCatalog.layers.find(l=>l.key==='supplies').url)
+      ?{spatialReference:{wkid:4326},features:[supplyFeature('A1'),supplyFeature('B2',{Inspection_Date:null})]}
+      :{spatialReference:{wkid:4326},features:[{attributes:{OBJECTID:7,DWR_Office:'South Central Region Office',Comments:'Fresno'},geometry:{x:-119.75,y:36.8}},
+        {attributes:{OBJECTID:8,DWR_Office:'Outside office'},geometry:{x:-121.5,y:38.5}}]};
+    return {ok:true,json:async()=>body};};
+  const data=await loadDwrFloodFight({catalog:dwrCatalog,county:fresno,fetchImpl});
+  assert.equal(calls.length,2);
+  assert(calls.every(u=>u.searchParams.get('outSR')==='4326'&&u.searchParams.get('f')==='json'));
+  assert.equal(calls[0].searchParams.get('where'),"County = 'Fresno'");
+  assert.equal(data.supplies.length,2);assert.equal(data.offices.length,1);
+  const now=Date.parse('2026-11-29T12:00:00Z');
+  const [all,...rows]=dwrConcerns(data,{catalog:dwrCatalog,checked:now,now});
+  assert.equal(all.id,'dwr-flood-fight');assert.equal(all.features.length,3);
+  assert(rows.concat(all).every(r=>r.review===false&&r.group===3));
+  const a1=rows.find(r=>r.id==='dwr-supply:A1');
+  assert.match(a1.change,/days old/);assert.match(a1.quality,/not confirmed availability/);
+  const text=a1.details.join(' ');
+  assert.match(text,/Burlap Sandbags \(ea\): 1,200/);assert.match(text,/Super Sack \(ea\): 40/);
+  assert.doesNotMatch(text,/Plastic \(rolls\)/);assert.match(text,/Jan 15, 2026/);
+  assert.match(rows.find(r=>r.id==='dwr-supply:B2').change,/Inspection date unknown/);
+  assert.equal(rows.find(r=>r.kind==='dwr-office').name,'South Central Region Office');
+});
+
+test('DWR: errors are explicit and retained sites say so', async () => {
+  const bad=body=>({fetchImpl:async()=>({ok:true,json:async()=>body}),catalog:dwrCatalog});
+  await assert.rejects(loadDwrFloodFight(bad({error:{message:'Token required'}})),/Token required/);
+  await assert.rejects(loadDwrFloodFight(bad({features:[],exceededTransferLimit:true})),/partial/);
+  await assert.rejects(loadDwrFloodFight(bad({spatialReference:{wkid:3857},features:[supplyFeature('A')]})),/WGS84/);
+  await assert.rejects(loadDwrFloodFight({catalog:{...dwrCatalog,countyGeoid:'06001'}}),/catalog invalid/);
+  await assert.rejects(loadDwrFloodFight(bad({features:[supplyFeature('A',{County:'Kings'})]})),/Fresno attribution/);
+  const none=dwrConcerns(null,{catalog:dwrCatalog,checked:null,error:'DWR service HTTP 503'});
+  assert.equal(none.length,1);assert.match(none[0].quality,/HTTP 503/);assert.match(none[0].change,/failed/);
+});

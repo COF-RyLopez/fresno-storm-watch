@@ -3,6 +3,10 @@
  * qualifications Classic showed: sandbag status is not stock, a camera catalog time is not an image time, and a FEMA
  * zone is a planning map, not a flood forecast. Renderer-neutral: features are plain GeoJSON for either map. */
 import { SANDBAG_APP, SANDBAG_GUIDANCE, SANDBAG_STATES, validateSandbagSnapshot, sandbagHealth, sandbagHours } from './county-sandbag-model.js';
+import { normalizeSupplyFeatures, inspectionAge } from './dwr-supply-planning-model.js';
+import { inventoryQuantity } from './dwr-flood-fight-model.js';
+import { countyGeometry } from './model.js';
+import { pointInRings } from './power-geometry.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
 export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
@@ -138,4 +142,76 @@ export function floodZoneSummary(collection) {
   const counts = { sfha: 0, moderate: 0, undetermined: 0 };
   for (const f of collection?.features || []) counts[f.properties.zone]++;
   return counts;
+}
+
+// ---------- DWR flood-fight supplies and offices ----------
+/** One ArcGIS REST query as Esri JSON in WGS84, bounded to the county box. */
+async function esriQuery(url, params, fetchImpl, signal) {
+  const query = new URLSearchParams({ returnGeometry: 'true', outSR: '4326', geometry: FRESNO_BOUNDS.join(','), geometryType: 'esriGeometryEnvelope',
+    inSR: '4326', spatialRel: 'esriSpatialRelIntersects', resultRecordCount: '2000', f: 'json', ...params });
+  const timeout = AbortSignal.timeout(25000);
+  const r = await fetchImpl(`${url}/query?${query}`, { credentials: 'omit', cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!r.ok) throw Error(`DWR service HTTP ${r.status}`);
+  const d = await r.json();
+  if (d?.error) throw Error('DWR service error' + (d.error.message ? ': ' + String(d.error.message).slice(0, 120) : ''));
+  if (!Array.isArray(d?.features)) throw Error('DWR service response has an unexpected format');
+  if (d.exceededTransferLimit) throw Error('DWR service returned a partial list');
+  const sr = d.spatialReference?.latestWkid || d.spatialReference?.wkid;
+  if (d.features.length && sr && sr !== 4326) throw Error('DWR service ignored the WGS84 request');
+  return d.features.map(f => ({ ...f, geometry: f.geometry && { ...f.geometry, spatialReference: { wkid: 4326 } } }));
+}
+
+/** Read the DWR flood-fight supply locations (County = 'Fresno') and the DWR offices inside Fresno County.
+ * @param {{catalog: object, county?: object, fetchImpl?: typeof fetch, signal?: AbortSignal}} options */
+export async function loadDwrFloodFight({ catalog, county = null, fetchImpl = fetch, signal } = {}) {
+  const layer = key => catalog?.layers?.find(l => l.key === key);
+  const supplies = layer('supplies'), offices = layer('offices');
+  if (catalog?.version !== 1 || catalog.countyGeoid !== '06019' || !supplies || !offices) throw Error('DWR flood-fight catalog invalid');
+  const fields = l => l.fields.map(f => f.name).join(',');
+  const [supplyFeatures, officeFeatures] = await Promise.all([
+    esriQuery(supplies.url, { where: supplies.where, outFields: fields(supplies) }, fetchImpl, signal),
+    esriQuery(offices.url, { where: offices.where, outFields: fields(offices) }, fetchImpl, signal),
+  ]);
+  const rings = county ? countyGeometry(county.geometry).rings : null;
+  const sites = normalizeSupplyFeatures(supplyFeatures).map((site, i) => ({ ...site, attributes: supplyFeatures[i].attributes }));
+  const officeRows = officeFeatures.filter(f => Number.isFinite(f.geometry?.x) && Number.isFinite(f.geometry?.y))
+    .filter(f => !rings || pointInRings([f.geometry.x, f.geometry.y], rings))
+    .map((f, i) => ({ key: `dwr-office:${f.attributes?.OBJECTID ?? f.attributes?.FID ?? i}`, name: String(f.attributes?.DWR_Office || 'DWR office').trim(),
+      longitude: f.geometry.x, latitude: f.geometry.y, attributes: f.attributes || {} }));
+  return { supplies: sites, offices: officeRows, fields: Object.fromEntries(supplies.fields.map(f => [f.name, f.label])) };
+}
+
+const SUPPLY_SKIP = new Set(['Location', 'Location_ID', 'Type', 'Region', 'County', 'Address', 'City', 'Inspection_Date']);
+
+/** @param {object|null} data loadDwrFloodFight result @param {{catalog:object, checked:number|null, error?:string|null, now?:number}} meta
+ * @returns {import("../../command/src/contracts.ts").Concern[]} */
+export function dwrConcerns(data, { catalog, checked, error = null, now = Date.now() }) {
+  const links = [{ label: 'DWR Flood Fight Dashboard', url: catalog?.dashboard || 'https://www.arcgis.com/apps/dashboards/e2ef0f8a2100424b8fb6ab0e9bd7faf6' }];
+  const sourceState = error ? `Source check failed · ${error}` : null;
+  const common = { group: 3, review: false, evidence: [], time: checked, timeLabel: 'DWR service checked', links };
+  const supplies = (data?.supplies || []).map(site => {
+    const a = site.attributes || {}, age = inspectionAge(site.inspection, now);
+    const stock = Object.entries(data.fields).filter(([name]) => !SUPPLY_SKIP.has(name) && a[name] !== null && a[name] !== undefined && a[name] !== 0)
+      .map(([name, label]) => `${label.replace(/""/g, '"')}: ${inventoryQuantity(a[name])}`);
+    return { ...common, id: site.key, kind: 'dwr-supply', name: `${site.name} · DWR flood-fight supplies`, change: age.label,
+      quality: [sourceState, 'Reported inspection inventory, not confirmed availability'].filter(Boolean).join(' · '),
+      nextAction: 'Confirm current stock and release arrangements with DWR before planning on these supplies.',
+      features: [point(site.key, site.longitude, site.latitude, { name: site.name, kind: 'dwr-supply', color: '#e59a5b', hoverText: `${site.name} · DWR flood-fight supplies\n${age.label}` })],
+      details: [site.address || 'Address not supplied', `Type: ${a.Type || 'not supplied'} · DWR region: ${a.Region || 'not supplied'} · location ID ${site.locationId}`,
+        `Inspection ${day(site.inspection)} (UTC date).`,
+        ...(stock.length ? ['Reported inventory · ' + stock.join(' · ')] : ['No inventory quantities reported.']),
+        catalog?.inventoryNote].filter(Boolean) };
+  });
+  const offices = (data?.offices || []).map(o => ({ ...common, id: o.key, kind: 'dwr-office', name: o.name,
+    change: 'DWR office location', quality: [sourceState, 'Office location only; not a duty contact or supply site'].filter(Boolean).join(' · '),
+    nextAction: 'Use the DWR flood operations contacts for requests; an office location is not a staffed response point.',
+    features: [point(o.key, o.longitude, o.latitude, { name: o.name, kind: 'dwr-office', color: '#7fb6e0', hoverText: `${o.name} · DWR office` })],
+    details: [o.attributes.Comments, o.attributes.Source && `Source: ${o.attributes.Source}`].filter(Boolean) }));
+  return [{ ...common, id: 'dwr-flood-fight', kind: 'dwr-supply', name: 'DWR flood-fight supplies',
+    change: data ? `${supplies.length} supply location${supplies.length === 1 ? '' : 's'} · ${offices.length} DWR office${offices.length === 1 ? '' : 's'} in Fresno County` : error ? 'DWR source check failed' : 'Checking DWR services',
+    quality: [sourceState, 'Inspection inventories, not confirmed availability'].filter(Boolean).join(' · '),
+    nextAction: 'Confirm stock and release arrangements with DWR before planning on these supplies.',
+    features: [...supplies, ...offices].flatMap(r => r.features),
+    details: ['Orange points: DWR flood-fight supply locations. Blue points: DWR offices.', catalog?.scopeNote, catalog?.inventoryNote,
+      'Select a site to see river gauges near it on the map and road records under review in Nearby concerns. Map proximity only, not routing or service areas.'].filter(Boolean) }, ...supplies, ...offices];
 }
