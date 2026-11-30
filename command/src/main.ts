@@ -6,7 +6,7 @@ import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { createCommandStatus } from "./status";
-import { createCommandFocus, isMapNavigationKey } from "./focus";
+import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
 // Existing verified collectors stay separate from this build and its rendering engine.
@@ -113,7 +113,7 @@ const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
   getSelection: () => current(), getTimeline: () => feeds.timeline,
-  updateMap, renderEvidence, pane, requestFit: () => focus.request(), notify, date,
+  updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   onProductChange:()=>inspector.clearReading(),
 });
 window.addEventListener('resize',()=>{
@@ -340,8 +340,10 @@ function route() {
   invalidateSearch();
   const next = model.routeState(location.hash);
   const changed = next.selected !== state.value.selected;
-  if (changed && state.value.selected && state.value.camera)
-    cameras.set(state.value.selected, state.value.camera);
+  if (changed && state.value.selected && state.value.camera) {
+    if (focus.canCache(state.value.selected)) cameras.set(state.value.selected, state.value.camera);
+    else cameras.delete(state.value.selected);
+  }
   if (next.selected) privateSelection = undefined;
   state.patch(next);
   if (changed) {
@@ -349,8 +351,8 @@ function route() {
     if (saved && !(focus.pending && current()?.kind === "alert")) {
       state.patch({ camera: saved });
       map?.restore(saved);
-      focus.cancel();
-    } else focus.request();
+      focus.cancel(next.selected || undefined);
+    } else focus.request(next.selected || undefined);
   }
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((b) => {
     if (b.dataset.view === next.view) b.setAttribute("aria-current", "page");
@@ -398,7 +400,7 @@ function select(id: string) {
   if (site) {
     privateCamera = true;
     privateSelection = site;
-    focus.request();
+    focus.request(id);
     lastEvidence = "";
     navigate("watch", null);
     renderEvidence();
@@ -408,7 +410,7 @@ function select(id: string) {
   }
   privateSelection = undefined;
   privateCamera = false;
-  focus.request();
+  focus.request(id);
   lastEvidence = "";
   navigate("watch", id);
   if (state.value.selected === id) {
@@ -815,7 +817,7 @@ function renderEvidence() {
     for (const l of c.links) out.append(link(l.label, l.url));
     if (!c.features.length) out.append(el("p", "NWS supplied no usable map footprint. Local overlap is not assessed; review the official affected locations."));
     const tools = el("div", undefined, "actions");
-    tools.append(button("Open focused map", () => { pane("map"); focus.request(); void ensureMap().then(updateMap); }),
+    tools.append(button("Open focused map", () => { pane("map"); focus.request(c.id); void ensureMap().then(updateMap); }),
       button("PIO outreach", () => privateView.openPio()));
     const mode = model.advisoryForecastMode(c);
     if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : "Gust forecast", () => {
@@ -1119,7 +1121,7 @@ function updateMap() {
     ? [c.change, "nearby records shown"].filter(Boolean).join(" · ")
     : "Reference terrain · major waterways");
   if (focus.pending && c) {
-    const loadingWatershed = feeds.loading && !feeds.checked['Watershed timing'] && !feeds.errors['Watershed timing'];
+    const loadingWatershed = feeds.watershedPending === true;
     const b = focus.resolve(c, {triggers:triggerFeatures, gauges:floodGauges, watershed:basin}, loadingWatershed);
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
     else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
@@ -1196,7 +1198,7 @@ async function ensureMap() {
 }
 $("map-fit").onclick = () => {
   if (current()) {
-    focus.request();
+    focus.request(current()?.id);
     updateMap();
   } else
     map?.restore({
@@ -1214,12 +1216,8 @@ $("map-overhead").onclick = () => {
   b.toggleAttribute('active',pressed);
   map?.overhead(pressed);
 };
-// Renderer camera notifications include programmatic transitions. Cancel only for user map input.
-for (const name of ['pointerdown', 'wheel'])
-  $("command-map").addEventListener(name, () => focus.cancel(), {passive:true});
-$("command-map").addEventListener('keydown', event => {
-  if (isMapNavigationKey(event.key)) focus.cancel();
-});
+// three.js OrbitControls currently accepts arrows on window; standard-map control clicks also include keyboard activation.
+const unbindFocusInput = bindFocusInput({map:$("command-map"),window,cancel:()=>focus.cancel(),globalArrows:()=>rendererChoice.id==='three'});
 async function initializeAuth() {
   if (auth) return;
   if (authLoading) return authLoading;
@@ -1404,6 +1402,7 @@ window.addEventListener(
   "pagehide",
   () => {
     weather.destroy();
+    unbindFocusInput();
     collector.destroy();
     privateView.destroy();
     privateController.destroy();

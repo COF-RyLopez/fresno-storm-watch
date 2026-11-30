@@ -349,6 +349,7 @@ export function createCommandFeeds({
 } = {}) {
   let alive = true,
     busy = false,
+    watershedPending = false,
     timer,
     freshnessTimer,
     epoch = 0;
@@ -405,6 +406,7 @@ export function createCommandFeeds({
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
+      watershedPending,
       bundle,
       watersheds,
       timeline,
@@ -428,6 +430,7 @@ export function createCommandFeeds({
   async function refresh() {
     if (busy || !alive) return;
     busy = true;
+    watershedPending = true;
     publish();
     await Promise.allSettled([
       job("River & reservoir evidence", async () => {
@@ -471,13 +474,17 @@ export function createCommandFeeds({
         if (alive) sources.alerts = alertConcerns(alerts);
       }),
       job("Watershed timing", async () => {
-        const [w, t] = await Promise.all([
-          read("reservoir-watersheds.geojson"),
-          read("watershed-timeline.json"),
-        ]);
-        if (alive) {
-          watersheds = w;
-          timeline = t;
+        try {
+          const [w, t] = await Promise.all([
+            read("reservoir-watersheds.geojson"),
+            read("watershed-timeline.json"),
+          ]);
+          if (alive) {
+            watersheds = w;
+            timeline = t;
+          }
+        } finally {
+          watershedPending = false;
         }
       }),
       job("County sandbag sites", async () => {

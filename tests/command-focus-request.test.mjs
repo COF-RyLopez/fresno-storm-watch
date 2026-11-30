@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {concernFocusBounds} from '../site/lib/command-model.js';
 import {createCommandFocus,isMapNavigationKey} from '../command/src/focus.ts';
+import * as focusModule from '../command/src/focus.ts';
 const point=(x,y)=>({geometry:{type:'Point',coordinates:[x,y]}});
 const kings={id:'river:kings-lower',kind:'river',watershed:'PNF',features:[point(-119.325,36.833)]};
 const basin={geometry:{type:'Polygon',coordinates:[[[-119.42,36.59],[-118.33,36.59],[-118.33,37.21],[-119.42,37.21],[-119.42,36.59]]]}};
@@ -39,4 +40,47 @@ test('a new request resolves only the current place, and keyboard focus alone is
  assert.equal(isMapNavigationKey('+'),true);
  assert.equal(isMapNavigationKey('Tab'),false);
  assert.equal(isMapNavigationKey('Escape'),false);
+});
+
+test('an unresolved river visit never caches the preceding view, but manual camera intent is retained',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request(kings.id);focus.resolve(kings,{},true);
+ focus.request('river:millerton');
+ assert.equal(focus.canCache(kings.id),false);
+ focus.request(kings.id);focus.resolve(kings,{watershed:basin},false);
+ focus.request('river:millerton');assert.equal(focus.canCache(kings.id),true);
+ focus.request(kings.id);focus.resolve(kings,{},true);focus.cancel();
+ assert.equal(focus.canCache(kings.id),true);
+});
+
+test('restoring another cached place does not mark an abandoned river fit as settled',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request(kings.id);focus.resolve(kings,{},true);
+ focus.cancel('river:millerton');
+ assert.equal(focus.canCache(kings.id),false);
+ assert.equal(focus.canCache('river:millerton'),true);
+});
+
+test('a queued new-place fit cannot be consumed by the old place before routing completes',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request('river:millerton');
+ assert.equal(focus.resolve(kings,{watershed:basin},false),undefined);
+ assert.equal(focus.pending,true);
+});
+
+test('global three.js arrows and keyboard navigation-control clicks cancel deferred fits',t=>{
+ const focus=createCommandFocus(concernFocusBounds),map=new EventTarget(),win=new EventTarget();
+ const dispose=focusModule.bindFocusInput({map,window:win,cancel:()=>focus.cancel(),globalArrows:()=>true});
+ t.after(()=>dispose?.());
+ const key=value=>Object.assign(new Event('keydown'),{key:value});
+ focus.request(kings.id);win.dispatchEvent(key('ArrowLeft'));assert.equal(focus.pending,false);
+ focus.request(kings.id);map.dispatchEvent(Object.assign(new Event('click'),{detail:0}));assert.equal(focus.pending,false);
+ focus.request(kings.id);win.dispatchEvent(key('Tab'));assert.equal(focus.pending,true);
+});
+
+test('the generated pointer click does not cancel a fit requested by three.js pointerup selection',t=>{
+ const focus=createCommandFocus(concernFocusBounds),map=new EventTarget(),win=new EventTarget();
+ const dispose=focusModule.bindFocusInput({map,window:win,cancel:()=>focus.cancel(),globalArrows:()=>true});t.after(dispose);
+ map.dispatchEvent(new Event('pointerdown'));
+ focus.request(kings.id);focus.resolve(kings,{},true); // three.js selects on pointerup.
+ map.dispatchEvent(Object.assign(new Event('click'),{detail:1}));
+ assert.equal(focus.pending,true);
+ assert.deepEqual(focus.resolve(kings,{watershed:basin},false),[-119.42,36.59,-118.33,37.21]);
 });
