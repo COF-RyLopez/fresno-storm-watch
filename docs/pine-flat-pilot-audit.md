@@ -113,3 +113,19 @@ During preparation, existing time controls stay usable; a candidate cannot erase
 Browser handoff: open Rain before watershed timing finishes; supported six-hour slots should arrive without toggling Rain. Select a six-hour period, deliver a newer same-time revision, and confirm time/legend/image agree. While playing, queue an update then scrub/Next/Pause; retain that newly requested time. Start Play while a replacement manifest is still loading; it must not stop the new playback. Repeat Watch→Work→Watch, phone Attention→Map, missing/expired windows and sign-out. These are pending rendered checks, not measured actual-device results.
 
 This repair does not configure the dispatcher token or R2 secrets, guarantee fifteen-minute public collection, remove exercise guards or alter stored briefings.
+
+## Windows rain verification — November30
+
+Native Windows Chrome tested local `/command/` code2b58886b from draftPR171. Predictiondddf7106 was committed before evaluation. Screenshot dimensions3440×1392, Chrome125%; CSS viewport and frame rate were not separately measured. Public local inputs were refreshed with the existing collectors; no private record, credential or permission changed. The local preview remains at http://127.0.0.1:8777/command/.
+
+| Bounded case | Result | Evidence / limit |
+|---|---|---|
+| Three.js river/rain scene | Partial | Pine Flat and Millerton selections render terrain, reservoir/watchpoints and corresponding evidence. Gray/jagged tile edges remain visible outside focused context. Full basin framing and terrain continuity are not accepted by this check. |
+| Six-hour stepping, Play and Pause | Pass | Next changes overview to six-hour period; playback advances valid intervals; Pause leaves selected period and fixed six-hour inch legend. No measured smoothness/FPS claim. |
+| Watch→Work→Briefing→Watch | Pass | Pine Flat, selected window and camera retained. Work is sign-in gated; no private workflows tested or records saved. |
+| Public evidence refresh | Partial | Selected Dec2,10PM–Dec3,4AM PST window remains selected without product reselection. A distinct new publisher revision/window arrival was not forced; that race remains regression-tested rather than rendered acceptance. |
+| Product/visibility changes | Pass, bounded | Rain→Off removes timeline. Refresh while Off does not restore rain. Returning to Rain restores the same period paused. Millerton selection changes map/evidence while retaining time. Not a proof of every delayed-network sequence. |
+
+Score3 pass/2 partial/0 observed hard failures. The twelve prepared six-hour candidates normalize to eight accepted intervals under the current timing/source validators, plus the overview; discarded/absent periods are not zero rain. Refreshed Pine Flat evidence shows pool762.32ft observedNov30,1PM PST and keeps verification qualifications. Separate observation, forecast and collector dates remain material.
+
+Next: render a controlled newer-window/revision arrival while paused and during playback; address terrain tile gaps under the existing county-3d-picture SIM problem; check actual phone, reduced motion, source gaps and authorized private saves with staff. This receipt does not upgrade earlier Mac framing/focus/caption or operational acceptance gates. PR171 remains draft and unmerged.
