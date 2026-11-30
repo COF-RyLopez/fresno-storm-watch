@@ -310,6 +310,18 @@ Access check2026-11-27: no ToolSearch tool is exposed in Codex. Tool inventory s
 - score: Main1120/1120 at408f206f; before per-attempt score unknown.
 - verdict: kept; regression sentinel, not a claim all feeds are healthy.
 
++### A2 — refresh public published feeds and verify source times
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:a2d7366a; branch:fix/pine-flat-pilot-readiness
+- edit:Run the existing main Pages workflow once using the already authorized GitHub account, then compare published generatedAt, PFTC1/PFQC1 observation times and forecast issue/valid times. No new scheduler, credentials, source classifications or app permissions.
+- rationale:Published reservoir/pilot/timeline copies are around3.5hours old; coordinator records external-dispatcher credential failure. A bounded refresh can provide current test inputs while permanent credentials remain an owner setup task.
+- predicted_fixed:Existing verification/deploy workflow succeeds; published source collection times advance and usable observation times remain publisher supplied. Old/missing values remain qualified, not rewritten as current. Source errors or unchanged times are recorded explicitly. This does not claim reliable15-minute unattended scheduling.
+- confidence:0.85
+- status:pending
+- prediction_commit:Local commit recorded before dispatch/evaluation.
+
 ## Problem: flood-scenario-realism
 
 - domain: fresno-storm-watch
