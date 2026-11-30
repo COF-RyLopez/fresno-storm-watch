@@ -1147,3 +1147,8 @@ button {
 .camera-evidence video[hidden] { display: none; }
 #flood-zone-key { margin-top: .4rem; }
 #flood-zone-note { font-size: .85em; opacity: .85; }
+
+/* Paired release and downstream-gauge trends in Details. */
+.release-trend figure { margin: .5rem 0 .75rem; }
+.release-trend h4 { margin: 0 0 .2rem; font-size: .85rem; }
+.release-trend svg { display: block; width: 100%; max-width: 440px; height: auto; }

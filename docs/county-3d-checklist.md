@@ -92,9 +92,10 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [x] DWR flood-fight layers and supply planning: DWR flood-fight supply locations (with every reported inventory quantity and the inspection age) and DWR offices in Fresno County, read live from the dashboard's public services as searchable records with a "DWR flood-fight supplies" overview. A selected site shows nearby gauges on the map and reviewed road records in Nearby concerns (PR #167). Not carried over: Classic's 10/25/50 km river-area radius picker with WPC rainfall per area, and the background layers (levees, levee agencies, rivers, flood-fight regions, hydrologic regions). The levee service is already gone at DWR ("Service not found" in the catalog); Command has its own waterways and watersheds
 
+- [x] Release and gauge trends; reservoir watch summary; Pine Flat telemetry: the Millerton and Pine Flat river records show the release beside each downstream gauge on one 72 h back / 72 h ahead clock, with planned releases marked, the reservoir change summary, and Pine Flat near-dam stage (PFQC1, HADS) where the bundle carries it. River records no longer link to Classic's reservoir view (release-trend PR). Not carried over: Classic's 72/168 h window switch and per-sample data table
+
 ### Port next (recommended order)
 
-- [ ] Release and gauge trends; reservoir watch summary; Pine Flat telemetry (evidence charts in Details for the Millerton and Pine Flat records; public USACE / USGS / HADS)
 - [ ] Power: facility and critical-site power review, power network and power-buildings maps (`data/power-network.json`, `data/power-buildings/`; Command already has PG&E/SCE outages)
 - [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps)
 - [ ] Forecast review: rank forecast differences across the seven river areas (`data/comparison-latest.json`; a Details section for river records)
@@ -140,3 +141,4 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
 - 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
 - 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
+- 2026-11-30, PR #168: reservoir release and downstream gauge trends moved into Command; river records stop linking to Classic.

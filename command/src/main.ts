@@ -5,6 +5,7 @@ import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { releaseTrendSection } from "./release-trend";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, isMapNavigationKey } from "./focus";
 import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -717,6 +718,7 @@ function renderEvidence() {
     c.memberIds,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
+    c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
     nearby(c).map((r: Concern) => [r.id, r.change, r.time, r.quality]),
   ]);
   if (lastEvidence === signature) return;
@@ -748,6 +750,7 @@ function renderEvidence() {
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
   if (c.camera) out.append(cameraSection(c));
+  if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));

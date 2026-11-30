@@ -28,6 +28,8 @@ import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
 import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
+import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
+import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
 const num = (n) => (Number.isFinite(n) ? n : null);
@@ -55,6 +57,7 @@ const base = (id, kind, name) => ({
 export function riverConcerns(bundle, now = Date.now(), checkError = null) {
   const assessment = pilotAssessment(validatePilot(bundle, now), now, [], checkError),
     input = bundle.input;
+  const entries = new Map(input.entries.map(e => [e.id, checkError ? { ...e, error: checkError } : e]));
   const rows = assessment.areas.map((row) => {
     const s = concernSummary(row),
       id = "river:" + row.area.id,
@@ -140,13 +143,13 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
         points: boundedFigure(series?.samples),
       });
     }
-    c.links = [
-      { label: "NWS Hanford", url: "https://www.weather.gov/hnx/" },
-      {
-        label: "River and release detail",
-        url: `../?view=reservoirs${c.watershed ? "&trends=" + c.watershed : ""}`,
-      },
-    ];
+    const watch = reservoirWatchSummary(row);
+    if (watch) c.details.unshift("Reservoir change · " + watch);
+    if (c.watershed && row.releases?.length) {
+      c.releaseTrend = releaseTrend(c.watershed, assessment.reservoirs, entries, now);
+      c.details.push(RESERVOIR_CONNECTION_NOTE);
+    }
+    c.links = [{ label: "NWS Hanford", url: "https://www.weather.gov/hnx/" }];
     c.revision = bundle.dataId;
     return c;
   });
@@ -338,6 +341,32 @@ export function alertConcerns(alerts) {
         },
       })).filter((f) => f.geometry),
     }));
+}
+
+/** Reservoir release beside each downstream gauge on one clock (72 h back, 72 h ahead), as Classic's release trends.
+ * Comparable windows only: no routing, travel time or inferred arrival. Stage and flow are never mixed on one axis. */
+export function releaseTrend(stationId, reservoirs, entries, now = Date.now()) {
+  const reach = TREND_REACHES[stationId];
+  if (!reach) return null;
+  const slim = points => points.map(p => ({ time: p.time, value: Number.isFinite(p.value) ? p.value : null, kind: p.kind }));
+  let first;
+  const gauges = reach.gauges.map(gaugeId => {
+    const raw = gaugeId === "PFQC1" ? null : entries.get(gaugeId)?.gauge?.observed;
+    const measure = raw && gaugeTrendSeries(raw, "flow", now - 1, now).supported ? "flow" : "stage";
+    try {
+      const t = buildReleaseTrend({ stationId, gaugeId, measure, historyHours: 72, futureHours: 72, reservoirs, entries, config: CONFIG, now });
+      first ??= t;
+      return { id: t.gauge.id, title: t.gauge.title, units: t.gauge.units, observed: slim(t.gauge.observed), forecast: slim(t.gauge.forecast),
+        health: t.gauge.health, current: t.gauge.current, forecastCurrent: t.gauge.forecastCurrent, domain: t.gaugeDomain };
+    } catch (error) {
+      return { id: gaugeId, title: gaugeId, units: "", observed: [], forecast: [], health: "Trend unavailable · " + (error.message || "check failed"), current: false, forecastCurrent: false, domain: [0, 1] };
+    }
+  });
+  if (!first) return null;
+  const r = first.release;
+  return { station: stationId, name: reach.name, note: reach.note, start: first.start, end: first.end, now,
+    release: { title: r.title, units: r.units, observed: slim(r.observed), health: r.health, current: r.current, daily: r.daily, domain: first.releaseDomain },
+    markers: first.markers.map(m => ({ time: m.time, value: m.value, current: !!m.current })), gauges };
 }
 
 /** Progressive independent source refresh. Failed updates retain their source times and carry explicit failures. */
