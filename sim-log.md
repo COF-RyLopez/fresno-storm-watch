@@ -510,3 +510,42 @@ These append-only receipts identify their earlier problem section explicitly; or
 - status:pending
 - prediction_commit:Commit before new tests/evaluation; append original hash afterward.
 
+
+## Continuing repair outcome receipts
+
+#### A14 outcome — county-3d-picture
+
+- prediction_commit:61074cfb80a96d2e9b9f131dfb0557f83fd0b759
+- observed_fixed:Bounds composition tests RED4/4 then GREEN4/4; includes published watershed and configured watchpoint/trigger geometry without changing non-river/care/alert rules. Live public PNF/MIL geometry checks expand their extents correctly. Implementation5614361a merged in PR169/33a624e3; main deploy46359969360 succeeded.
+- missed:First type gate exposed empty-array inference; explicit JSDoc repaired it. Independent review found late-arrival ordering was still wrong; A15/A16 handle it. Actual three.js/fallback browser framing remains unverified because Windows input is denied; Mac requested but not connected.
+- regressions:No full-suite regression; initial broader framing claim was incomplete and is not scored as a visual pass.
+- score:1173/1173 after initial8 added tests versus1165/1165 baseline. Latest combined repair1183/1183; browser acceptance separate.
+- verdict:kept, merged169; prediction partial, preserve missing browser evidence and review finding.
+
+#### A9 outcome — weather-layout-obscures-context
+
+- prediction_commit:61074cfb80a96d2e9b9f131dfb0557f83fd0b759
+- observed_fixed:Four status lifecycle regressions RED then GREEN. Existing footer now reserves normal-flow space, with explicit native dismissal, bounded text and resize notification. Capture-ID reconciliation clears removed-capture success while preserving newer errors; scope clearing removes text. Independent reviewer confirmed pinned Calcite5.1 footer layout contract and lifecycle wiring. Merged in169/33a624e3, deployed46359969360.
+- missed:Actual390x844/1280x720 status-to-legend intersection, keyboard focus and screen-reader behavior were not measured on repaired UI. Windows GetCursorPos denied input; in-app browser cannot reach Windows localhost. No connected Mac host; Mac handoff prepared.
+- regressions:No unit/type/build/site regression observed; no private records saved or permission changes.
+- score:4/4 status behavior tests; combined suite1183/1183. Pixel/actual-device/operator acceptance remains unverified.
+- verdict:kept, merged169; predicted visual acceptance remains partial.
+
+#### A15 outcome — county-3d-picture
+
+- prediction_commit:b44be712876b5d0aebc99bf7bd5c204bae4291ff
+- observed_fixed:Four delayed-focus/cancellation/new-place/failure-completion tests RED then GREEN using real geometry bounds. First arrival race fixed in c41758a5, merged169/33a624e3. Type gate initially rejected number[] versus Bounds tuple; explicit contract repaired it.
+- missed:Independent re-review reproduced global arrow/keyboard-button cancellation gaps, an unfitted camera cached on A→B→A, and retained source errors masking active retries. These were not covered by the first4 tests; A16 records a new prospective repair. No browser acceptance inferred.
+- regressions:No existing Node failures; initial cancellation scope was incomplete.
+- score:1177/1177 after4 additional cases (before1173/1173); PR verify46359227239 passed. Actual UI/device checks not run.
+- verdict:kept as initial mitigation; prediction partial, superseded edge handling by A16.
+
+#### A16 outcome — county-3d-picture — local and independent review
+
+- prediction_commit:5aece321381c5b267ee5f1c5b0d52f829627a57b
+- observed_fixed:Initial edge run4/8 passed,4 failed as predicted. Cached-restore case then RED7/8; final pointerup→generated-click ordering regression RED8/9. All now pass. Focus tracks settled camera eligibility and current requested place; restoring a different cached place does not settle an abandoned request. Keyboard-control clicks cancel; pointer-generated click preserves a new pointerup selection. Current watershedPending distinguishes active retry from retained failure. Real collector test keeps error qualification during retry and clears it only on success. Reviewer confirmed all reported blockers resolved.
+- missed:Actual Mac/phone/rendered UI remains unverified; Mac is not connected. PR170 final-head CI still pending at this local receipt; prior9368f55d check is not evidence for a later pointer fix.
+- regressions:Review caught generated-click cancellation introduced by broad click handling; fixed and regression preserved. No remaining full-suite/type/build/site failures. No operational writes, credentials or access changes.
+- score:Final1183/1183 Node, TypeScript/Command build/site gates3/3; focused request9/9 and source-retry1/1. Before final pointer fix1182/1182 with new RED test exposing the gap. Runtime FPS/source uptime are separate unknowns.
+- verdict:kept in draftPR170 for final CI and Mac visual check; no deployment or operational acceptance claim.
+

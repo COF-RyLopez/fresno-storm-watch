@@ -71,6 +71,16 @@ test('global three.js arrows and keyboard navigation-control clicks cancel defer
  t.after(()=>dispose?.());
  const key=value=>Object.assign(new Event('keydown'),{key:value});
  focus.request(kings.id);win.dispatchEvent(key('ArrowLeft'));assert.equal(focus.pending,false);
- focus.request(kings.id);map.dispatchEvent(new Event('click'));assert.equal(focus.pending,false);
+ focus.request(kings.id);map.dispatchEvent(Object.assign(new Event('click'),{detail:0}));assert.equal(focus.pending,false);
  focus.request(kings.id);win.dispatchEvent(key('Tab'));assert.equal(focus.pending,true);
+});
+
+test('the generated pointer click does not cancel a fit requested by three.js pointerup selection',t=>{
+ const focus=createCommandFocus(concernFocusBounds),map=new EventTarget(),win=new EventTarget();
+ const dispose=focusModule.bindFocusInput({map,window:win,cancel:()=>focus.cancel(),globalArrows:()=>true});t.after(dispose);
+ map.dispatchEvent(new Event('pointerdown'));
+ focus.request(kings.id);focus.resolve(kings,{},true); // three.js selects on pointerup.
+ map.dispatchEvent(Object.assign(new Event('click'),{detail:1}));
+ assert.equal(focus.pending,true);
+ assert.deepEqual(focus.resolve(kings,{watershed:basin},false),[-119.42,36.59,-118.33,37.21]);
 });

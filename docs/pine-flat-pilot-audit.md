@@ -51,3 +51,19 @@ The coordinator's latest gbrain record notes missing R2 workflow secrets and a40
 ## Human test sheet
 
 Terri, Operations and Planning should independently select a Pine Flat/Kings concern, explain what changed and its timing, distinguish observed/forecast/unknown evidence, inspect nearby access and facilities, assign verification in an authorized incident and create a handoff. Record time, coaching and incorrect conclusions. Targets: concern within60seconds, assignment within2minutes, handoff within3minutes. Staff testing requires their participation; an agent walkthrough does not substitute for it.
+
+## Repair follow-up and Mac handoff
+
+PR168 merged at aaf9f6cc; main verify/deploy46357757375 succeeded. PR169 merged at33a624e3 with river context composition, flow-docked dismissible status and first delayed-load repair; main deploy46359969360 succeeded. Independent review found further cache, keyboard and retained-error retry cases; draft PR170 carries their repairs on `fix/command-context-framing`. Use its latest head, which includes the pointerup/click ordering repair after9368f55d.
+
+Automated result:1183/1183 Node tests, TypeScript, Command build and repository checks passed. This does not update the earlier ten-case operator score. Windows input failed with access denied; no Mac host or browser is connected to this session. Ryan requested Mac testing instead. The Mac agent should fetch the follow-up branch in a clean checkout, preserve other agents' work, read current SIM pages and record its own prospective browser evaluation before testing. Use Node22.18+ and the existing `npm ci --ignore-scripts`, `npm run check:command`, `npm run build:command`, `npm start` commands. The default approved sign-in preview port is8777; do not change account registration to accommodate another port.
+
+Verify in Mac Chrome and Safari:
+
+1. Open Command on capable desktop hardware; confirm three.js. Select Pine Flat and Millerton; the published upstream watershed and configured downstream watchpoints must fit while the trigger remains legible. Repeat the same places with the explicit standard-map fallback.
+2. Select a river before slow watershed loading finishes; it should frame the full context after arrival. Pan or zoom before arrival and verify that the app leaves the user's camera alone. Check keyboard arrows and Enter/Space activation of map zoom/compass controls.
+3. Visit Pine Flat, another place, then Pine Flat before geometry arrives. It must not restore the preceding place's unfitted camera. A deliberately moved camera must remain remembered. Source failure/retry must not turn an unverified connection or unavailable observation into a current one.
+4. At390x844 and1280x720, open a status using an authorized exercise context and capture evidence to a memory-only draft. Weather legend and valid time must remain unobstructed; Dismiss must work by keyboard. Remove that exact capture and confirm its success status clears. Preserve newer errors. Cancel/remove only test drafts, save no operational records.
+5. Record source dates, screenshots, actual browser/device and dimensions; verify phone Attention/Map/Details, reduced motion and focus. No claim about real-phone FPS or approved/private-save workflows from desktop emulation alone.
+
+Use the follow-up PR for results; do not describe these pending visual checks as passed merely because CI is green.

@@ -32,7 +32,7 @@ export function isMapNavigationKey(key: string) {
   return ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','+','-','='].includes(key);
 }
 
-/** Capture control clicks before their handlers; Enter/Space generate clicks too. */
+/** Keyboard activation generates a zero-detail click; pointer clicks were handled before selection. */
 export function bindFocusInput({map, window: globalTarget, cancel, globalArrows}: {
   map: EventTarget; window: EventTarget; cancel(): void; globalArrows(): boolean;
 }) {
@@ -40,11 +40,14 @@ export function bindFocusInput({map, window: globalTarget, cancel, globalArrows}
   const globalKey = (event: Event) => {
     if (globalArrows() && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes((event as KeyboardEvent).key)) cancel();
   };
-  for (const name of ['pointerdown','wheel','click']) map.addEventListener(name, cancel, {capture:true,passive:true});
+  const keyboardClick = (event: Event) => { if ((event as MouseEvent).detail === 0) cancel(); };
+  for (const name of ['pointerdown','wheel']) map.addEventListener(name, cancel, {capture:true,passive:true});
+  map.addEventListener('click', keyboardClick, true);
   map.addEventListener('keydown', mapKey, true);
   globalTarget.addEventListener('keydown', globalKey, true);
   return () => {
-    for (const name of ['pointerdown','wheel','click']) map.removeEventListener(name, cancel, true);
+    for (const name of ['pointerdown','wheel']) map.removeEventListener(name, cancel, true);
+    map.removeEventListener('click', keyboardClick, true);
     map.removeEventListener('keydown', mapKey, true);
     globalTarget.removeEventListener('keydown', globalKey, true);
   };
