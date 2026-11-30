@@ -67,3 +67,37 @@ Verify in Mac Chrome and Safari:
 5. Record source dates, screenshots, actual browser/device and dimensions; verify phone Attention/Map/Details, reduced motion and focus. No claim about real-phone FPS or approved/private-save workflows from desktop emulation alone.
 
 Use the follow-up PR for results; do not describe these pending visual checks as passed merely because CI is green.
+
+## Mac results and repair follow-up — November30
+
+[Mac review of head1d6f321b](https://github.com/COF-RyLopez/fresno-storm-watch/pull/170#issuecomment-7270632494) tested Chrome and Safari27.2 at1280×720 and a390×844 iframe. Checklist items2–3 passed in both;1,4,5 were partial. Three.js loaded, Pine Flat framing passed, delayed focus/cached visits/retries retained intent and source qualifications. Status/legend rectangles did not intersect. Millerton's western standard-map point was clipped, Dismiss lost focus to body, and the phone caption overlapped the action panel. Capture removal with sign-in and reduced motion were untested. An iframe is not an actual phone.
+
+The follow-up repairs account for tilted MapLibre perspective and label/control margins, return focus on explicit dismissal (including the Safari/body-active case), and put the caption and actions in separate flex columns. Automatic status clearing does not move focus. PR167's DWR integration is merged into main and this follow-up branch. No card redesign, source-threshold change, private record save or permission change is included.
+
+### Fresh-checkout preview prerequisites
+
+Use Node22.18+ and run from the repository root. The public reference and prepared-weather files below are generated and ignored; installing dependencies alone does not create them.
+
+```powershell
+npm ci --ignore-scripts
+npm run collect:map-pilot -- --published
+npm run build:waterway-archives
+node --use-system-ca scripts/collect-prepared-weather.mjs
+npm run check:command
+npm run build:command
+npm run build:import-map
+npm test
+npm run check
+npm start
+```
+
+Collectors need network access and may report unavailable/stale publisher data. Keep those qualifications; do not create replacement zero readings or private fixtures. Prepared rainfall is public WPC data. The preview uses http://127.0.0.1:8777/command/ and the existing approved ArcGIS callback port. Building is required after source changes; refresh the page, not merely its fragment.
+
+### Recheck on the repaired PR head
+
+1. Repeat Millerton and Pine Flat with `?renderer=maplibre`, tilted and overhead: include all downstream watchpoints and basin edges, with the western labels clear of navigation. Repeat desktop/phone-width aspect ratios. Verify delayed input cancellation still wins.
+2. Trigger an unsaved incident-required message, tab to Dismiss, press Enter/Space. Focus should return to the initiating control when visible, otherwise the current Watch/Work/Briefing destination. Repeat a pointer action in Safari. Automatic scope/capture invalidation must not steal focus.
+3. At390×844 and short landscape dimensions, verify the selected-place caption never runs under Fit/Overhead/Map key. Check the anchored3D beacon as well; its separate screen-edge clamp is unchanged. If that beacon overlaps controls, record it separately rather than accepting a caption-only fix.
+4. Test reduced motion and, with an authorized exercise incident, memory-only capture removal/newer-error preservation. Save no operational records. Record actual device/browser and distinguish desktop iframe checks from real touch hardware.
+
+Automated projection and focus tests do not establish rendered Mac geometry, screen-reader behavior or actual-device performance. These rechecks remain acceptance gates.

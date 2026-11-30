@@ -571,3 +571,21 @@ These append-only receipts identify their earlier problem section explicitly; or
 - predicted_fixed:New tests RED then GREEN for explicit dismissal, hidden/removed origin fallback, newer messages and automatic clearing; existing capture lifecycle stays green. Browser geometry and signed-in capture flow remain follow-up gates.
 - confidence:0.85
 - status:pending
+
+#### county-3d-picture A17 outcome
+
+- prediction_commit:41a54850319d4977871fd81eeb3374e5e041f523; gbrain take7, holder world.
+- observed_fixed:Current main f2063192 merged without rewriting history (969b845d). New projection/reduced-motion/small-viewport tests RED3/3 then GREEN3/3. Standard fallback now fits with symmetric control/label margins and an analytic perspective distance guard; fractional zoom retained. Three.js default and existing focus/input/source behavior unchanged.
+- missed:Repaired Mac viewport geometry and actual phone still require visual recheck; no browser/device/FPS acceptance inferred from synthetic footprint projection. Native Windows inventory exposes no Chrome/browser window in this pass.
+- regressions:First full run1191/1192 failed the generated-import-map consistency gate; npm run build:import-map updated both affected pages and their CSP hashes. No source failure hidden. Final1193/1193 after added body-focus regression.
+- score:Focused fit3/3; combined status/fit12/12. Full1193/1193 (prior PR head1183/1183; merged DWR adds2 and this repair adds8). TypeScript/build/import-map/site gates pass. Remote CI pending at local receipt.
+- verdict:kept in draftPR170; visual part remains unverified.
+
+#### weather-layout-obscures-context A11 outcome
+
+- prediction_commit:41a54850319d4977871fd81eeb3374e5e041f523; gbrain take9, holder world.
+- observed_fixed:Explicit dismissal now restores a connected visible enabled initiating element, otherwise current destination control; automatic capture/scope invalidation never steals focus. Status lifecycle9/9, including5 added cases. Caption/actions use separate flex columns; local public-data prerequisites and exact Mac recheck are documented.
+- missed:Actual repaired phone layout, anchored3D beacon collision, screen reader and signed-in capture-removal remain unverified. Existing beacon clamp is unchanged; no claim of resolving an unobserved beacon-only issue.
+- regressions:First focused11-case run5/11 (six expected repair failures); initial implementation11/11. Independent reviewer caught body as a false eligible origin; new regression RED8/9 status cases, then GREEN9/9 after excluding body/documentElement. Full-suite import-map failure and regeneration recorded under A17. Vite retains its existing runtime vendor-CSS warning.
+- score:Final status9/9, combined focused12/12, full1193/1193; TypeScript/build/site checks pass. Mac original checklist2 pass/3 partial per browser remains the last visual score, not upgraded by unit tests.
+- verdict:kept in draftPR170; local logic verified, browser acceptance pending.
