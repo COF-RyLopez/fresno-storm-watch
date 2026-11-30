@@ -28,6 +28,7 @@ import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
 import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
+import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
 import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
@@ -54,6 +55,12 @@ const base = (id, kind, name) => ({
   details: [],
   links: [],
 });
+/** Active utility records whose published polygon contains a care facility point. Point-only records never match. */
+export function careUtilityAreas(geometry, rows) {
+  if (!Number.isFinite(geometry?.x) || !Number.isFinite(geometry?.y)) return [];
+  return (rows || []).filter(c => c.kind === "power" && !["restored", "cancelled", "unknown"].includes(c.powerRow?.status)
+    && c.powerRow.geometries?.some(g => g.rings && pointInRings([geometry.x, geometry.y], g.rings)));
+}
 export function riverConcerns(bundle, now = Date.now(), checkError = null) {
   const assessment = pilotAssessment(validatePilot(bundle, now), now, [], checkError),
     input = bundle.input;
@@ -671,12 +678,14 @@ export function createCommandFeeds({
           ["Order", "Warn"].includes(z.status),
         );
         const roadMatches = careRoadTriggers(r.geometry, careRoadIndex);
+        const powerMatches = careUtilityAreas(r.geometry, assessment.rows);
         return {
           ...base(r.key, "care", r.name),
           change: zs.length
             ? "Mapped in evacuation area"
+            : powerMatches.length ? "Inside a published outage / PSPS area · verify backup power"
             : roadMatches.length ? "Nearby road records · review access" : "Resident-care reference",
-          review: !!(zs.length || roadMatches.length),
+          review: !!(zs.length || roadMatches.length || powerMatches.length),
           group: 1,
           quality: "Facility operating / evacuation status unverified",
           nextAction: "Verify contact, backup power and transport needs",
@@ -684,14 +693,16 @@ export function createCommandFeeds({
             r.address,
             r.kind,
             ...zs.map((z) => z.name + " · " + ZONE_STATUS[z.status]),
+            ...powerMatches.map((c) => `${c.name} · ${c.change}. The facility point is inside the utility's published area; its own service is unverified.`),
             ...(errors["County roads"] ? ["County road check failed. Access remains unassessed."] : []),
           ],
           trigger: {
             lines: [
               ...zs.map(z => z.name + " · " + ZONE_STATUS[z.status]),
+              ...powerMatches.map((c) => `${c.name} · ${c.change} · facility inside the published area.`),
               ...roadMatches.map(({row, miles}) => `${row.name} · ${row.status} · approx. ${miles.toFixed(2)} mi from facility.`),
             ],
-            relatedIds: [...zs.map(z => z.key), ...roadMatches.map(({row}) => row.key)],
+            relatedIds: [...zs.map(z => z.key), ...powerMatches.map(c => c.id), ...roadMatches.map(({row}) => row.key)],
             question: "Which route can transport providers use, and should the facility stage help?",
           },
           features: [
@@ -708,7 +719,7 @@ export function createCommandFeeds({
             },
           ],
           links: [
-            { label: "Resident-care evidence", url: "../?view=watch&care=1" },
+            { label: "CDPH facility source", url: CARE_SOURCES.facilityItem },
           ],
         };
       });

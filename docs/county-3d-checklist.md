@@ -121,7 +121,8 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 ### Also needed before classic is deleted
 
-- [ ] Care facility records in Command link to `../?view=watch&care=1` (classic). Repoint or drop that link
+- [x] Care facility records in Command linked to `../?view=watch&care=1` (classic). Now they link to the CDPH facility source, and a facility inside an active published outage or PSPS polygon goes to review with that record named, as Classic's care review did (care PR)
+- [ ] The private Work panel links "Open County Watch for pump assignments" to `../?view=watch`. Moves with the Drainage port
 - [ ] Check FEMA zones, cameras and sandbag points on Ryan's Mac in both `?renderer=three` and `?renderer=maplibre` (the cloud container cannot reach services.arcgis.com, cwwp2.dot.ca.gov or the map tiles, and has no hardware GPU)
 
 ## Infrastructure

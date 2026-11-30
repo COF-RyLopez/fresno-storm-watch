@@ -35,3 +35,13 @@ test('an overdue or missing comparison stays unknown, not zero', () => {
   assert.match(empty.change,/incomplete/);
   assert.equal(forecastReview(null),null);
 });
+
+test('a care facility matches only active utility areas whose published polygon contains it', async () => {
+  const {careUtilityAreas}=await import('../site/lib/command-data.js');
+  const rings=[[[-119.8,36.7],[-119.79,36.7],[-119.79,36.71],[-119.8,36.71],[-119.8,36.7]]];
+  const power=(id,status,geometries)=>({id,kind:'power',name:id,change:status,powerRow:{status,geometries}});
+  const rows=[power('a','active',[{rings}]),power('b','restored',[{rings}]),power('c','active',[{x:-119.795,y:36.705}]),{id:'river:x',kind:'river'}];
+  assert.deepEqual(careUtilityAreas({x:-119.795,y:36.705},rows).map(r=>r.id),['a']);
+  assert.deepEqual(careUtilityAreas({x:-119.7,y:36.705},rows),[]);
+  assert.deepEqual(careUtilityAreas(null,rows),[]);
+});
