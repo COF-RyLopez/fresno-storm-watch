@@ -88,6 +88,10 @@ let floodZonePreference = false,
   floodZones: any = null,
   floodZoneError = "",
   floodZoneLoading: Promise<void> | undefined;
+let powerNetworkPreference = false,
+  powerNetwork: any = null,
+  powerNetworkError = "",
+  powerNetworkLoading: Promise<void> | undefined;
 let cameraView: { id: string; stop: () => void } | undefined;
 const referenceTools = moduleAt("command-reference");
 let referenceMatches: any[] = [],
@@ -751,6 +755,7 @@ function renderEvidence() {
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
   if (c.camera) out.append(cameraSection(c));
   if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
+  if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1098,8 +1103,10 @@ function updateMap() {
     : !burnFeatures.length ? "No burn areas returned · coverage unassessed" : "Burn areas · reference";
   const selectedBurns = new Set(c?.features.filter(f=>f.properties?.kind === "burn-scar").map(f=>f.properties.id));
   renderFloodZoneKey();
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked].join("|"),counties:feeds.counties,
+  renderPowerNetworkNote();
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,powerNetworkPreference,powerNetwork?.generatedAt].join("|"),counties:feeds.counties,
     floodZones:floodZonePreference?floodZones:null,
+    powerNetwork:powerNetworkPreference?powerNetwork?.collection||null:null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
   $("context-note").textContent = feeds.mapContext ? `Recent mapped fires 2024–26 · reference checked ${date(Date.parse(feeds.mapContext.generatedAt))}. Coverage is incomplete. City boundaries: Census Jan. 1, 2026 reference.`
@@ -1318,6 +1325,7 @@ $("explore-burn-scars").onclick = () => {
 };
 $<HTMLInputElement>("show-burn-scars").onchange = () => {burnContextPreference=$<HTMLInputElement>("show-burn-scars").checked;updateMap();};
 $<HTMLInputElement>("show-flood-zones").onchange = () => setFloodZones($<HTMLInputElement>("show-flood-zones").checked);
+$<HTMLInputElement>("show-power-network").onchange = () => setPowerNetwork($<HTMLInputElement>("show-power-network").checked);
 $("explore-flood-zones").onclick = () => {
   setFloodZones(true);
   pane("map");
@@ -1347,6 +1355,82 @@ function setFloodZones(on: boolean) {
   }
   renderFloodZoneKey();
   updateMap();
+}
+function loadNetwork() {
+  if (!powerNetwork && !powerNetworkLoading) {
+    powerNetworkError = "";
+    powerNetworkLoading = referenceTools
+      .then(r => r.loadPowerNetwork())
+      .then(value => { powerNetwork = value; })
+      .catch((e: any) => { powerNetworkError = e?.name === "TimeoutError" ? "Utility network reference timed out" : e?.message || "Utility network reference unavailable"; })
+      .finally(() => { powerNetworkLoading = undefined; renderPowerNetworkNote(); updateMap(); });
+  }
+  return powerNetworkLoading || Promise.resolve();
+}
+function powerNetworkProblems(problems: string[]) {
+  if (!problems.length) return "";
+  const reasons = new Set(problems.map(p => p.slice(p.indexOf(": ") + 2)));
+  return reasons.size === 1 && problems.length === powerNetwork.snapshot.sources.length
+    ? ` Every source is grey: ${[...reasons][0].toLowerCase()}.`
+    : ` ${problems.join("; ")}.`;
+}
+function setPowerNetwork(on: boolean) {
+  powerNetworkPreference = on;
+  if (on) void loadNetwork();
+  renderPowerNetworkNote();
+  updateMap();
+}
+function renderPowerNetworkNote() {
+  $<HTMLInputElement>("show-power-network").checked = powerNetworkPreference;
+  const note = $("power-network-note");
+  note.hidden = !powerNetworkPreference;
+  if (!powerNetworkPreference) return;
+  note.textContent = powerNetworkLoading ? "Loading the utility network reference…"
+    : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
+    : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
+    : "";
+}
+function powerSection(c: Concern) {
+  const section = el("section", undefined, "power-review");
+  section.append(el("h3", "Buildings and circuit"));
+  const result = el("div");
+  result.append(el("p", "Counts footprints inside the utility's published area and checks for an exact published circuit match. Neither confirms who has power.", "quality"));
+  const run = button("Check buildings and circuit", async () => {
+    run.disabled = true;
+    result.replaceChildren(el("p", "Checking the building and circuit references…", "when"));
+    try {
+      await loadNetwork();
+      const tools = await referenceTools;
+      const review: any = await tools.powerAreaReview(c.powerRow, { network: powerNetwork });
+      if (state.value.selected !== c.id) return;
+      result.replaceChildren();
+      const b = review.buildings;
+      if (b) {
+        result.append(el("p", `${b.count.toLocaleString("en-US")} building footprints overlap the published area · ${b.addressed.toLocaleString("en-US")} with a matched address · ${b.withHeight.toLocaleString("en-US")} with a height`));
+        result.append(el("p", `${review.reason} Building reference ${b.release || "release unknown"} · ${b.scope || "whole area"}.`, "quality"));
+        if (b.labels.length) {
+          const list = el("details");
+          list.append(el("summary", b.count > b.labels.length ? `First ${b.labels.length} footprints` : "Footprints"));
+          const ul = el("ul");
+          for (const label of b.labels) ul.append(el("li", label));
+          list.append(ul);
+          result.append(list);
+        }
+      } else result.append(el("p", review.reason, "quality"));
+      const circuit = review.circuit;
+      if (circuit?.state === "matched") {
+        result.append(el("p", `Circuit ${circuit.value} (${circuit.sourceField}) · ${circuit.circuits.length} published segment${circuit.circuits.length === 1 ? "" : "s"}${circuit.substations.length ? ` · substation ${circuit.substations[0].name}` : ""}`));
+        result.append(el("p", [circuit.reason, circuit.stationNote].filter(Boolean).join(" "), "quality"));
+      } else if (circuit) result.append(el("p", `Circuit · ${circuit.reason}`, "quality"));
+      else if (powerNetworkError) result.append(el("p", `Circuit · ${powerNetworkError}.`, "quality"));
+    } catch (e: any) {
+      result.replaceChildren(el("p", e?.code === "building-query-limit"
+        ? "This area is too large to count buildings here. Use the utility's own outage map for the extent."
+        : `${e?.message || "Building reference unavailable"}.`, "quality"));
+    } finally { run.disabled = false; }
+  });
+  section.append(run, result);
+  return section;
 }
 function renderFloodZoneKey() {
   $<HTMLInputElement>("show-flood-zones").checked = floodZonePreference;

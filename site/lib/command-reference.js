@@ -6,6 +6,9 @@ import { SANDBAG_APP, SANDBAG_GUIDANCE, SANDBAG_STATES, validateSandbagSnapshot,
 import { normalizeSupplyFeatures, inspectionAge } from './dwr-supply-planning-model.js';
 import { inventoryQuantity } from './dwr-flood-fight-model.js';
 import { countyGeometry } from './model.js';
+import { validateNetworkSnapshot, networkSourceProblem, matchPowerCircuit, NETWORK_SOURCES } from './power-network-model.js';
+import { buildingPowerTarget } from './power-buildings-model.js';
+import { loadPowerBuildings } from './power-buildings-data.js';
 import { pointInRings } from './power-geometry.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
@@ -214,4 +217,39 @@ export function dwrConcerns(data, { catalog, checked, error = null, now = Date.n
     features: [...supplies, ...offices].flatMap(r => r.features),
     details: ['Orange points: DWR flood-fight supply locations. Blue points: DWR offices.', catalog?.scopeNote, catalog?.inventoryNote,
       'Select a site to see river gauges near it on the map and road records under review in Nearby concerns. Map proximity only, not routing or service areas.'].filter(Boolean) }, ...supplies, ...offices];
+}
+
+// ---------- utility power network and buildings in outage areas ----------
+export const POWER_NETWORK_COLORS = { line: '#d6a6ff', circuit: '#b48ce8', substation: '#e3c6ff', stale: '#a5afb8' };
+
+/** Published utility lines and substations (planning reference, not an energized state), as GeoJSON for either map. */
+export async function loadPowerNetwork({ fetchImpl = fetch, url = new URL('../data/power-network.json', import.meta.url), now = Date.now() } = {}) {
+  const r = await fetchImpl(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw Error(`Utility network reference HTTP ${r.status}`);
+  const snapshot = validateNetworkSnapshot(await r.json());
+  const features = [], problems = [];
+  for (const spec of NETWORK_SOURCES) {
+    const source = snapshot.sources.find(x => x.id === spec.id), problem = networkSourceProblem(source, now);
+    if (problem) problems.push(`${spec.label}: ${problem}`);
+    for (const f of source?.features || []) {
+      const g = f.geometry, color = problem ? POWER_NETWORK_COLORS.stale : POWER_NETWORK_COLORS[f.kind];
+      const geometry = Number.isFinite(g.x) ? { type: 'Point', coordinates: [g.x, g.y] } : { type: 'MultiLineString', coordinates: g.paths };
+      features.push({ type: 'Feature', id: f.key, geometry, properties: { id: f.key, kind: f.kind === 'substation' ? 'power-substation' : 'power-line',
+        network: f.kind, utility: f.utility, color, dashed: f.utility === 'SCE', width: f.kind === 'line' ? 2.2 : 1.2,
+        name: `${f.utility} ${f.kind === 'substation' ? 'substation' : f.kind === 'line' ? 'transmission line' : 'circuit'} · ${f.name}${f.voltage ? ' · ' + f.voltage + ' kV' : ''}` } });
+    }
+  }
+  return { collection: { type: 'FeatureCollection', features }, snapshot, problems, generatedAt: snapshot.generatedAt };
+}
+
+/** Footprints overlapping a utility's published outage / PSPS polygon, and an exact circuit match where the utility
+ * publishes one. Neither establishes individual service, a fault or the de-energized extent. */
+export async function powerAreaReview(row, { network = null, read = loadPowerBuildings, now = Date.now() } = {}) {
+  const target = buildingPowerTarget(row);
+  const circuit = network ? matchPowerCircuit(row, network.snapshot, now) : null;
+  if (!target.polygons.length) return { buildings: null, reason: target.reason, circuit };
+  const result = await read(target.polygons);
+  const rows = result?.rows || [];
+  return { reason: target.reason, circuit, buildings: { count: rows.length, withHeight: rows.filter(b => b.height !== null).length,
+    addressed: rows.filter(b => b.addresses.length).length, labels: rows.slice(0, 40).map(b => b.label), release: result?.index?.release, scope: result?.scope } };
 }

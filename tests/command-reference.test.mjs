@@ -151,3 +151,40 @@ test('DWR: errors are explicit and retained sites say so', async () => {
   const none=dwrConcerns(null,{catalog:dwrCatalog,checked:null,error:'DWR service HTTP 503'});
   assert.equal(none.length,1);assert.match(none[0].quality,/HTTP 503/);assert.match(none[0].change,/failed/);
 });
+
+test('utility network reference becomes map features, greys overdue sources, keeps SCE dashed', async () => {
+  const {loadPowerNetwork,POWER_NETWORK_COLORS}=await import('../site/lib/command-reference.js');
+  const text=await readFile(new URL('../site/data/power-network.json',import.meta.url),'utf8'),raw=JSON.parse(text);
+  const fetchImpl=async()=>({ok:true,json:async()=>JSON.parse(text)});
+  const fresh=Math.max(...raw.sources.map(s=>Date.parse(s.lastSuccess)).filter(Number.isFinite))+60_000;
+  const net=await loadPowerNetwork({fetchImpl,now:fresh});
+  const total=raw.sources.reduce((n,s)=>n+s.features.length,0);
+  assert.equal(net.collection.features.length,total);
+  const subs=net.collection.features.filter(f=>f.properties.kind==='power-substation');
+  assert(subs.length&&subs.every(f=>f.geometry.type==='Point'));
+  assert(net.collection.features.filter(f=>f.properties.kind==='power-line').every(f=>f.geometry.type==='MultiLineString'));
+  assert(net.collection.features.every(f=>f.properties.dashed===(f.properties.utility==='SCE')));
+  const old=await loadPowerNetwork({fetchImpl,now:fresh+400*86400000});
+  assert(old.problems.length&&old.collection.features.every(f=>f.properties.color===POWER_NETWORK_COLORS.stale));
+  await assert.rejects(loadPowerNetwork({fetchImpl:async()=>({ok:false,status:503})}),/HTTP 503/);
+});
+
+test('power area review counts footprints only for active published areas and never guesses a circuit', async () => {
+  const {powerAreaReview}=await import('../site/lib/command-reference.js');
+  const rings=[[[-119.8,36.7],[-119.79,36.7],[-119.79,36.71],[-119.8,36.71],[-119.8,36.7]]];
+  const row={status:'active',utility:'PG&E',kind:'pge-outage',geometries:[{rings}]};
+  let asked=null;
+  const read=async polygons=>{asked=polygons;return {index:{release:'2026-10-01.0'},scope:'Whole selected utility area',
+    rows:[{height:6,addresses:['1 Main St'],label:'1 Main St'},{height:null,addresses:[],label:'Address not matched'}]};};
+  const r=await powerAreaReview(row,{read});
+  assert.equal(asked.length,1);
+  assert.deepEqual({count:r.buildings.count,withHeight:r.buildings.withHeight,addressed:r.buildings.addressed},{count:2,withHeight:1,addressed:1});
+  assert.match(r.reason,/unverified/);assert.equal(r.circuit,null);
+  const point=await powerAreaReview({...row,geometries:[{x:-119.8,y:36.7}]},{read:()=>assert.fail('no read for point-only rows')});
+  assert.equal(point.buildings,null);assert.match(point.reason,/point only/);
+  const restored=await powerAreaReview({...row,status:'restored'},{read:()=>assert.fail('no read for restored rows')});
+  assert.equal(restored.buildings,null);
+  const snapshot=JSON.parse(await readFile(new URL('../site/data/power-network.json',import.meta.url),'utf8'));
+  const unmatched=await powerAreaReview({...row,geometries:[]},{network:{snapshot},read});
+  assert.equal(unmatched.circuit.state,'unverified');assert.deepEqual(unmatched.circuit.circuits,[]);
+});

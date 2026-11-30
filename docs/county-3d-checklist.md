@@ -94,10 +94,11 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [x] Release and gauge trends; reservoir watch summary; Pine Flat telemetry: the Millerton and Pine Flat river records show the release beside each downstream gauge on one 72 h back / 72 h ahead clock, with planned releases marked, the reservoir change summary, and Pine Flat near-dam stage (PFQC1, HADS) where the bundle carries it. River records no longer link to Classic's reservoir view (release-trend PR). Not carried over: Classic's 72/168 h window switch and per-sample data table
 
+- [x] Power network and power-area buildings: a Map key toggle draws the published PG&E and SCE lines, circuits and substations (`data/power-network.json`) on both maps, grey when a source check is failed or overdue. An active outage or PSPS record with a published area gets "Check buildings and circuit" in Details: building footprints overlapping the area (`data/power-buildings/`), with address and height counts and the first 40 addresses, plus the exact circuit match where SCE publishes one. Power records no longer link to Classic's power view (power PR). Facility power is covered by Nearby concerns for authorized facilities; the circuit-vicinity facility and pump list moves with Drainage. Not carried over: building footprints drawn on the map, and Classic's per-circuit highlight and network search
+
 ### Port next (recommended order)
 
-- [ ] Power: facility and critical-site power review, power network and power-buildings maps (`data/power-network.json`, `data/power-buildings/`; Command already has PG&E/SCE outages)
-- [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps)
+- [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps). Includes Classic's "facilities and pumps near this circuit" list (`power-nearby-*`), which needs the same private inventories
 - [ ] Forecast review: rank forecast differences across the seven river areas (`data/comparison-latest.json`; a Details section for river records)
 - [ ] Waterway / irrigation connections (`data/irrigation-sources.json`; reference text for waterway search results)
 

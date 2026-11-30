@@ -27,7 +27,9 @@ const zoneBox = f => {
   let b = boxes.get(f);
   if (!b) {
     b = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const poly of rings(f.geometry)) for (const r of poly) for (const [x, y] of r) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+    const add = ([x, y]) => { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; };
+    for (const poly of rings(f.geometry)) for (const r of poly) r.forEach(add);
+    for (const p of paths(f.geometry)) p.forEach(add);
     boxes.set(f, b);
   }
   return b;
@@ -44,7 +46,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const frame = createFrame(COUNTY_BOUNDS), k = frame.k;
 
   // ---------- state shown on the map ----------
-  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null };
+  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null, powerNetwork: null };
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
@@ -81,6 +83,19 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       polygon(f.geometry, hexAlpha(p.color || '#8f6fbe', p.fill ?? 0.3), p.color || '#8f6fbe', 0.6);
     }
     for (const f of context.burnScars?.features ?? []) polygon(f.geometry, 'rgba(205,169,134,.07)', '#cda986', 1.5, [2, 2]);
+    // Utility lines and substations (planning reference): violet, SCE dashed, substations as small rings.
+    for (const f of context.powerNetwork?.features ?? []) {
+      const p = f.properties || {};
+      if (f.geometry?.type === 'Point') {
+        const [x, y] = project(...f.geometry.coordinates);
+        if (x < -20 || y < -20 || x > level.canvasPx + 20 || y > level.canvasPx + 20) continue;
+        ctx.beginPath(); ctx.arc(x, y, linePx(4), 0, 7); ctx.fillStyle = '#241b31'; ctx.fill(); ctx.lineWidth = linePx(2); ctx.strokeStyle = p.color; ctx.stroke();
+      } else {
+        const b = zoneBox(f), [ax, ay] = project(b[0], b[3]), [bx, by] = project(b[2], b[1]);
+        if (bx < 0 || by < 0 || ax > level.canvasPx || ay > level.canvasPx) continue;
+        line(f.geometry, p.color, p.width || 1.2, p.dashed ? [4, 2] : []);
+      }
+    }
     for (const f of context.counties ?? []) {
       const fresno = f.properties?.GEOID === '06019';
       ctx.globalAlpha = 0.7; polygon(f.geometry, null, fresno ? '#d7dfe0' : '#8b9da6', fresno ? 2 : 1, [6, 3]); ctx.globalAlpha = 1;
@@ -643,9 +658,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     restore(view) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, 0); },
     resize() {},
     watershed(feature) { basin = feature || null; drape.invalidate(); },
-    context({ key, counties, cities, burnScars, floodZones = null }) {
+    context({ key, counties, cities, burnScars, floodZones = null, powerNetwork = null }) {
       if (destroyed || (key === contextKey && counties === countiesRef)) return;
-      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones }; drape.invalidate();
+      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones, powerNetwork }; drape.invalidate();
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },

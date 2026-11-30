@@ -216,10 +216,9 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
             color: POWER_COLORS[r.status] || POWER_COLORS.unknown,
           },
         }));
-      c.links = [
-        { label: "Official utility source", url: r.official },
-        { label: "Utility evidence", url: "../?view=power" },
-      ];
+      c.links = [{ label: "Official utility source", url: r.official }];
+      // The utility row itself, for the on-demand building and circuit review in Details.
+      c.powerRow = r;
       c.revision = r.revision;
       return c;
     });

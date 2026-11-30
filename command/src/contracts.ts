@@ -40,6 +40,7 @@ export interface Concern {
   mapGap?: string;
   memberIds?: string[];
   releaseTrend?: ReleaseTrend | null;
+  powerRow?: any;
   camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
