@@ -609,3 +609,14 @@ These append-only receipts identify their earlier problem section explicitly; or
 - regressions:Initial TypeScript implicit-any failure repaired with existing window shape. Supplementary timer test26/27 failed because a15-minute mock jump also advanced playback to its end; isolated clocks fix fixture. Expected initial failures, fixture miss and review counterexamples retained. No source/credential/permission/record changes.
 - score:58/58 focused,1202/1202 full, type/build/site pass; actual browser/device/live schedule unverified.
 - verdict:kept as initial branch mitigation, not released; A3 prediction partial.
+
+### retained-feed-freshness A4 — preserve pending selection and consume actual timeline
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; branch:fix/command-rain-refresh
+- edit:Wait for requested frame settlement before draining queued refresh, prevent dead controls during preparation, retain requested interval; re-read current collector timeline after advisory fallback await before consuming its signature.
+- rationale:A3 review reproduced selection loss and falsely-consumed collector revisions despite green tests. Preserve these misses and add exact sequences.
+- predicted_fixed:Scrub/Next while source update queued, selection during manifest preparation and collector arrival during advisory fallback fail before repair, pass afterward. Existing58 focused/1202 full plus additions and type/build/site/CI pass. No camera/source-permission/record changes or false source-success upgrades.
+- confidence:0.84
+- status:pending
