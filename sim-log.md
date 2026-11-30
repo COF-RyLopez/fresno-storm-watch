@@ -633,3 +633,14 @@ Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-r
 - regressions:A4 intermediate re-review found paused presentation could restore preceding time; preserved in ded8ed95 and new regression, then repaired. No remaining unit/type/build/site failures observed. Existing Vite runtime stylesheet warning remains unchanged.
 - score:Final controller32/32; focused controller/rain/player63/63; full1207/1207 (A3 1202/1202; prior main1193/1193). TypeScript, Command build, import-map and site validation pass; remote PR CI pending.
 - verdict:kept on feature branch for draft PR and final CI; no merge/deployment or private operational saves.
+
+### retained-feed-freshness A5 — Windows browser verification of rain handoff
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; head:2b58886be71d7fa86b20da22a2c2c3411a0b801c
+- edit:Evaluation only: start tested local8777 preview, update public preview inputs if needed, use native Windows browser. No private saves, credentials, sharing or deployment changes.
+- rationale:Ryan unlocked Windows and authorized rendered checks; unit/CI cannot establish live layout/image-time agreement.
+- predicted_fixed:Five bounded cases: three.js river/rain rendering; timeline step/Play/Pause legend/time agreement; Work/Briefing return retains place/time/camera; source Refresh adopts supported windows without reselection; product/visibility switches prevent obsolete repaint. Record actual browser/viewport and pass/partial/fail/unverified. Phone/FPS/forced publisher-race acceptance remains separate; real blockers logged explicitly.
+- confidence:0.72
+- status:pending
