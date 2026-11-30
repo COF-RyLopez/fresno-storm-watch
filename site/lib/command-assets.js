@@ -3,6 +3,7 @@ import { PUMP_INVENTORY_CONFIG } from "../pump-inventory-config.js";
 import { arcGeometry } from "./command-model.js";
 import { authorizeDrainage } from "./drainage-model.js";
 import { openDrainageDetail } from "./drainage-nearby-data.js";
+import { fetchDrainageRain } from "./drainage-review-data.js";
 import { openFacilitySource, queryFacilities } from "./facility-data.js";
 import { FACILITY_PRESETS } from "./facility-presets.js";
 import { pumpInventoryProblem } from "./power-nearby-model.js";
@@ -283,6 +284,17 @@ export function createCommandAssets({
     connect,
     load,
     clear,
+    /** Loaded pump inventory records by opaque Command id, for in-memory review only (never published state). */
+    pumps() {
+      return [...pumpRecords].map(([id, record]) => ({ id, record }));
+    },
+    pumpRecord(id) {
+      return pumpRecords.get(id) || null;
+    },
+    /** WPC 72 h rainfall polygons for the fixed public Fresno envelope; no pump coordinates are sent to NOAA. */
+    readDrainageRain(fetchImpl = fetch) {
+      return fetchDrainageRain({ clip: async (geometry) => geometry, fetchImpl });
+    },
     /** FMFCD reads around one loaded pump, by its opaque Command id. County sign-in and the viewer group are checked
      * first and never sent to FMFCD. The source record stays out of published state. */
     async readDrainage(id, { radius = 500 } = {}, open = openDrainageDetail) {

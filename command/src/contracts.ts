@@ -66,6 +66,7 @@ export interface FeedState {
   checked: Record<string, number>;
   loading: boolean;
   bundle?: any;
+  power?: any;
   watersheds?: any;
   timeline?: any;
   counties?: any[];

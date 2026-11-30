@@ -35,3 +35,19 @@ test('drainage reads need a county session and a loaded pump', async () => {
   const assets=createCommandAssets({loadSdk:async()=>{throw Error('no sdk');}});
   await assert.rejects(assets.readDrainage('authorized-x'),/sign-in/);
 });
+
+test('the private drainage queue reuses Classic pump review cues and ranks power + rain first', async () => {
+  const {drainageQueue}=await import('../site/lib/command-drainage.js');
+  const {drainageReviewExercise}=await import('../site/lib/drainage-review-exercise.js');
+  const now=Date.parse('2026-10-24T18:00:00Z'),d=drainageReviewExercise(now);
+  const pumps=d.snapshot.rows.filter(r=>r.kind==='pump'&&r.category==='existing').map((record,i)=>({id:'authorized-'+i,record}));
+  assert(pumps.length);
+  const q=drainageQueue({pumps,power:d.power,rain:{...d.rain,checked:now},readiness:{connected:true,records:[],tasks:[],checked:now,error:null},inventoryChecked:now},now);
+  assert.equal(q.rows.length,pumps.length);
+  assert(q.rows[0].powerRain&&q.rows[0].review);
+  assert.match(q.rows[0].change,/power concern \+ forecast rain/);
+  assert(q.rows.every(r=>r.id.startsWith('authorized-')));
+  // Without rain or readiness the queue says so instead of reading as clear.
+  const gaps=drainageQueue({pumps,power:d.power,rain:null,readiness:null,inventoryChecked:now},now).gaps.join(' ');
+  assert.match(gaps,/rainfall/i);assert.match(gaps,/readiness/i);
+});

@@ -107,8 +107,11 @@ let advisoryRoadContext: {
   matched:string[]; unmatched:string[]; failed:string[]; limited:boolean;
 } | undefined;
 let privateSelection: Concern | undefined;
-let authorizedSites: Concern[] = [];
+let authorizedSites: Concern[] = [], inventoryChecked: number | null = null;
 /** Traced FMFCD candidates per authorized pump; cleared when the inventory reloads (new record ids). */
+let pumpReadinessState: any = null, drainageRain: any = null, drainageRainError = "", drainageRainTimer: ReturnType<typeof setTimeout> | undefined,
+  drainageReview: Concern | null = null, readinessController: any = null, authSession: any = null,
+  repaintReadiness: (() => void) | null = null;
 const drainageTraces = new Map<string, { record: any; result: any; radius: number; start: string | null; base: any[] }>();
 let privateScope = "";
 let privateCamera = false;
@@ -162,6 +165,9 @@ const assets = (await moduleAt("command-assets")).createCommandAssets({
   onChange: (s: any) => {
     if (s.concerns !== authorizedSites) drainageTraces.clear();
     authorizedSites = s.concerns;
+    inventoryChecked = s.concerns.length ? Date.now() : null;
+    if (assets.pumps().length) { void readiness(); scheduleDrainageRain(0); }
+    refreshDrainageQueue(false);
     if (
       privateSelection?.kind !== "report" &&
       privateSelection &&
@@ -763,7 +769,7 @@ function renderEvidence() {
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.forecastReview) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
-  if (c.private && c.kind === "pump") out.append(drainageSection(c));
+  if (c.private && c.kind === "pump") out.append(readinessSection(c), drainageSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1253,6 +1259,8 @@ async function initializeAuth() {
         (s: any) => {
           if (!s) clearPrivateContext();
           assets.connect(s);
+          authSession = s;
+          readinessController?.setSession(s);
           if (s)
             void privateController
               .connect(s)
@@ -1410,6 +1418,79 @@ function renderPowerNetworkNote() {
     : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
     : "";
 }
+async function readiness() {
+  if (!readinessController) {
+    const { createPumpReadiness } = await moduleAt("pump-readiness-ui");
+    readinessController ??= (createPumpReadiness as any)({ timeZone: "America/Los_Angeles",
+      onData: (value: any) => { pumpReadinessState = value; repaintReadiness?.(); refreshDrainageQueue(); },
+      onSaved: () => { lastEvidence = ""; renderEvidence(); } });
+    if (authSession) readinessController.setSession(authSession);
+  }
+  return readinessController;
+}
+function scheduleDrainageRain(delay = 300000) {
+  clearTimeout(drainageRainTimer);
+  drainageRainTimer = setTimeout(async () => {
+    if (!assets.pumps().length) return;
+    if (!document.hidden) {
+      try { drainageRain = await assets.readDrainageRain(); drainageRainError = ""; }
+      catch (e: any) { drainageRainError = e?.message || "WPC rainfall unavailable"; drainageRain = drainageRain && { ...drainageRain, error: drainageRainError }; }
+      refreshDrainageQueue();
+    }
+    scheduleDrainageRain();
+  }, delay);
+}
+/** One private record ranking authorized pumps the way Classic's drainage review did. Rebuilt from in-memory state. */
+function refreshDrainageQueue(render = true) {
+  const pumps = assets.pumps();
+  const previous = drainageReview;
+  drainageReview = null;
+  if (pumps.length) {
+    void moduleAt("command-drainage").then(tools => {
+      const q: any = tools.drainageQueue({ pumps, power: feeds.power || null, rain: drainageRain || (drainageRainError ? { error: drainageRainError } : null),
+        readiness: pumpReadinessState, inventoryChecked });
+      const site = new Map(authorizedSites.map(c => [c.id, c]));
+      drainageReview = { id: "drainage-review", kind: "drainage-review", name: "Drainage review · authorized pumps", private: true, group: 3, review: false,
+        change: `${q.review} of ${q.rows.length} pumps have a review cue`, time: inventoryChecked, timeLabel: "Inventory retrieved",
+        quality: q.gaps.length ? "Evidence incomplete · " + q.gaps.length + " gap" + (q.gaps.length === 1 ? "" : "s") : "Utility, rainfall, readiness and assignments current",
+        nextAction: "Planning / Operations: confirm FMFCD pump operation, backup power and lead time before recommending prepositioning.",
+        features: q.rows.filter((r: any) => r.review).flatMap((r: any) => (site.get(r.id)?.features || []).filter(f => !String(f.id).includes(":drain:"))),
+        evidence: [], links: [],
+        details: [...q.gaps, ...(q.cycle ? [`WPC 72 h rainfall ${date(q.cycle.start)} to ${date(q.cycle.end)}; the highest polygon label touching each pump, not basin average or onset.`] : []),
+          ...q.rows.map((r: any) => `${r.name} · ${r.change}${r.maximum !== null ? ` · ${r.maximum.toFixed(2)} in` : ""} · ${r.readinessLabel}${r.tasks ? ` · ${r.tasks} follow-up${r.tasks === 1 ? "" : "s"}${r.overdue ? `, ${r.overdue} overdue` : ""}` : ""}${r.timing.length ? " · " + r.timing.join("; ") : ""}`)],
+        memberIds: q.rows.filter((r: any) => r.review).map((r: any) => r.id) } as Concern;
+      authorizedSites = [...authorizedSites.filter(c => c.id !== "drainage-review"), drainageReview];
+      if (render) {
+        renderList();
+        // Only the queue record's own Details re-render; an open readiness form elsewhere is left alone.
+        if (privateSelection?.id === "drainage-review") { privateSelection = drainageReview!; lastEvidence = ""; renderEvidence(); }
+      }
+    });
+  } else if (previous) authorizedSites = authorizedSites.filter(c => c.id !== "drainage-review");
+}
+function readinessSection(c: Concern) {
+  const section = el("section", undefined, "pump-readiness");
+  section.append(el("h3", "Backup readiness and follow-ups"));
+  const summary = el("div"), form = el("div");
+  const record = assets.pumpRecord(c.id);
+  const paint = async () => {
+    summary.replaceChildren();
+    if (!record) { summary.append(el("p", "This pump is no longer in the loaded inventory. Reload authorized sites.", "quality")); return; }
+    if (!pumpReadinessState?.connected) { summary.append(el("p", pumpReadinessState?.error || "Checking private readiness and assignments…", "quality")); return; }
+    const [controller, tools] = await Promise.all([readiness(), moduleAt("command-drainage")]);
+    controller.renderSummary(summary, tools.pumpSummary(record, pumpReadinessState));
+  };
+  const actions = el("div", undefined, "actions");
+  actions.append(
+    button("Confirm readiness", async () => (await readiness()).open(form, record, () => !!assets.pumpRecord(c.id))),
+    button("Assign follow-up", async () => (await readiness()).openTask(form, record, () => !!assets.pumpRecord(c.id))),
+  );
+  section.append(summary, actions, form,
+    el("p", "Owner-reported backup, fuel and runtime, and pump assignments, in the private EOC exercise records. They do not confirm the pump runs.", "quality"));
+  repaintReadiness = () => { if (section.isConnected) void paint(); };
+  void readiness().then(paint);
+  return section;
+}
 function drainageSection(c: Concern) {
   const section = el("section", undefined, "drainage-trace");
   section.append(el("h3", "Drainage connections"));
@@ -1544,7 +1625,9 @@ function renderFloodZoneKey() {
 const collector = data.createCommandFeeds({
   baseUrl: root,
   onChange: (value: FeedState) => {
+    const powerChanged = value.power !== feeds?.power;
     feeds = value;
+    if (powerChanged && assets.pumps().length) refreshDrainageQueue();
     renderList();
     renderCoverage();
     renderEvidence();

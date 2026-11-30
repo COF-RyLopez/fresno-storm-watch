@@ -977,7 +977,7 @@ export function mountCommandPrivate({
     const workflows = el("div", null, "cmd-specialized-links");
     workflows.append(
       link("Pump readiness update form", "../pump-readiness.html"),
-      link("Open County Watch for pump assignments", "../?view=watch"),
+      el("p", "Pump assignments and backup readiness: load authorized sites, then open a pump or search \"Drainage review\"."),
     );
     work.append(
       collapsible(

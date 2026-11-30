@@ -230,7 +230,9 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
       c.revision = r.revision;
       return c;
     });
-  return { rows: [...rows, forecastOverview(rows, bundle, now), ...power], features };
+  // Classic's utility state shape, for the private pump review (areaPowerEvidence).
+  const powerState = { rows: assessment.powerRows, feeds: input.power.feeds, checked: Date.parse(bundle.generatedAt), error: assessment.old ? "Pilot collection overdue" : checkError };
+  return { rows: [...rows, forecastOverview(rows, bundle, now), ...power], features, power: powerState };
 }
 
 const sourceName = label => label === "NWS Hanford grid" ? "NWS" : label?.split(" ")[0] || "Source";
@@ -491,6 +493,7 @@ export function createCommandFeeds({
       checked: { ...checked },
       loading: busy,
       bundle,
+      power: assessment.power || null,
       watersheds,
       timeline,
       counties,

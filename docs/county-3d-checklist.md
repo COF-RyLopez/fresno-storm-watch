@@ -103,7 +103,8 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [x] Pump and facility power: an authorized pump or county facility shows "Utility power" in Details, naming any active PG&E or SCE outage or PSPS polygon that contains it (exact containment, no buffers), as Classic's pump power review did (pump-power PR)
 - [x] Drainage connections: an authorized pump's Details has "Trace nearby FMFCD pipes" (250 / 500 / 1,000 m). It reuses Classic's FMFCD reads and candidate trace and draws upstream, downstream, both-way and unconfirmed candidates with the selection. A pump off the pipe network is never snapped; pipe ends within 25 m are offered as a start you choose. Proposed and design records are excluded (drainage-trace PR). Not carried over: the planned / unknown layer toggles and the per-record list. Needs a signed-in check on Ryan's Mac
-- [ ] Drainage review queue with rainfall timing, and pump task assignments (county sign-in). Includes Classic's "facilities and pumps near this circuit" list (`power-nearby-*`), which needs the same private inventories
+- [x] Drainage review queue, backup readiness and pump assignments: with authorized sites loaded, a private "Drainage review · authorized pumps" record ranks pumps the way Classic did (utility power + WPC 72 h rain first, then power, rain, readiness, assignments), using Classic's `assessDrainagePumpPower` and `pumpTasks`. A pump's Details shows owner readiness and assigned follow-ups with Classic's "Confirm readiness" and "Assign follow-up" forms. The Work panel no longer links to Classic for pump assignments (drainage-review PR). Roads and facilities near a pump are in Nearby concerns rather than the queue. Not carried over: basins (Command loads pumps only), FMFCD code grouping, and the frozen briefing handoff. Needs a signed-in check on Ryan's Mac
+- [ ] Classic's "facilities and pumps near this circuit" list (`power-nearby-*`): decide whether Command needs it beyond pump and facility "Utility power"
 
 ### Already covered in Command, or by a kept page
 
@@ -125,7 +126,7 @@ Found in the classic app's modules with no matching module in Command (code sear
 ### Also needed before classic is deleted
 
 - [x] Care facility records in Command linked to `../?view=watch&care=1` (classic). Now they link to the CDPH facility source, and a facility inside an active published outage or PSPS polygon goes to review with that record named, as Classic's care review did (care PR)
-- [ ] The private Work panel links "Open County Watch for pump assignments" to `../?view=watch`. Moves with the Drainage port
+- [x] The private Work panel linked "Open County Watch for pump assignments" to `../?view=watch`; replaced by pump Details (drainage-review PR)
 - [ ] Check FEMA zones, cameras and sandbag points on Ryan's Mac in both `?renderer=three` and `?renderer=maplibre` (the cloud container cannot reach services.arcgis.com, cwwp2.dot.ca.gov or the map tiles, and has no hardware GPU)
 
 ## Infrastructure
