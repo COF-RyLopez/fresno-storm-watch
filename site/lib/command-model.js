@@ -158,6 +158,19 @@ export function geometryBounds(features) {
     [180, 90, -180, -90],
   );
 }
+/** Fit known river context as well as its trigger; proximity does not establish connectivity.
+ * Other concern types retain their existing focused presentation.
+ * @param {{kind: string, features: object[]}} concern
+ * @param {{triggers?: object[], gauges?: object[], watershed?: object | null}} context
+ * @returns {[number, number, number, number] | null}
+ */
+export function concernFocusBounds(concern, {triggers = [], gauges = [], watershed = null} = {}) {
+  if (concern.kind === "river")
+    return geometryBounds([...concern.features, ...triggers, ...(watershed ? [watershed] : [])]);
+  return geometryBounds(triggers.length
+    ? [...triggers, ...(concern.kind === "care" ? concern.features : [])]
+    : [...concern.features, ...gauges, ...(watershed ? [watershed] : [])]);
+}
 export function snapshotConcern(c, now = Date.now()) {
   return structuredClone({
     id: c.id,

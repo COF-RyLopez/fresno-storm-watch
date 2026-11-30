@@ -281,7 +281,12 @@
         <p>Sign in to prepare a private exercise handoff.</p>
       </section>
     </main>
-    <nav slot="footer" class="mobile-panes" aria-label="Watch panels">
+    <div slot="footer" class="command-footer">
+    <div class="save-message" id="save-message" hidden>
+      <span id="save-message-text" role="status" aria-live="polite" aria-atomic="true"></span>
+      <button id="save-message-close" aria-label="Dismiss status message" class="icon-button"><calcite-icon icon="x" scale="s"></calcite-icon></button>
+    </div>
+    <nav class="mobile-panes" aria-label="Watch panels">
       <button data-pane="attention" aria-pressed="true">
         <calcite-icon icon="list" scale="s"></calcite-icon>Attention</button
       ><button data-pane="map" aria-pressed="false">
@@ -290,8 +295,8 @@
         <calcite-icon icon="information" scale="s"></calcite-icon>Details
       </button>
     </nav>
+    </div>
     </calcite-shell>
-    <div class="save-message" id="save-message" role="status" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

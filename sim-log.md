@@ -447,3 +447,48 @@ These append-only receipts identify their earlier problem section explicitly; or
 
 
 - final_receipt: Outcome commit1e99be90; PR168 verify46357184358 passed on that head. Main public refresh46356224970 succeeded; no merge or full hydrography acquisition claimed.
+
+## Continuing repairs — prospective predictions
+
+### A14 — frame river triggers with watershed and configured watchpoints
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:aaf9f6cc (PR168 merged); branch:fix/command-context-framing
+- edit:Extract renderer-neutral concern focus bounds; river concerns include trigger, configured place/watchpoint features and matching published watershed even when a trigger exists. Preserve focused non-river/care/alert behavior. Wire the shared camera fit without changing manual camera retention, source rules or rendering defaults.
+- rationale:main.ts uses only triggerFeatures when nonempty, dropping the basin and other known watchpoints. Both renderers consequently focus too tightly on the dam.
+- predicted_fixed:New hand-checked Pine Flat/Millerton bounds regressions fail before implementation and pass afterward, including absent watershed/trigger geometry and existing non-river focus. Full Node baseline1165/1165 plus added cases, TypeScript/build/site/PR CI stay green. Browser selection on three.js and explicit fallback fits upstream watershed and downstream configured context; trigger remains highlighted. No hydraulic connectivity or travel time inferred.
+- confidence:0.88
+- status:pending
+- prediction_commit:Commit this block before evaluations; append exact hash afterward.
+
+#### A14 intermediate review
+
+- observed:1173/1173 and TypeScript/build/site checks pass after a JSDoc inference repair. Independent reviewer found that river-first/watershed-second publication can consume the fit too early. Footer's pinned Calcite5.1 layout uses normal flow; actual UI remains pending Windows input access.
+- verdict:Keep bounds composition; do not claim asynchronous framing fixed. Follow-on A15 records a new prediction before its tests.
+
+### A15 — defer river focus until context arrives, respecting manual navigation
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:5614361a; branch:fix/command-context-framing
+- edit:Replace pending-fit boolean with a small pending focus request. While matching river watershed is absent and feeds are loading, retain the request. Resolve once geometry arrives or loading finishes; cancel when users pan/zoom/keyboard-navigate the actual map. A new selection or explicit Fit requests a new fit. Preserve cached camera restoration and non-river behavior.
+- rationale:Independent review found separate river and watershed jobs can publish in either order. A14 bounds composition alone consumes the fit before late geometry exists. Programmatic camera notifications cannot identify user intent, so cancel on actual map input rather than all camera callbacks.
+- predicted_fixed:New delayed-arrival/cancellation/changed-selection/failure-completion tests fail before implementation and pass afterward using the real bounds helper; no camera jump on late arrival after manual input, and missing watershed does not block local context forever. Existing1173 tests plus additions, TypeScript/build/site/PR CI pass. Browser checks remain separately required.
+- confidence:0.86
+- status:pending
+- prediction_commit:Commit before new tests/evaluation. A14 intermediate review gap preserved, not rewritten.
+
+
+### A9 — dock dismissible status outside the map/weather and invalidate removed captures
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:aaf9f6cc; branch:fix/command-context-framing
+- edit:Move the existing save-status region into the existing Calcite Shell footer flow with an explicit keyboard-accessible dismiss button. Bound long status text and resize the existing map when visibility changes. Associate capture success status with its capture ID; remove it when that capture disappears, without hiding newer errors or other statuses.
+- rationale:Fixed bottom85px placement covers phone rainfall legend, and removeCapture currently cannot invalidate an obsolete success message.
+- predicted_fixed:New status lifecycle tests fail before implementation, then pass for dismissal, capture removal, unchanged captures, newer error preservation and scope clearing. At390x844 and1280x720 a real status occupies reserved footer space, never intersects the weather legend; full unit/type/build/site/PR checks pass. Existing weather/hazard failures remain inline and do not disappear on a timer. No records saved or source metadata altered.
+- confidence:0.86
+- status:pending
+- prediction_commit:Commit this block before evaluations; append exact hash afterward.
+

@@ -5,6 +5,8 @@ import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { createCommandStatus } from "./status";
+import { createCommandFocus, isMapNavigationKey } from "./focus";
 import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
 // Existing verified collectors stay separate from this build and its rendering engine.
@@ -77,8 +79,8 @@ let map: TerrainMap | undefined,
   auth: any,
   authLoading: Promise<void> | undefined;
 let showAll = false,
-  pendingFit = false,
   lastEvidence = "";
+const focus = createCommandFocus(model.concernFocusBounds);
 let burnContextPreference = true;
 // FEMA flood zones: off by default, loaded once on first use (thousands of polygons), drawn as map context only.
 let floodZonePreference = false,
@@ -104,13 +106,14 @@ let authorizedSites: Concern[] = [];
 let privateScope = "";
 let privateCamera = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
+const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
   getSelection: () => current(), getTimeline: () => feeds.timeline,
-  updateMap, renderEvidence, pane, requestFit: () => {pendingFit = true;}, notify, date,
+  updateMap, renderEvidence, pane, requestFit: () => focus.request(), notify, date,
   onProductChange:()=>inspector.clearReading(),
 });
 window.addEventListener('resize',()=>{
@@ -135,8 +138,7 @@ function clearPrivateContext() {
   referenceMatches = [];
   state.patch({ query: "" });
   $<HTMLInputElement>("find-place").value = "";
-  $("save-message").textContent = "";
-  $("save-message").hidden = true;
+  status.clear();
   if (wasPrivate) {
     state.patch({ camera: null });
     map?.restore({
@@ -176,6 +178,7 @@ const assets = (await moduleAt("command-assets")).createCommandAssets({
 const privateController = privateModel.createCommandPrivate({
   config: eoc.EOC_CONFIG,
   onChange: (s: any) => {
+    status.reconcileCaptures(s.captures);
     const nextScope = JSON.stringify([s.username || "", s.incident || ""]);
     if (privateScope !== nextScope) {
       privateScope = nextScope;
@@ -258,7 +261,7 @@ privateView = privateUI.mountCommandPrivate({
         links: [],
       };
       lastEvidence = "";
-      pendingFit = true;
+      focus.request();
       navigate("watch", null);
       renderEvidence();
       updateMap();
@@ -306,13 +309,9 @@ const current = (): Concern | undefined =>
   privateSelection ||
   feeds.reference.find((c) => c.id === state.value.selected) ||
   referenceResults.get(state.value.selected || "");
-function notify(text: string) {
-  $("save-message").textContent = text;
-  $("save-message").hidden = false;
+function notify(text: string, captureId?: string) {
+  status.show(text, captureId);
 }
-$("save-message").onclick = () => {
-  $("save-message").hidden = true;
-};
 function navigate(
   view: string,
   selected: string | null = state.value.selected,
@@ -347,11 +346,11 @@ function route() {
   state.patch(next);
   if (changed) {
     const saved = cameras.get(next.selected || "");
-    if (saved && !(pendingFit && current()?.kind === "alert")) {
+    if (saved && !(focus.pending && current()?.kind === "alert")) {
       state.patch({ camera: saved });
       map?.restore(saved);
-      pendingFit = false;
-    } else pendingFit = true;
+      focus.cancel();
+    } else focus.request();
   }
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((b) => {
     if (b.dataset.view === next.view) b.setAttribute("aria-current", "page");
@@ -399,7 +398,7 @@ function select(id: string) {
   if (site) {
     privateCamera = true;
     privateSelection = site;
-    pendingFit = true;
+    focus.request();
     lastEvidence = "";
     navigate("watch", null);
     renderEvidence();
@@ -409,7 +408,7 @@ function select(id: string) {
   }
   privateSelection = undefined;
   privateCamera = false;
-  pendingFit = true;
+  focus.request();
   lastEvidence = "";
   navigate("watch", id);
   if (state.value.selected === id) {
@@ -554,7 +553,7 @@ function renderList() {
             .then((c: Concern) => {
               if (epoch !== searchGeneration) return;
               referenceResults.set(c.id, c);
-              $("save-message").hidden = true;
+              status.clear();
               select(c.id);
             })
             .catch(() => {
@@ -788,7 +787,7 @@ function renderEvidence() {
     ),
     button("Add to briefing", () => {
       try {
-        privateController.capture({
+        const capture = privateController.capture({
           ...model.snapshotConcern(c),
           rendering: {
             camera: state.value.camera,
@@ -797,7 +796,7 @@ function renderEvidence() {
           },
           revision: c.revision,
         });
-        notify("Evidence captured in the private briefing draft.");
+        notify("Evidence captured in the private briefing draft.", capture.id);
       } catch (e: any) {
         notify(e.message);
         navigate("briefing");
@@ -816,7 +815,7 @@ function renderEvidence() {
     for (const l of c.links) out.append(link(l.label, l.url));
     if (!c.features.length) out.append(el("p", "NWS supplied no usable map footprint. Local overlap is not assessed; review the official affected locations."));
     const tools = el("div", undefined, "actions");
-    tools.append(button("Open focused map", () => { pane("map"); pendingFit = true; void ensureMap().then(updateMap); }),
+    tools.append(button("Open focused map", () => { pane("map"); focus.request(); void ensureMap().then(updateMap); }),
       button("PIO outreach", () => privateView.openPio()));
     const mode = model.advisoryForecastMode(c);
     if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : "Gust forecast", () => {
@@ -1119,13 +1118,11 @@ function updateMap() {
     : c
     ? [c.change, "nearby records shown"].filter(Boolean).join(" · ")
     : "Reference terrain · major waterways");
-  if (pendingFit && c) {
-    const b = model.geometryBounds(triggerFeatures.length
-      ? [...triggerFeatures, ...(c.kind === "care" ? c.features : [])]
-      : [...c.features, ...floodGauges, ...(basin ? [basin] : [])]);
+  if (focus.pending && c) {
+    const loadingWatershed = feeds.loading && !feeds.checked['Watershed timing'] && !feeds.errors['Watershed timing'];
+    const b = focus.resolve(c, {triggers:triggerFeatures, gauges:floodGauges, watershed:basin}, loadingWatershed);
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
-    else if (c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
-    pendingFit = false;
+    else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
   }
 }
 async function ensureMap() {
@@ -1199,7 +1196,7 @@ async function ensureMap() {
 }
 $("map-fit").onclick = () => {
   if (current()) {
-    pendingFit = true;
+    focus.request();
     updateMap();
   } else
     map?.restore({
@@ -1210,12 +1207,19 @@ $("map-fit").onclick = () => {
     });
 };
 $("map-overhead").onclick = () => {
+  focus.cancel();
   const b = $("map-overhead"),
     pressed = b.getAttribute("aria-pressed") !== "true";
   b.setAttribute("aria-pressed", String(pressed));
   b.toggleAttribute('active',pressed);
   map?.overhead(pressed);
 };
+// Renderer camera notifications include programmatic transitions. Cancel only for user map input.
+for (const name of ['pointerdown', 'wheel'])
+  $("command-map").addEventListener(name, () => focus.cancel(), {passive:true});
+$("command-map").addEventListener('keydown', event => {
+  if (isMapNavigationKey(event.key)) focus.cancel();
+});
 async function initializeAuth() {
   if (auth) return;
   if (authLoading) return authLoading;

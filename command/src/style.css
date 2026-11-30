@@ -892,16 +892,24 @@ summary {
   display: none;
 }
 .save-message {
-  position: fixed;
-  bottom: 80px;
-  right: 25px;
-  max-width: 360px;
-  padding: 15px 18px;
-  background: #243b42;
-  border: 1px solid #65999e;
-  border-radius: 7px;
-  z-index: 60;
-  box-shadow: 0 8px 20px #0005;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  background: var(--calcite-color-foreground-2);
+  border-top: 1px solid var(--calcite-color-border-1);
+}
+#save-message-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 18dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#save-message-close {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
 }
 @media (max-width: 1150px) {
   .command-header {
@@ -1012,12 +1020,6 @@ summary {
   .work-view,
   .briefing-view {
     padding: 20px;
-  }
-  .save-message {
-    left: 12px;
-    right: 12px;
-    bottom: 85px;
-    max-width: none;
   }
   .list-heading select {
     min-height: 44px;

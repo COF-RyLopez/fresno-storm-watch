@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {concernFocusBounds} from '../site/lib/command-model.js';
+import {createCommandFocus,isMapNavigationKey} from '../command/src/focus.ts';
+const point=(x,y)=>({geometry:{type:'Point',coordinates:[x,y]}});
+const kings={id:'river:kings-lower',kind:'river',watershed:'PNF',features:[point(-119.325,36.833)]};
+const basin={geometry:{type:'Polygon',coordinates:[[[-119.42,36.59],[-118.33,36.59],[-118.33,37.21],[-119.42,37.21],[-119.42,36.59]]]}};
+
+test('river-first publication retains the fit until its watershed arrives',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request();
+ assert.equal(focus.resolve(kings,{},true),undefined);
+ assert.equal(focus.pending,true);
+ assert.deepEqual(focus.resolve(kings,{watershed:basin},true),[-119.42,36.59,-118.33,37.21]);
+ assert.equal(focus.pending,false);
+});
+
+test('manual navigation cancels outstanding focus; late data does not move the camera',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request();focus.resolve(kings,{},true);
+ focus.cancel();
+ assert.equal(focus.pending,false);
+ assert.equal(focus.resolve(kings,{watershed:basin},false),undefined);
+ focus.request();
+ assert.deepEqual(focus.resolve(kings,{watershed:basin},false),[-119.42,36.59,-118.33,37.21]);
+});
+
+test('finished collection with missing watershed still fits known points; non-rivers never wait',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request();
+ assert.deepEqual(focus.resolve(kings,{},false),[-119.325,36.833,-119.325,36.833]);
+ focus.request();
+ assert.deepEqual(focus.resolve({kind:'road',features:[point(-120,36.7)]},{},true),[-120,36.7,-120,36.7]);
+});
+
+test('a new request resolves only the current place, and keyboard focus alone is not navigation',()=>{
+ const focus=createCommandFocus(concernFocusBounds);focus.request();focus.resolve(kings,{},true);
+ focus.request();
+ assert.deepEqual(focus.resolve({kind:'river',features:[point(-120.1,36.8)]},{},false),[-120.1,36.8,-120.1,36.8]);
+ assert.equal(focus.resolve(kings,{watershed:basin},false),undefined);
+ assert.equal(isMapNavigationKey('ArrowLeft'),true);
+ assert.equal(isMapNavigationKey('+'),true);
+ assert.equal(isMapNavigationKey('Tab'),false);
+ assert.equal(isMapNavigationKey('Escape'),false);
+});
