@@ -62,6 +62,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let gustTimer: ReturnType<typeof setTimeout> | undefined, snowTimer: ReturnType<typeof setTimeout> | undefined;
   let rainTimer: ReturnType<typeof setTimeout> | undefined;
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
+  let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
   let snowDraw: (()=>void) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
   let checkedAdvisory: string | undefined, advisoryWeatherId: string | undefined, advisoryPlaybackIntent: string | undefined;
   const snowSummaries = new Map<string,string>();
@@ -238,6 +239,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       return;
     weatherSuspended = false;
     weatherViews[weatherMode]?.resume();
+    if (weatherMode === "rain" && drainRainRefresh?.()) return;
     if (resumeFrame?.(weatherMode === "rain")) return;
     snowDraw?.();
     gustDraw?.();
@@ -250,6 +252,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function pauseWeather() {
     onProductChange();
+    syncRainSources = undefined; drainRainRefresh = undefined;
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
     resumeFrame = null;
@@ -303,12 +306,13 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if(note)box.append(el('small',note));
   }
 
-  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,firstPlayable=0}: {
+  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,firstPlayable=0}: {
     frames: Frame[]; picker: HTMLInputElement | HTMLSelectElement; key(frame: Frame): string;
     load(frame: Frame, signal: AbortSignal): Promise<Value>;
     render(value: Value, frame: Frame, index: number): void | Promise<void>;
     validate?(value: Value, frame: Frame): Promise<void>;
     epoch: number; autoplay?: boolean; onError?: () => void;
+    onSettled?: () => void;
     firstPlayable?: number;
   }) {
     forecastPlayer?.destroy();
@@ -352,6 +356,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           : index >= 0 ? `${index + 1} of ${frames.length}` : "Choose a forecast time";
         status.hidden=false;
         if (phase === "error") onError?.();
+        if (!playing && (phase === "paused" || phase === "error")) queueMicrotask(() => onSettled?.());
       },
       render: async (value, frame, index) => {
         if (epoch !== weatherEpoch) return;
@@ -469,19 +474,40 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (destroyed || epoch !== weatherEpoch) return;
     const controls = $("weather-controls"), info = $("weather-time"), items = $("weather-source");
     const active = () => !destroyed && epoch === weatherEpoch;
+    let updating = false, queued = false;
+    const sourceKey = () => JSON.stringify(precipitationTimeline(getTimeline(),Date.now()).windows
+      .map((w: NonNullable<typeof currentRainWindow>) => [w.layer,w.issue,w.start,w.end]));
+    let knownSourceKey = sourceKey();
+    const drain = () => {
+      if (!active() || !queued || updating || !visible() || forecastPlayer?.playing) return false;
+      queued = false;
+      void update();
+      return true;
+    };
+    const requestUpdate = () => { queued = true; drain(); };
+    drainRainRefresh = drain;
+    syncRainSources = () => {
+      const next = sourceKey();
+      if (next === knownSourceKey) return;
+      knownSourceKey = next;
+      requestUpdate();
+    };
     const clearRain = () => {
       lastRain = null; getMap()?.rain(null); $("weather-legend").hidden = true;
       info.textContent = "Current rainfall frame unavailable · source may have updated. Choose Rain again to retry.";
     };
     async function update(autoplay = false) {
-      const previousStart = currentRainWindow?.start;
+      updating = true;
+      clearTimeout(rainTimer);
+      const previousWindow = currentRainWindow;
       forecastPlayer?.destroy(); forecastPlayer = undefined; resumeFrame = null;
       rainDelivery?.destroy(); rainDelivery = undefined;
       forecastRequest?.abort();
       const request = new AbortController(); forecastRequest = request;
+      const currentRequest = () => active() && !request.signal.aborted && forecastRequest === request;
       try {
         const delivery = await source.createCommandRainDelivery({baseUrl:new URL("data/prepared-weather/",root),signal:request.signal});
-        if (!active()) { delivery.destroy(); return; }
+        if (!currentRequest()) { delivery.destroy(); return; }
         rainDelivery = delivery;
         let timeline = getTimeline();
         if (advisory && !timeline) {
@@ -492,7 +518,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             if (response.ok) timeline = await response.json();
           } catch { /* Direct overview stays available outside an advisory. */ }
         }
-        if (!active()) return;
+        if (!currentRequest()) return;
+        // Any collector updates received during manifest loading are included below.
+        knownSourceKey = sourceKey(); queued = false;
         const allWindows = source.rainForecastWindows(delivery.windows,precipitationTimeline(timeline,Date.now()).windows,Date.now());
         const windows = advisory ? allWindows.filter((w: any)=>model.advisoryForecastWindow([w],advisory)) : allWindows;
         const choose = el("select") as HTMLSelectElement;
@@ -500,20 +528,22 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         if (!advisory) choose.append(new Option("72-hour overview",""));
         else if (!windows.length) choose.append(new Option("No matching forecast windows",""));
         for (const w of windows) choose.append(new Option(date(w.start)+" · 6 h",String(w.layer)));
-        const retained = windows.find((w: any)=>w.start===previousStart);
+        const retained = windows.find((w: any)=>w.start===previousWindow?.start && w.end===previousWindow?.end);
         if (retained || advisory && windows.length) choose.value=String((retained??windows[0]).layer);
         controls.replaceChildren(choose);
         const frames = [...(!advisory?[{layer:"",start:0,end:0}]:[]),...windows];
         await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
           load:(w: any,signal: AbortSignal)=>delivery.load(w.layer===""?null:w,signal),
           validate:(rain: any,w: any)=>delivery.validate(rain,w.layer===""?null:w,request.signal),
-          onError:clearRain,
+          onError:()=>{if(currentRequest())clearRain();},
+          onSettled:drain,
           render:async(rain: any,w: any)=>{
+            if(!currentRequest())return;
+            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
+            if(!currentRequest())return;
             currentRainWindow = w.layer===""?null:w;
             lastRain=rain;
-            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
-            if(epoch!==weatherEpoch)return;
-            info.textContent=`${rain.cycle.hours}-hour rain · ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · No contours ≥0.01 in shown'}`;
+            info.textContent=`${rain.cycle.hours}-hour rain · ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · No contours ≥0.01 in shown'}${previousWindow&&!retained?' · Previous window no longer published':''}`;
             $("weather-issued").textContent=`WPC issued ${localForecastTime.format(rain.cycle.issue)}`;
             colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,advisory?'Gauges show current observations.':'');
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
@@ -521,12 +551,16 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
           },
         });
-        if (!active()) return;
+        if (!currentRequest()) return;
         if (!frames.length) {clearRain();info.textContent="No rainfall forecast window overlaps this alert";}
       } catch {
-        if (active()) clearRain();
+        if (currentRequest()) clearRain();
       } finally {
-        if (active()) rainTimer=setTimeout(()=>void update(),source.RAIN_REFRESH_INTERVAL);
+        updating = false;
+        if (active()) {
+          rainTimer=setTimeout(requestUpdate,source.RAIN_REFRESH_INTERVAL);
+          if (queued) queueMicrotask(drain);
+        }
       }
     }
     await update(autoplay);
@@ -618,6 +652,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   phone.addEventListener("change", onVisibility);
   return {
     select: selectWeather, syncAdvisory: syncAdvisoryWeather,
+    syncSources() { if (!destroyed) syncRainSources?.(); },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
     invalidateScope() {

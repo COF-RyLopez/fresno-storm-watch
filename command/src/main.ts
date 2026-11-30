@@ -1364,6 +1364,7 @@ const collector = data.createCommandFeeds({
   baseUrl: root,
   onChange: (value: FeedState) => {
     feeds = value;
+    weather.syncSources();
     renderList();
     renderCoverage();
     renderEvidence();

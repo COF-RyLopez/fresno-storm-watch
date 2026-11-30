@@ -600,3 +600,12 @@ These append-only receipts identify their earlier problem section explicitly; or
 - predicted_fixed:New late-timeline, unchanged-input, revised-cycle, hidden/resume, playback/pause, coalescing and superseded-product regressions RED then GREEN. Existing1193 plus added tests, type/build/import-map/site/PR CI pass. No camera/place reset or automatic playback restart. Live unattended dispatcher/R2 credentials and device/FPS acceptance remain unverified.
 - confidence:0.82
 - status:pending
+
+#### retained-feed-freshness A3 outcome — initial implementation and review
+
+- prediction_commit:76c1b9b018967e68e814d45760b7b4e81d7e39cf; gbrain take7, holder world.
+- observed_fixed:Initial RED18/23 then GREEN23/23. Nine added controller regressions bring focused58/58 and full1202/1202; TypeScript/build/import-map/site pass. New collector windows are adopted; source/timer updates coalesce while playing/hidden and retain selected intervals in tested cases.
+- missed:Reviewer found scrub/Next during queued refresh loses requested time because initial paused event drains too early; new collector timeline during advisory fallback fetch is marked consumed without being used. Both block release and require A4.
+- regressions:Initial TypeScript implicit-any failure repaired with existing window shape. Supplementary timer test26/27 failed because a15-minute mock jump also advanced playback to its end; isolated clocks fix fixture. Expected initial failures, fixture miss and review counterexamples retained. No source/credential/permission/record changes.
+- score:58/58 focused,1202/1202 full, type/build/site pass; actual browser/device/live schedule unverified.
+- verdict:kept as initial branch mitigation, not released; A3 prediction partial.
