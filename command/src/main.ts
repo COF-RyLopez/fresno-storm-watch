@@ -108,6 +108,8 @@ let advisoryRoadContext: {
 } | undefined;
 let privateSelection: Concern | undefined;
 let authorizedSites: Concern[] = [];
+/** Traced FMFCD candidates per authorized pump; cleared when the inventory reloads (new record ids). */
+const drainageTraces = new Map<string, { record: any; result: any; radius: number; start: string | null; base: any[] }>();
 let privateScope = "";
 let privateCamera = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
@@ -158,6 +160,7 @@ function clearPrivateContext() {
 }
 const assets = (await moduleAt("command-assets")).createCommandAssets({
   onChange: (s: any) => {
+    if (s.concerns !== authorizedSites) drainageTraces.clear();
     authorizedSites = s.concerns;
     if (
       privateSelection?.kind !== "report" &&
@@ -760,6 +763,7 @@ function renderEvidence() {
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.forecastReview) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
+  if (c.private && c.kind === "pump") out.append(drainageSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1405,6 +1409,47 @@ function renderPowerNetworkNote() {
     : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
     : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
     : "";
+}
+function drainageSection(c: Concern) {
+  const section = el("section", undefined, "drainage-trace");
+  section.append(el("h3", "Drainage connections"));
+  section.append(el("p", "Candidate FMFCD pipes, inlets and outfalls that share mapped vertices with this pump, traced up and downstream along the publisher's drawn direction. Not verified hydraulic links, flow, capacity or operation.", "quality"));
+  const radius = document.createElement("select");
+  radius.setAttribute("aria-label", "Search distance around the pump");
+  for (const m of [250, 500, 1000]) radius.append(new Option(`Within ${m.toLocaleString("en-US")} m`, String(m), m === 500, m === 500));
+  const result = el("div");
+  const saved = drainageTraces.get(c.id);
+  if (saved) radius.value = String(saved.radius);
+  const paint = async () => {
+    const entry = drainageTraces.get(c.id);
+    if (!entry) return;
+    const tools = await moduleAt("command-drainage");
+    const t = tools.drainageTrace(c.id, entry.record, entry.result, { start: entry.start });
+    c.features = [...entry.base, ...t.features];
+    result.replaceChildren(...t.lines.map((line: string) => el("p", line)));
+    if (!t.traced) for (const s of t.starts) result.append(button(`Start from the pipe end ${s.meters.toFixed(1)} m away`, () => {
+      entry.start = s.id; void paint();
+    }));
+    if (entry.start) result.append(button("Clear chosen start", () => { entry.start = null; void paint(); }));
+    result.append(el("p", `FMFCD checked ${date(entry.result.checked)}. Cyan: upstream candidates · orange: downstream · violet: both or a loop · grey: direction unconfirmed.`, "when"));
+    updateMap();
+  };
+  const run = button("Trace nearby FMFCD pipes", async () => {
+    run.disabled = true;
+    result.replaceChildren(el("p", "Reading FMFCD pipes, inlets and outfalls near this pump…", "when"));
+    try {
+      const r = await assets.readDrainage(c.id, { radius: Number(radius.value) });
+      if (!r.result || privateSelection?.id !== c.id && state.value.selected !== c.id) return;
+      const base = drainageTraces.get(c.id)?.base || c.features.filter(f => !String(f.id).includes(":drain:"));
+      drainageTraces.set(c.id, { record: r.record, result: r.result, radius: Number(radius.value), start: null, base });
+      await paint();
+    } catch (e: any) {
+      if (e?.name !== "AbortError") result.replaceChildren(el("p", `${e?.message || "FMFCD drainage layers unavailable"}.`, "quality"));
+    } finally { run.disabled = false; }
+  });
+  section.append(radius, run, result);
+  if (saved) void paint();
+  return section;
 }
 /** Authorized pump or facility inside a published utility polygon. Exact containment only, as in Classic's pump power review. */
 function sitePowerSection(c: Concern) {

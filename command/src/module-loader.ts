@@ -10,6 +10,7 @@ const exportsByModule = {
   "command-rain": ["createCommandRainDelivery"],
   "command-private": ["createCommandPrivate", "taskRows", "buildCommandBriefing"],
   "command-private-ui": ["mountCommandPrivate"],
+  "command-drainage": ["drainageTrace"],
   "command-reference": ["loadFloodZones", "floodZoneSummary", "cameraImageFreshness", "createCameraVideo", "loadPowerNetwork", "powerAreaReview"],
   "command-search": ["createCommandSearch"],
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
