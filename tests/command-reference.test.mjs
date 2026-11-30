@@ -216,3 +216,20 @@ test('planning questions are reference records with their owner, never attention
   assert(row.features.some(f=>f.geometry.type==='Polygon'));
   assert.throws(()=>planningQuestionConcerns({schemaVersion:2}));
 });
+
+test('snow fleet: overview with readiness and repair priority, units as records; stale greys, stopped hides, missing says so', async () => {
+  const {fleetConcerns}=await import('../site/lib/command-reference.js');
+  const sample=await json('snow-fleet/sample.json'),now=Date.parse(sample.generatedAt)+60_000;
+  const [all,...units]=fleetConcerns(sample,{now});
+  assert.equal(all.id,'snow-fleet');assert.equal(units.length,sample.vehicles.length);
+  assert([all,...units].every(r=>r.review===false&&r.group===3));
+  assert.match(all.quality,/SAMPLE/);assert.match(all.change,/available/);
+  assert(units.every(u=>u.features.length||/No location is inferred/.test(u.mapGap)));
+  const live={...sample,sample:false};
+  const stale=fleetConcerns(live,{now:Date.parse(sample.generatedAt)+3*3600_000});
+  assert(stale.slice(1).flatMap(u=>u.features).filter(f=>f.geometry.type==='Point').every(f=>f.properties.color==='#7d8790'));
+  const stopped=fleetConcerns(live,{now:Date.parse(sample.generatedAt)+30*3600_000});
+  assert.equal(stopped.length,1);assert.match(stopped[0].change,/stopped/);
+  const missing=fleetConcerns(null);
+  assert.equal(missing.length,1);assert.match(missing[0].change,/not connected/);assert.doesNotMatch(missing[0].change,/\b0 available/);
+});

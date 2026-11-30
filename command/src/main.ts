@@ -1352,6 +1352,10 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-fleet").onclick = () => {
+  if (feeds.reference.some(r => r.id === "snow-fleet")) select("snow-fleet");
+  else notify("The snow fleet is still loading.");
+};
 $("explore-questions").onclick = () => {
   if (feeds.reference.some(r => r.id === "planning-questions")) select("planning-questions");
   else notify(feeds.errors["Planning questions"] ? "Planning questions could not be loaded. See Coverage." : "Planning questions are still loading.");
@@ -1642,6 +1646,7 @@ function renderFloodZoneKey() {
 }
 const collector = data.createCommandFeeds({
   baseUrl: root,
+  snowFleet: new URLSearchParams(location.search).get("snowfleet") === "sample" ? "sample" : "live",
   onChange: (value: FeedState) => {
     const powerChanged = value.power !== feeds?.power;
     feeds = value;

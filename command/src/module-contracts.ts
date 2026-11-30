@@ -10,6 +10,8 @@ export interface FeedOptions {
   baseUrl?: URL;
   onChange?: (value: FeedState) => void;
   fetchImpl?: typeof fetch;
+  /** "sample" reads the Oct 29 Samsara export instead of the live collector file (?snowfleet=sample). */
+  snowFleet?: "live" | "sample";
 }
 export interface TerrainOptions {
   container: string | HTMLElement;

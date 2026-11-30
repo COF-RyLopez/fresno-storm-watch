@@ -10,6 +10,7 @@ import { validateNetworkSnapshot, networkSourceProblem, matchPowerCircuit, NETWO
 import { buildingPowerTarget } from './power-buildings-model.js';
 import { loadPowerBuildings } from './power-buildings-data.js';
 import { pointInRings } from './power-geometry.js';
+import { validateFleet, feedAge, fleetSummary, repairPriority, needsPass, unitName, FLEET_STATUS } from './snow-fleet-model.js';
 import { validateQuestions, questionsFor, questionOwner, QUESTION_KINDS, COUNTY } from './planning-questions-model.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
@@ -322,4 +323,50 @@ export function planningQuestionConcerns(data) {
       ...counts.map(([l, n]) => `${l}: ${n}`),
       ...Object.entries(d.exposure || {}).map(([place, e]) => `${place} · ${e.sfhaParcels} parcels in the 1% zone · ${e.sandbagSites} sandbag site${e.sandbagSites === 1 ? '' : 's'} · ${e.fireStations} fire station${e.fireStations === 1 ? '' : 's'}`)],
     links: [{ label: 'Planning guide', url: '../planning.html' }] }, ...rows];
+}
+
+// ---------- County snow fleet (Samsara collector snapshot) ----------
+export const FLEET_FILE = Object.freeze({ live: 'snow-fleet/latest.json', sample: 'snow-fleet/sample.json' });
+
+/** Classic's snow fleet as Command records: an overview with readiness counts, repair priority and routes that need a
+ * pass, and one record per unit. Positions are delayed by contract; a stale feed greys units, a stopped feed hides them.
+ * @param {object|null} snapshot the collector file, or null when it is not published yet @param {{error?:string|null, now?:number}} [options] */
+export function fleetConcerns(snapshot, { error = null, now = Date.now() } = {}) {
+  const base = { kind: 'snow-fleet', group: 3, review: false, evidence: [], links: [], details: [], features: [] };
+  if (!snapshot) return [{ ...base, id: 'snow-fleet', name: 'County snow fleet', change: error || 'Snow fleet feed not connected yet (Samsara collector pending)',
+    time: null, timeLabel: 'Feed', quality: 'No fleet positions; nothing is assumed about plows or blowers', nextAction: 'Check fleet status with Road Maintenance & Operations.',
+    details: ['The Samsara collector has not published a snapshot yet. Add ?snowfleet=sample to Command to preview the Oct 29 export.'] }];
+  const fleet = validateFleet(snapshot), age = feedAge(fleet, now), generated = Date.parse(fleet.generatedAt);
+  const asOf = generated - fleet.delayMinutes * 60000, hidden = !!fleet.error || age.state === 'stopped', grey = age.state === 'stale';
+  const old = age.hours < 48 ? `${Math.round(age.hours)} h` : `${Math.round(age.hours / 24)} days`;
+  const quality = [fleet.sample ? 'SAMPLE · Samsara export, not live' : null, fleet.error ? `Feed problem: ${fleet.error}` : null,
+    age.state === 'stopped' ? `Feed stopped ${old} ago; units hidden` : age.state === 'stale' ? `Feed ${old} old; positions may be out of date` : null,
+    `Positions delayed at least ${fleet.delayMinutes} min; no driver information published`].filter(Boolean).join(' · ');
+  const s = fleetSummary(fleet), shop = repairPriority(fleet), need = needsPass(fleet.routes, now);
+  const common = { ...base, time: asOf, timeLabel: 'Positions as of', quality, links: [] };
+  const units = hidden ? [] : fleet.vehicles.map(v => {
+    const id = 'fleet:' + v.id, st = FLEET_STATUS[v.status], color = grey ? '#7d8790' : st.color, features = [];
+    if (v.trail.length > 1 && v.lon !== null) features.push({ type: 'Feature', id: id + ':trail', geometry: { type: 'LineString', coordinates: [...v.trail.map(p => [p[0], p[1]]), [v.lon, v.lat]] },
+      properties: { id, name: `${unitName(v)} · recent track`, kind: 'snow-fleet', color: '#4aa3ff' } });
+    if (v.lon !== null) features.push(point(id, v.lon, v.lat, { name: `${unitName(v)} · ${st.label}`, kind: 'snow-fleet', color, label: v.status === 'in-shop' ? `${v.id} · in shop` : v.id }));
+    return { ...common, id, name: unitName(v), change: `${st.label}${v.statusBasis ? ` (${v.statusBasis})` : ''}`, features,
+      time: v.seen ? Date.parse(v.seen) : asOf, timeLabel: v.seen ? 'Position as of' : 'Positions as of',
+      ...(v.lon === null ? { mapGap: 'No GPS position in this snapshot (or newer than the published delay). No location is inferred.' } : {}),
+      nextAction: v.status === 'in-shop' ? 'Confirm the repair and return date with Fleet Services.' : 'Confirm assignment with Road Maintenance & Operations.',
+      details: [v.yard ? `Home yard: ${v.yard}` : null, v.onRoute ? `On snow route: ${v.onRoute}` : null,
+        v.expectedBack ? `Expected back ${new Date(v.expectedBack).toISOString().slice(0, 10)}` : v.status === 'in-shop' ? 'Return date not set' : null,
+        `${fleet.source}. Status is the fleet feed's, not a work order system.`].filter(Boolean) };
+  });
+  return [{ ...common, id: 'snow-fleet', name: 'County snow fleet',
+    change: hidden ? (fleet.error ? 'Snow fleet data unavailable' : `Feed stopped ${old} ago`) : `${s.available} available · ${s.inShop} in shop${s.notReporting === null ? '' : ` · ${s.notReporting} not reporting GPS`}`,
+    features: units.flatMap(u => u.features),
+    nextAction: shop.length ? 'Review repair priority with Fleet Services before snow.' : 'Confirm staffing and routes with Road Maintenance & Operations.',
+    details: hidden ? [quality] : [
+      ...s.byType.map(t => `${t.label}s: ${t.available} available${t.inShop ? ` · ${t.inShop} in shop` : ''}`),
+      ...(shop.length ? ['Repair priority (plows first, then blowers; earliest expected return first):',
+        ...shop.map((v, i) => `${i + 1}. ${unitName(v)}${v.expectedBack ? ` · expected back ${new Date(v.expectedBack).toISOString().slice(0, 10)}` : ' · return date not set'}`)] : []),
+      ...(fleet.routes.length ? need.length ? ['Priority 1–2 routes with no pass in 6 h:', ...need.slice(0, 10).map(r => `${r.name} · ${r.lastPass ? 'last pass ' + new Date(r.lastPass).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'no pass recorded'}${r.by ? ' by ' + r.by : ''}`)]
+        : ['Every priority 1–2 route has a pass within 6 h.'] : ['Route last-pass needs location history with coordinates; not in this feed yet.']),
+      ...(fleet.tooRecent ? [`${fleet.tooRecent} position(s) newer than the published delay were withheld.`] : []),
+      'Units without GPS are not reporting: their condition is unknown, not available.'] }, ...units];
 }

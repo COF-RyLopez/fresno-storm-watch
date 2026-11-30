@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -433,6 +433,7 @@ export function createCommandFeeds({
   baseUrl = new URL("../", import.meta.url),
   onChange = () => {},
   fetchImpl = fetch,
+  snowFleet = "live",
 } = {}) {
   let alive = true,
     busy = false,
@@ -576,6 +577,12 @@ export function createCommandFeeds({
         const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
         const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
         if (alive) sources.waterways = next;
+      }),
+      job("Snow fleet", async () => {
+        const r = await fetchImpl(new URL("data/" + FLEET_FILE[snowFleet === "sample" ? "sample" : "live"], baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        // Not published yet: say so, never zero plows.
+        const next = r.status === 404 ? fleetConcerns(null) : r.ok ? fleetConcerns(await r.json()) : fleetConcerns(null, { error: `Snow fleet unavailable · HTTP ${r.status}` });
+        if (alive) sources.fleet = next;
       }),
       job("Planning questions", async () => {
         const next = planningQuestionConcerns(await read("planning/questions.json"));
