@@ -549,3 +549,25 @@ These append-only receipts identify their earlier problem section explicitly; or
 - score:Final1183/1183 Node, TypeScript/Command build/site gates3/3; focused request9/9 and source-retry1/1. Before final pointer fix1182/1182 with new RED test exposing the gap. Runtime FPS/source uptime are separate unknowns.
 - verdict:kept in draftPR170 for final CI and Mac visual check; no deployment or operational acceptance claim.
 
+
+### county-3d-picture A17 — keep standard-map watershed fits inside padded tilted viewport
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:1d6f321b; branch:fix/command-context-framing
+- edit:Merge current main (DWR PR167) without rewriting predictions; account for perspective tilt and navigation/label clearance in MapLibre fallback fits. Preserve three.js default, focus cancellation and source rules.
+- rationale:Mac Chrome/Safari clips western Millerton context. cameraForBounds is unpitched; applying50degree pitch can magnify near-edge points. Short maps discard caller padding.
+- predicted_fixed:Independent projection tests keep all four footprint corners within padded390x360/900x600 tilted and overhead views, without integer snapping. Node1183 baseline plus added tests, type/build/site/PR gates pass. Mac visual recheck still required; no actual-device/FPS claim.
+- confidence:0.82
+- status:pending
+
+### weather-layout-obscures-context A11 — recover dismissal focus and separate phone caption/actions
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:1d6f321b; branch:fix/command-context-framing
+- edit:Restore focus to eligible initiating control on explicit dismissal, or active destination fallback. Automatic invalidation never steals focus. Place caption/actions in separate flex columns; document local public-data prerequisites.
+- rationale:Mac review found focus drops to body after Dismiss; caption right100px does not reserve actual action-panel width. Mac A10 results are on gbrain and PR170 comment7270632494, not a new Windows evaluation.
+- predicted_fixed:New tests RED then GREEN for explicit dismissal, hidden/removed origin fallback, newer messages and automatic clearing; existing capture lifecycle stays green. Browser geometry and signed-in capture flow remain follow-up gates.
+- confidence:0.85
+- status:pending
