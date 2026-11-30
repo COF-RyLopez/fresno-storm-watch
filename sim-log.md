@@ -462,6 +462,24 @@ These append-only receipts identify their earlier problem section explicitly; or
 - status:pending
 - prediction_commit:Commit this block before evaluations; append exact hash afterward.
 
+#### A14 intermediate review
+
+- observed:1173/1173 and TypeScript/build/site checks pass after a JSDoc inference repair. Independent reviewer found that river-first/watershed-second publication can consume the fit too early. Footer's pinned Calcite5.1 layout uses normal flow; actual UI remains pending Windows input access.
+- verdict:Keep bounds composition; do not claim asynchronous framing fixed. Follow-on A15 records a new prediction before its tests.
+
+### A15 — defer river focus until context arrives, respecting manual navigation
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:5614361a; branch:fix/command-context-framing
+- edit:Replace pending-fit boolean with a small pending focus request. While matching river watershed is absent and feeds are loading, retain the request. Resolve once geometry arrives or loading finishes; cancel when users pan/zoom/keyboard-navigate the actual map. A new selection or explicit Fit requests a new fit. Preserve cached camera restoration and non-river behavior.
+- rationale:Independent review found separate river and watershed jobs can publish in either order. A14 bounds composition alone consumes the fit before late geometry exists. Programmatic camera notifications cannot identify user intent, so cancel on actual map input rather than all camera callbacks.
+- predicted_fixed:New delayed-arrival/cancellation/changed-selection/failure-completion tests fail before implementation and pass afterward using the real bounds helper; no camera jump on late arrival after manual input, and missing watershed does not block local context forever. Existing1173 tests plus additions, TypeScript/build/site/PR CI pass. Browser checks remain separately required.
+- confidence:0.86
+- status:pending
+- prediction_commit:Commit before new tests/evaluation. A14 intermediate review gap preserved, not rewritten.
+
+
 ### A9 — dock dismissible status outside the map/weather and invalidate removed captures
 
 - date:2026-11-29
