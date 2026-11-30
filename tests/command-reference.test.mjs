@@ -188,3 +188,17 @@ test('power area review counts footprints only for active published areas and ne
   const unmatched=await powerAreaReview({...row,geometries:[]},{network:{snapshot},read});
   assert.equal(unmatched.circuit.state,'unverified');assert.deepEqual(unmatched.circuit.circuits,[]);
 });
+
+test('waterway connections are reference records anchored to existing reservoir and gauge points, never inferred routes', async () => {
+  const {waterwayConcerns,WATERWAY_COLOR}=await import('../site/lib/command-reference.js');
+  const [register,reservoirs,gauges]=await Promise.all(['irrigation-sources.json','reservoir-watchlist.json','river-watchlist.json'].map(json));
+  const rows=waterwayConcerns(register,[...reservoirs.stations,...gauges.stations]),[all,...links]=rows;
+  assert.equal(all.id,'waterway-connections');assert.equal(links.length,register.connections.length);
+  assert(rows.every(r=>r.review===false&&r.group===3));
+  assert(links.every(r=>r.features.length===1&&r.features[0].geometry.type==='Point'&&r.features[0].properties.color===WATERWAY_COLOR));
+  assert(links.every(r=>/not an exact intake or modeled route/.test(r.details.join(' '))&&r.links.length>0));
+  assert.equal(all.features.length,3); // Millerton, Pine Flat and the Mendota gauge, each once
+  const missing=waterwayConcerns(register,reservoirs.stations).filter(r=>r.id.startsWith('waterway:')&&!r.features.length);
+  assert(missing.length&&missing.every(r=>/No location is inferred/.test(r.mapGap)));
+  assert.throws(()=>waterwayConcerns({version:2},[]),/invalid/);
+});

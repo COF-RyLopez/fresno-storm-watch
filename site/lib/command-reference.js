@@ -253,3 +253,41 @@ export async function powerAreaReview(row, { network = null, read = loadPowerBui
   return { reason: target.reason, circuit, buildings: { count: rows.length, withHeight: rows.filter(b => b.height !== null).length,
     addressed: rows.filter(b => b.addresses.length).length, labels: rows.slice(0, 40).map(b => b.label), release: result?.index?.release, scope: result?.scope } };
 }
+
+// ---------- waterway / irrigation connections ----------
+export const WATERWAY_COLOR = '#8fc7b0';
+const WATERWAY_ANCHOR = { MIL: 'Millerton', PNF: 'Pine Flat', SJMC1: 'Mendota watchpoint' };
+
+/** Classic's documentary supply relationships as reference records. The map point is the existing reservoir or gauge
+ * reference, never an intake, gate or modeled route. @param {object} data irrigation-sources.json
+ * @param {{id:string,name:string,latitude:number,longitude:number}[]} stations reservoir and gauge references */
+export function waterwayConcerns(data, stations) {
+  if (data?.version !== 1 || !Array.isArray(data.sources) || !Array.isArray(data.connections)) throw Error('Waterway connection register is invalid.');
+  const sources = new Map(data.sources.map(s => [s.id, s]));
+  const checked = Date.parse(data.checkedDate + 'T12:00:00Z');
+  const common = { kind: 'waterway-connection', group: 3, review: false, evidence: [], time: Number.isFinite(checked) ? checked : null,
+    timeLabel: 'Sources checked', revision: data.checkedDate,
+    quality: 'Published supply relationship · not current flow, gate settings or verified connectivity',
+    nextAction: 'Confirm deliveries, gates and diversions with the district or operator.' };
+  const rows = data.connections.map(c => {
+    const s = stations.find(x => x.id === c.locate), refs = c.sources.map(id => sources.get(id)).filter(Boolean);
+    return { ...common, id: 'waterway:' + c.id, name: `${c.title} · waterway connection`, change: c.dateLabel,
+      features: s ? [point('waterway:' + c.id, s.longitude, s.latitude, { name: `${s.name} · reference for ${c.title}`, kind: 'waterway-connection', color: WATERWAY_COLOR })] : [],
+      ...(s ? {} : { mapGap: 'No reference point for this connection. No location is inferred.' }),
+      details: [c.nodes.join(' → '), c.note,
+        `Map point: the existing ${WATERWAY_ANCHOR[c.locate] || c.locate} reference, not an exact intake or modeled route.`,
+        ...refs.map(r => `${r.publisher} · ${r.title}: ${r.limitation}`)],
+      links: refs.map(r => ({ label: r.title, url: r.url })) };
+  });
+  const request = data.request;
+  return [{ ...common, id: 'waterway-connections', name: 'Waterway and irrigation connections',
+    change: `${rows.length} documented supply relationships · ${data.sources.length} district and agency sources`,
+    features: [...new Map(rows.flatMap(r => r.features).map(f => [f.geometry.coordinates.join(','), f])).values()],
+    details: [data.scope,
+      'Arrows describe published supply relationships, not modeled routes, current flow, gate settings or verified asset-level connectivity.',
+      ...rows.map(r => `${r.name.replace(' · waterway connection', '')}: ${r.details[0]}`),
+      ...data.sources.map(s => `${s.publisher} · ${s.title} (${s.kind}) · ${s.status}. ${s.coverage}. ${s.dateLabel}.`),
+      ...(request?.priorityAgencies?.length ? [`District coordination: ${request.priorityAgencies.join(', ')}.`] : [])],
+    links: [{ label: 'Planning guide · district sources', url: '../planning.html#irrigation-connections' },
+      { label: 'District data request text', url: '../irrigation-data-request.txt' }] }, ...rows];
+}

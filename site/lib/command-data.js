@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
 import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
@@ -561,6 +561,11 @@ export function createCommandFeeds({
       job("County sandbag sites", async () => {
         const next = sandbagConcerns(await read("county-sandbags-latest.json"));
         if (alive) sources.sandbags = next;
+      }),
+      job("Waterway connections", async () => {
+        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
+        const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
+        if (alive) sources.waterways = next;
       }),
       job("Caltrans cameras", async () => {
         cameraWatchlist ??= await read("camera-watchlist.json");

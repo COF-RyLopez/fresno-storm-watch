@@ -96,11 +96,11 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [x] Power network and power-area buildings: a Map key toggle draws the published PG&E and SCE lines, circuits and substations (`data/power-network.json`) on both maps, grey when a source check is failed or overdue. An active outage or PSPS record with a published area gets "Check buildings and circuit" in Details: building footprints overlapping the area (`data/power-buildings/`), with address and height counts and the first 40 addresses, plus the exact circuit match where SCE publishes one. Power records no longer link to Classic's power view (power PR). Facility power is covered by Nearby concerns for authorized facilities; the circuit-vicinity facility and pump list moves with Drainage. Not carried over: building footprints drawn on the map, and Classic's per-circuit highlight and network search
 - [x] Forecast review: every river record has a "Forecast models" section in Details (precipitation spread with each source's 24 h total, wettest-period and wind peak-period separation, sample window and check time), and "Forecast model differences" in Explore opens one record ranking the river areas by precipitation spread, unknowns last (forecast-review PR). Read from the comparison already in the published river bundle, so comparisons older than 45 minutes show as unknown. Not carried over: Classic's rain / wind-timing sort switch, the manual "check now" live collection and the per-source time-series comparison pane
+- [x] Waterway and irrigation connections: the seven documented supply relationships in `data/irrigation-sources.json` are searchable reference records, each on the Millerton, Pine Flat or Mendota reference point it is located by (never an intake or route), with its district sources and their limits. "Waterway & irrigation connections" in Explore opens the register with every source and the district coordination list, linking to the planning guide and the data request text (waterway PR)
 
 ### Port next (recommended order)
 
 - [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps). Includes Classic's "facilities and pumps near this circuit" list (`power-nearby-*`), which needs the same private inventories
-- [ ] Waterway / irrigation connections (`data/irrigation-sources.json`; reference text for waterway search results)
 
 ### Already covered in Command, or by a kept page
 
