@@ -620,3 +620,7 @@ These append-only receipts identify their earlier problem section explicitly; or
 - predicted_fixed:Scrub/Next while source update queued, selection during manifest preparation and collector arrival during advisory fallback fail before repair, pass afterward. Existing58 focused/1202 full plus additions and type/build/site/CI pass. No camera/source-permission/record changes or false source-success upgrades.
 - confidence:0.84
 - status:pending
+
+#### retained-feed-freshness A4 intermediate review finding
+
+Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-review found Pause during pending autoplay draw B leaves desiredWindow at A, so queued refresh jumps back despite B's presentation. A4 remains pending; add this exact sequence before final outcome. Original prediction be77bb21 covers preserving pending selection; no result is rewritten or newly claimed.
