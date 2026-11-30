@@ -356,3 +356,30 @@ Access check2026-11-27: no ToolSearch tool is exposed in Codex. Tool inventory s
 - status:pending
 - prediction_commit: The local prediction commit will be linked before evaluation. This round records baseline findings; subsequent fixes require a new attempt.
 
+#### A12 outcome
+
+- prediction_commit:859e60a094cccfc2aa31714fd865377ba668cabf
+- observed_fixed: Main a2d7366a confirmed three.js desktop default, MapLibre phone/startup fallback, R2 building and weather adapters. Node1165/1165, compiler/build/site checks pass. CI46308308348 failed on missing generated site/command/index.html, not an established USGS publisher outage.
+- missed: Trend evidence already exists in Command source; predicted missing capability is unconfirmed pending visual inspection. Browser control timed out after300seconds. All10 operator cases remain unverified; no actual-device or private write acceptance claimed.
+- regressions: No application code changed during baseline.
+- score:1165/1165 Node; compiler/build/site gates3/3; operator cases0 verified/10, all10 unverified rather than scored as app failures.
+- verdict: baseline retained; next repair targets confirmed secondary-workflow build prerequisite.
+
+## Problem: hydrography-build-prerequisite
+
+- domain:fresno-storm-watch
+- root_cause: Secondary refresh workflow invokes shared site validation without generating required Command Vite output.
+- symptoms: Run46308308348 ends ENOENT site/command/index.html; old hydrography is retained after validation fails.
+
+### A1 — build Command before secondary-workflow site validation
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- edit:Add npm run build:command before npm test/npm run check in .github/workflows/hydrography.yml. Reproduce missing generated index before repair; retain existing last-good/failure behavior.
+- rationale: Shared validation requires a generated entry point absent on clean checkout.
+- predicted_fixed: Missing-index check reproduces ENOENT; Command build restores the entry and unchanged site validation passes. Node1165/1165 and compiler/build gates stay green; GitHub PR CI passes. No geometry, credential, permission or operational-record changes.
+- confidence:0.95
+- status:pending
+- take_row:1, gbrain sim/problems/fresno-storm-watch-hydrography-build-prerequisite; holder:world per authorized fallback.
+- prediction_commit:This block is committed before reproduction and repair.
+
