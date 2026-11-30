@@ -492,3 +492,21 @@ These append-only receipts identify their earlier problem section explicitly; or
 - status:pending
 - prediction_commit:Commit this block before evaluations; append exact hash afterward.
 
+
+#### A15 intermediate review
+
+- observed:1177/1177, type/build/site and PR CI pass; initial late-arrival branch is fixed.
+- missed:Second review found global/keyboard control cancellation, unfitted-camera caching on return visits, and retained errors masking active retries. No visual acceptance claimed; A16 covers new counterexamples prospectively.
+
+### A16 — retain correct focus intent across cached visits, keyboard controls and source retries
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:c41758a5; branch:fix/command-context-framing
+- edit:Track settled versus unresolved place fits so an unfitted camera cannot be cached/restored; retain manually canceled cameras. Bind cancellation to captured map clicks (including keyboard zoom buttons), map navigation keys, and the existing three.js global arrow-key path. Expose current watershed-job pending state independently of retained errors/checked times, so an active retry waits correctly.
+- rationale:Second read-only review found three counterexamples to A15: A→B→A before geometry, Enter/Space navigation-control activation/global OrbitControls arrows, and retry with retained previous failure. These were missed by the first four tests; preserve that miss explicitly.
+- predicted_fixed:New real focus/cache/input/retry regressions fail before changes and pass afterward; old failures remain qualified while the retry is pending. Prior1177 tests and type/build/site/PR checks remain green. Source fetch chronology does not determine camera framing, and manual camera intent wins. Browser geometry/actual-device checks remain unverified until Windows input is available.
+- confidence:0.84
+- status:pending
+- prediction_commit:Commit before new tests/evaluation; append original hash afterward.
+
