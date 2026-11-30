@@ -149,6 +149,7 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
       c.releaseTrend = releaseTrend(c.watershed, assessment.reservoirs, entries, now);
       c.details.push(RESERVOIR_CONNECTION_NOTE);
     }
+    c.forecastReview = forecastReview(row.forecastDifference);
     c.links = [{ label: "NWS Hanford", url: "https://www.weather.gov/hnx/" }];
     c.revision = bundle.dataId;
     return c;
@@ -222,7 +223,56 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
       c.revision = r.revision;
       return c;
     });
-  return { rows: [...rows, ...power], features };
+  return { rows: [...rows, forecastOverview(rows, bundle, now), ...power], features };
+}
+
+const sourceName = label => label === "NWS Hanford grid" ? "NWS" : label?.split(" ")[0] || "Source";
+/** Classic's forecast-difference reading for one river area, as plain items. Missing coverage stays unknown, never zero. */
+export function forecastReview(fd) {
+  if (!fd) return null;
+  const timing = (entry, field, label) => {
+    const t = entry?.[field];
+    return t?.hours > 0
+      ? { label, value: `${t.hours} h at ${entry.point.name}`, nws: t.nwsPeriods.map(p => p.start), model: t.modelPeriods.map(p => p.start), source: t.source }
+      : { label, value: "Unknown or no positive peak; not assumed simultaneous" };
+  };
+  const rain = fd.rain;
+  return {
+    review: !!fd.review,
+    complete: !!fd.complete,
+    spread: rain ? Number(rain.rainSpread.toFixed(2)) : null,
+    checked: Number.isFinite(fd.checked) ? fd.checked : null,
+    window: rain?.window || fd.rainTiming?.window || fd.wind?.window || null,
+    items: [
+      rain ? { label: "Precipitation spread", value: `${rain.rainSpread.toFixed(2)} in at ${rain.point.name}`,
+        sources: rain.values.filter(v => Number.isFinite(v.rain)).map(v => `${sourceName(v.source)} ${v.rain.toFixed(2)} in`).join(" · ") }
+        : { label: "Precipitation spread", value: "Unknown" },
+      timing(fd.rainTiming, "rainTiming", "Wettest-period separation"),
+      timing(fd.wind, "windTiming", "Wind peak-period separation"),
+    ],
+  };
+}
+/** One searchable record ranking the river areas by precipitation spread, as Classic's forecast review did. */
+function forecastOverview(rows, bundle, now) {
+  const areas = rows.filter(r => r.kind === "river");
+  const spread = r => r.forecastReview?.spread ?? null;
+  const ranked = [...areas].sort((a, b) => { const x = spread(a), y = spread(b);
+    return x === null && y !== null ? 1 : y === null && x !== null ? -1 : x !== null && y !== null && x !== y ? y - x : a.name.localeCompare(b.name); });
+  const c = base("forecast-differences", "forecast-review", "Forecast differences by river area");
+  const reviews = areas.filter(r => r.forecastReview?.review).length, incomplete = areas.filter(r => !r.forecastReview?.complete).length;
+  const checks = areas.map(r => r.forecastReview?.checked).filter(Number.isFinite);
+  c.time = checks.length ? Math.min(...checks) : null;
+  c.timeLabel = "Earliest sample check";
+  c.change = `${reviews} of ${areas.length} areas show a difference${incomplete ? ` · ${incomplete} incomplete` : ""}`;
+  c.quality = incomplete ? "Comparison coverage incomplete; differences unknown or partial" : "NWS grid with HRRR and GFS at each area's sample points";
+  c.nextAction = "Planning review, not deployment";
+  c.details = [
+    ...ranked.map(r => `${r.name} · ${r.forecastReview ? r.forecastReview.items.map(i => `${i.label.toLowerCase()} ${i.value}`).join(" · ") : "no comparison"}`),
+    "Ranked by precipitation spread over the next 24 hours; areas without a measured spread sort last, not as zero. NWS plus at least one model is required for a difference. Comparisons older than 45 minutes are withheld.",
+  ];
+  c.links = [{ label: "NWS Hanford", url: "https://www.weather.gov/hnx/" }];
+  c.revision = bundle.dataId;
+  return c;
 }
 /** @param {object[] | {features: object[]} | null} [cities] Census city polygons: unnamed records are described by where
  *  their map line is ("Detour · 3.4 mi NW of Kerman"), labelled as derived from the geometry. */

@@ -723,6 +723,7 @@ function renderEvidence() {
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
     c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
+    c.forecastReview ? [c.forecastReview.checked, c.forecastReview.review, c.forecastReview.complete, c.forecastReview.items.map(i => i.value)] : null,
     nearby(c).map((r: Concern) => [r.id, r.change, r.time, r.quality]),
   ]);
   if (lastEvidence === signature) return;
@@ -756,6 +757,7 @@ function renderEvidence() {
   if (c.camera) out.append(cameraSection(c));
   if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
+  if (c.forecastReview) out.append(forecastSection(c.forecastReview));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1335,6 +1337,10 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-forecast").onclick = () => {
+  if (feeds.reference.some(r => r.id === "forecast-differences")) select("forecast-differences");
+  else notify("River and forecast evidence is still loading.");
+};
 $("explore-dwr").onclick = () => {
   if (feeds.reference.some(r => r.id === "dwr-flood-fight")) select("dwr-flood-fight");
   else notify("DWR flood-fight supplies are still loading.");
@@ -1389,6 +1395,19 @@ function renderPowerNetworkNote() {
     : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
     : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} Line weight is line type, not capacity or operating state.`
     : "";
+}
+function forecastSection(f: NonNullable<Concern["forecastReview"]>) {
+  const section = el("section", undefined, "forecast-review");
+  section.append(el("h3", "Forecast models"));
+  section.append(el("p", f.review ? "NWS and the HRRR / GFS models differ here · planning review"
+    : f.complete ? "No difference at display precision" : "Comparison coverage incomplete · differences unknown or partial"));
+  for (const i of f.items) {
+    section.append(el("p", `${i.label} · ${i.value}`));
+    if (i.sources) section.append(el("p", i.sources, "when"));
+    if (i.nws?.length && i.model?.length) section.append(el("p", `NWS peak starts ${i.nws.map(t => date(t)).join(" or ")} · ${i.source} ${i.model.map(t => date(t)).join(" or ")}`, "when"));
+  }
+  section.append(el("p", `${f.window ? `Window ${date(f.window.start)} to ${date(f.window.end)} · ` : ""}${f.checked ? `checked ${date(f.checked)}` : "not checked"}. Forecast samples at named points, not coverage across the reach.`, "quality"));
+  return section;
 }
 function powerSection(c: Concern) {
   const section = el("section", undefined, "power-review");

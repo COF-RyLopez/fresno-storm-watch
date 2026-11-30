@@ -40,6 +40,7 @@ export interface Concern {
   mapGap?: string;
   memberIds?: string[];
   releaseTrend?: ReleaseTrend | null;
+  forecastReview?: ForecastReview | null;
   powerRow?: any;
   camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
@@ -70,3 +71,6 @@ export interface FeedState {
   counties?: any[];
   mapContext?: any;
 }
+
+export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }
+export interface ForecastReview { review: boolean; complete: boolean; spread: number | null; checked: number | null; window: { start: number; end: number } | null; items: ForecastReviewItem[] }
