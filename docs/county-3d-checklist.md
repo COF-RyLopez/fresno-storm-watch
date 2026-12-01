@@ -67,9 +67,9 @@ Done in PR #165 for desktops. Still needed before calling it accepted:
 ### Nice to have, not blocking the default
 
 - [ ] Snapshot image of the 3D view in briefings (today the camera is captured, not the picture)
-- [ ] HRRR forecast cloud volume (`forecastClouds`, a no-op today; Command does not turn it on)
-- [ ] Raw KHNX radar samples (`radar`, a no-op today; Command does not turn it on)
-- [ ] `forecastWind` (a no-op today; Command does not turn it on)
+- [x] HRRR forecast cloud volume: "Forecast clouds" in Command's Weather picker, ray-marched on the county scene (MapLibre keeps its own layer), with classic Watch's hour player (PR to follow this branch, `feat/command-3d-forecast-clouds`)
+- [x] Raw KHNX radar samples (`radar`): dropped on the 3D map on purpose; the KHNX reflectivity volume shows the same scan. Stays a no-op
+- [x] `forecastWind`: HRRR 10 m wind trails for the shown cloud hour, on the same trail system as the gust forecast (drawn at half strength under the clouds)
 
 ### Phase 4: operational 3D (not started, by code search)
 
@@ -121,6 +121,24 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [ ] Care facility records in Command link to `../?view=watch&care=1` (classic). Repoint or drop that link
 - [ ] Check FEMA zones, cameras and sandbag points on Ryan's Mac in both `?renderer=three` and `?renderer=maplibre` (the cloud container cannot reach services.arcgis.com, cwwp2.dot.ca.gov or the map tiles, and has no hardware GPU)
+
+## Removing MapLibre
+
+Added 2026-12-01 (Ryan asked whether MapLibre is still needed). Not on desktops, but it is still the only map in four places, so it stays until each one below is ticked. Keeping it means every weather feature is built twice (once per renderer) and about 1.7 MB of vendor files ship. The three.js map does not depend on MapLibre: it only keeps MapLibre's camera (`{center, zoom, pitch, bearing}`) and method names so Command can swap renderers.
+
+Where MapLibre is still the map, in the order it can be retired:
+
+- [ ] **Phones.** Command uses MapLibre on touch screens under 600 px (`command/src/renderer.ts`). Check the 3D view on a real iPhone and Android phone (frame rate, touch camera, layout at 390x844 and 844x390), then remove the phone rule. Needs Ryan with the phones; the cloud container has no GPU
+- [ ] **Fallback on weak or failing machines.** Command falls back to MapLibre without hardware WebGL2 or when the scene fails to start. After the visible-pane fps run and staff acceptance on county desktops (see "Making 3D Command's default"), replace the fallback with a plain note that the 3D map needs a newer browser or GPU, and point to the 2D pages that stay
+- [ ] **Classic Storm Watch.** Its Watch terrain map is `watch-terrain-map.js`. Goes when classic is deleted (see "Classic-only tools")
+- [ ] **Comparison pages.** Retire `map-pilot.html` once the renderer decision is final, and drop the `?renderer=maplibre` option from the weather delivery lab (`weather-delivery-renderer.js`)
+
+When all four are ticked, in one PR:
+
+- [ ] Delete `site/lib/watch-terrain-map.js`, `watch-terrain-fit.js`, `pilot-map.js`, `hanford-volume-layer.js` and `site/vendor/maplibre-6.15.0/`
+- [ ] Trim the MapLibre-only parts of shared modules, keeping what the 3D map uses: `watch-wind-trails.js` (keep `sampleForecastWind`), `cloud-top-inspection.js`, `watch-regional-radar-ui.js`, `command-gust.js`, `map-preview.js` (MapLibre control selector)
+- [ ] Remove the `maplibre` renderer from `command/src/renderer.ts`, the Views menu 2D/3D switch, the `watch-terrain-map` module entry in `command/src/module-loader.ts` and `module-contracts.ts` (move the `TerrainMap` type onto `county-scene-map.js`), and the MapLibre entries in the import maps (`npm run build:import-map`)
+- [ ] Update the plan, this checklist and the README; record the removal in the log below
 
 ## Infrastructure
 

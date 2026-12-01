@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "gust" | "radar" | "snow-now" | "snow-forecast";
+export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-forecast";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","gust","radar","snow-now","snow-forecast"].includes(value);
+  ["off","rain","gust","radar","clouds","snow-now","snow-forecast"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -56,6 +56,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
   let forecastPlayer: ForecastPlayback | undefined;
+  let cloudView: ReturnType<Modules["watch-forecast-cloud-ui"]["installForecastClouds"]> | undefined;
   let resumeFrame: ((force?: boolean) => boolean) | null = null;
   let forecastRequest: AbortController | undefined, snowRequest: AbortController | undefined;
   let advisoryRequest: AbortController | undefined;
@@ -220,6 +221,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     weatherSuspended = true;
     forecastPlayer?.pause();
     weatherViews[weatherMode]?.suspend();
+    if (weatherMode === "clouds") cloudView?.suspend();
     if (weatherMode === "rain") getMap()?.rain(null);
     if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
     if (weatherMode.startsWith("snow-")) {
@@ -238,6 +240,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       return;
     weatherSuspended = false;
     weatherViews[weatherMode]?.resume();
+    if (weatherMode === "clouds") cloudView?.resume();
     if (resumeFrame?.(weatherMode === "rain")) return;
     snowDraw?.();
     gustDraw?.();
@@ -271,6 +274,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     weatherEpoch++;
     forecastRequest?.abort();
     weatherViews.radar?.close();
+    cloudView?.close();
     getMap()?.rain(null);
     weatherMode = "off";
     $<HTMLSelectElement>("weather").value = "off";
@@ -532,6 +536,28 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     await update(autoplay);
   }
 
+  /** HRRR forecast cloud volume with 10 m wind trails: classic Watch's player, drawn by whichever map Command has
+   *  (a ray-marched volume on the 3D county scene, a custom layer on MapLibre). */
+  async function showClouds(epoch: number) {
+    if (!cloudView) {
+      const mod = await moduleAt("watch-forecast-cloud-ui");
+      if (destroyed || epoch !== weatherEpoch) return;
+      cloudView = mod.installForecastClouds({
+        // The map can be rebuilt (3D failure falls back to MapLibre), so look it up on every call.
+        session: {
+          forecastClouds: (volume: any, onFailure?: () => void, options?: any) => getMap()?.forecastClouds(volume, undefined, onFailure, options),
+          forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
+        },
+        info: $("weather-time"), items: $("weather-source"), source: link, visible,
+      });
+    }
+    $("weather-controls").append(cloudView.controls);
+    colors([{ label: "Thicker modeled cloud", color: "#f4f8fb" }, { label: "Thinner, shaded", color: "#8fa8c7" }],
+      "HRRR forecast clouds", "Lines: 10 m wind direction for the same hour; their speed is illustrative.");
+    cloudView.open();
+    if (weatherSuspended) cloudView.suspend();
+  }
+
   async function chooseWeather(mode: WeatherMode, advisory?: AdvisoryTiming, autoplay = false) {
     const rainWindow = currentRainWindow;
     pauseWeather();
@@ -555,6 +581,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-purpose").hidden = !advisory && getSelection()?.kind !== "burn-scar";
     $("weather-purpose").textContent = getSelection()?.kind === "burn-scar" && mode === "rain" ? "Forecast rainfall · recent burn perimeter context"
       : mode === "radar" ? "Recent precipitation · observed scans, not a forecast"
+      : mode === "clouds" ? "Forecast clouds and surface wind · next 12 hours, not rainfall"
       : mode === "gust" ? "Expected gusts during this alert"
       : mode === "rain" ? "Expected rainfall during this alert" : "Expected new snowfall during this alert";
     if (mode.startsWith("snow-")) {
@@ -563,6 +590,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     }
     if (mode === "gust") {
       await showGust(epoch, advisory, false, autoplay);
+      return;
+    }
+    if (mode === "clouds") {
+      await showClouds(epoch);
       return;
     }
     if (mode === "rain") {
