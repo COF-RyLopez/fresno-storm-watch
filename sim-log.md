@@ -492,3 +492,100 @@ These append-only receipts identify their earlier problem section explicitly; or
 - status:pending
 - prediction_commit:Commit this block before evaluations; append exact hash afterward.
 
+
+#### A15 intermediate review
+
+- observed:1177/1177, type/build/site and PR CI pass; initial late-arrival branch is fixed.
+- missed:Second review found global/keyboard control cancellation, unfitted-camera caching on return visits, and retained errors masking active retries. No visual acceptance claimed; A16 covers new counterexamples prospectively.
+
+### A16 — retain correct focus intent across cached visits, keyboard controls and source retries
+
+- date:2026-11-29
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:c41758a5; branch:fix/command-context-framing
+- edit:Track settled versus unresolved place fits so an unfitted camera cannot be cached/restored; retain manually canceled cameras. Bind cancellation to captured map clicks (including keyboard zoom buttons), map navigation keys, and the existing three.js global arrow-key path. Expose current watershed-job pending state independently of retained errors/checked times, so an active retry waits correctly.
+- rationale:Second read-only review found three counterexamples to A15: A→B→A before geometry, Enter/Space navigation-control activation/global OrbitControls arrows, and retry with retained previous failure. These were missed by the first four tests; preserve that miss explicitly.
+- predicted_fixed:New real focus/cache/input/retry regressions fail before changes and pass afterward; old failures remain qualified while the retry is pending. Prior1177 tests and type/build/site/PR checks remain green. Source fetch chronology does not determine camera framing, and manual camera intent wins. Browser geometry/actual-device checks remain unverified until Windows input is available.
+- confidence:0.84
+- status:pending
+- prediction_commit:Commit before new tests/evaluation; append original hash afterward.
+
+
+## Continuing repair outcome receipts
+
+#### A14 outcome — county-3d-picture
+
+- prediction_commit:61074cfb80a96d2e9b9f131dfb0557f83fd0b759
+- observed_fixed:Bounds composition tests RED4/4 then GREEN4/4; includes published watershed and configured watchpoint/trigger geometry without changing non-river/care/alert rules. Live public PNF/MIL geometry checks expand their extents correctly. Implementation5614361a merged in PR169/33a624e3; main deploy46359969360 succeeded.
+- missed:First type gate exposed empty-array inference; explicit JSDoc repaired it. Independent review found late-arrival ordering was still wrong; A15/A16 handle it. Actual three.js/fallback browser framing remains unverified because Windows input is denied; Mac requested but not connected.
+- regressions:No full-suite regression; initial broader framing claim was incomplete and is not scored as a visual pass.
+- score:1173/1173 after initial8 added tests versus1165/1165 baseline. Latest combined repair1183/1183; browser acceptance separate.
+- verdict:kept, merged169; prediction partial, preserve missing browser evidence and review finding.
+
+#### A9 outcome — weather-layout-obscures-context
+
+- prediction_commit:61074cfb80a96d2e9b9f131dfb0557f83fd0b759
+- observed_fixed:Four status lifecycle regressions RED then GREEN. Existing footer now reserves normal-flow space, with explicit native dismissal, bounded text and resize notification. Capture-ID reconciliation clears removed-capture success while preserving newer errors; scope clearing removes text. Independent reviewer confirmed pinned Calcite5.1 footer layout contract and lifecycle wiring. Merged in169/33a624e3, deployed46359969360.
+- missed:Actual390x844/1280x720 status-to-legend intersection, keyboard focus and screen-reader behavior were not measured on repaired UI. Windows GetCursorPos denied input; in-app browser cannot reach Windows localhost. No connected Mac host; Mac handoff prepared.
+- regressions:No unit/type/build/site regression observed; no private records saved or permission changes.
+- score:4/4 status behavior tests; combined suite1183/1183. Pixel/actual-device/operator acceptance remains unverified.
+- verdict:kept, merged169; predicted visual acceptance remains partial.
+
+#### A15 outcome — county-3d-picture
+
+- prediction_commit:b44be712876b5d0aebc99bf7bd5c204bae4291ff
+- observed_fixed:Four delayed-focus/cancellation/new-place/failure-completion tests RED then GREEN using real geometry bounds. First arrival race fixed in c41758a5, merged169/33a624e3. Type gate initially rejected number[] versus Bounds tuple; explicit contract repaired it.
+- missed:Independent re-review reproduced global arrow/keyboard-button cancellation gaps, an unfitted camera cached on A→B→A, and retained source errors masking active retries. These were not covered by the first4 tests; A16 records a new prospective repair. No browser acceptance inferred.
+- regressions:No existing Node failures; initial cancellation scope was incomplete.
+- score:1177/1177 after4 additional cases (before1173/1173); PR verify46359227239 passed. Actual UI/device checks not run.
+- verdict:kept as initial mitigation; prediction partial, superseded edge handling by A16.
+
+#### A16 outcome — county-3d-picture — local and independent review
+
+- prediction_commit:5aece321381c5b267ee5f1c5b0d52f829627a57b
+- observed_fixed:Initial edge run4/8 passed,4 failed as predicted. Cached-restore case then RED7/8; final pointerup→generated-click ordering regression RED8/9. All now pass. Focus tracks settled camera eligibility and current requested place; restoring a different cached place does not settle an abandoned request. Keyboard-control clicks cancel; pointer-generated click preserves a new pointerup selection. Current watershedPending distinguishes active retry from retained failure. Real collector test keeps error qualification during retry and clears it only on success. Reviewer confirmed all reported blockers resolved.
+- missed:Actual Mac/phone/rendered UI remains unverified; Mac is not connected. PR170 final-head CI still pending at this local receipt; prior9368f55d check is not evidence for a later pointer fix.
+- regressions:Review caught generated-click cancellation introduced by broad click handling; fixed and regression preserved. No remaining full-suite/type/build/site failures. No operational writes, credentials or access changes.
+- score:Final1183/1183 Node, TypeScript/Command build/site gates3/3; focused request9/9 and source-retry1/1. Before final pointer fix1182/1182 with new RED test exposing the gap. Runtime FPS/source uptime are separate unknowns.
+- verdict:kept in draftPR170 for final CI and Mac visual check; no deployment or operational acceptance claim.
+
+
+### county-3d-picture A17 — keep standard-map watershed fits inside padded tilted viewport
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:1d6f321b; branch:fix/command-context-framing
+- edit:Merge current main (DWR PR167) without rewriting predictions; account for perspective tilt and navigation/label clearance in MapLibre fallback fits. Preserve three.js default, focus cancellation and source rules.
+- rationale:Mac Chrome/Safari clips western Millerton context. cameraForBounds is unpitched; applying50degree pitch can magnify near-edge points. Short maps discard caller padding.
+- predicted_fixed:Independent projection tests keep all four footprint corners within padded390x360/900x600 tilted and overhead views, without integer snapping. Node1183 baseline plus added tests, type/build/site/PR gates pass. Mac visual recheck still required; no actual-device/FPS claim.
+- confidence:0.82
+- status:pending
+
+### weather-layout-obscures-context A11 — recover dismissal focus and separate phone caption/actions
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:1d6f321b; branch:fix/command-context-framing
+- edit:Restore focus to eligible initiating control on explicit dismissal, or active destination fallback. Automatic invalidation never steals focus. Place caption/actions in separate flex columns; document local public-data prerequisites.
+- rationale:Mac review found focus drops to body after Dismiss; caption right100px does not reserve actual action-panel width. Mac A10 results are on gbrain and PR170 comment7270632494, not a new Windows evaluation.
+- predicted_fixed:New tests RED then GREEN for explicit dismissal, hidden/removed origin fallback, newer messages and automatic clearing; existing capture lifecycle stays green. Browser geometry and signed-in capture flow remain follow-up gates.
+- confidence:0.85
+- status:pending
+
+#### county-3d-picture A17 outcome
+
+- prediction_commit:41a54850319d4977871fd81eeb3374e5e041f523; gbrain take7, holder world.
+- observed_fixed:Current main f2063192 merged without rewriting history (969b845d). New projection/reduced-motion/small-viewport tests RED3/3 then GREEN3/3. Standard fallback now fits with symmetric control/label margins and an analytic perspective distance guard; fractional zoom retained. Three.js default and existing focus/input/source behavior unchanged.
+- missed:Repaired Mac viewport geometry and actual phone still require visual recheck; no browser/device/FPS acceptance inferred from synthetic footprint projection. Native Windows inventory exposes no Chrome/browser window in this pass.
+- regressions:First full run1191/1192 failed the generated-import-map consistency gate; npm run build:import-map updated both affected pages and their CSP hashes. No source failure hidden. Final1193/1193 after added body-focus regression.
+- score:Focused fit3/3; combined status/fit12/12. Full1193/1193 (prior PR head1183/1183; merged DWR adds2 and this repair adds8). TypeScript/build/import-map/site gates pass. Remote CI pending at local receipt.
+- verdict:kept in draftPR170; visual part remains unverified.
+
+#### weather-layout-obscures-context A11 outcome
+
+- prediction_commit:41a54850319d4977871fd81eeb3374e5e041f523; gbrain take9, holder world.
+- observed_fixed:Explicit dismissal now restores a connected visible enabled initiating element, otherwise current destination control; automatic capture/scope invalidation never steals focus. Status lifecycle9/9, including5 added cases. Caption/actions use separate flex columns; local public-data prerequisites and exact Mac recheck are documented.
+- missed:Actual repaired phone layout, anchored3D beacon collision, screen reader and signed-in capture-removal remain unverified. Existing beacon clamp is unchanged; no claim of resolving an unobserved beacon-only issue.
+- regressions:First focused11-case run5/11 (six expected repair failures); initial implementation11/11. Independent reviewer caught body as a false eligible origin; new regression RED8/9 status cases, then GREEN9/9 after excluding body/documentElement. Full-suite import-map failure and regeneration recorded under A17. Vite retains its existing runtime vendor-CSS warning.
+- score:Final status9/9, combined focused12/12, full1193/1193; TypeScript/build/site checks pass. Mac original checklist2 pass/3 partial per browser remains the last visual score, not upgraded by unit tests.
+- verdict:kept in draftPR170; local logic verified, browser acceptance pending.

@@ -51,3 +51,53 @@ The coordinator's latest gbrain record notes missing R2 workflow secrets and a40
 ## Human test sheet
 
 Terri, Operations and Planning should independently select a Pine Flat/Kings concern, explain what changed and its timing, distinguish observed/forecast/unknown evidence, inspect nearby access and facilities, assign verification in an authorized incident and create a handoff. Record time, coaching and incorrect conclusions. Targets: concern within60seconds, assignment within2minutes, handoff within3minutes. Staff testing requires their participation; an agent walkthrough does not substitute for it.
+
+## Repair follow-up and Mac handoff
+
+PR168 merged at aaf9f6cc; main verify/deploy46357757375 succeeded. PR169 merged at33a624e3 with river context composition, flow-docked dismissible status and first delayed-load repair; main deploy46359969360 succeeded. Independent review found further cache, keyboard and retained-error retry cases; draft PR170 carries their repairs on `fix/command-context-framing`. Use its latest head, which includes the pointerup/click ordering repair after9368f55d.
+
+Automated result:1183/1183 Node tests, TypeScript, Command build and repository checks passed. This does not update the earlier ten-case operator score. Windows input failed with access denied; no Mac host or browser is connected to this session. Ryan requested Mac testing instead. The Mac agent should fetch the follow-up branch in a clean checkout, preserve other agents' work, read current SIM pages and record its own prospective browser evaluation before testing. Use Node22.18+ and the existing `npm ci --ignore-scripts`, `npm run check:command`, `npm run build:command`, `npm start` commands. The default approved sign-in preview port is8777; do not change account registration to accommodate another port.
+
+Verify in Mac Chrome and Safari:
+
+1. Open Command on capable desktop hardware; confirm three.js. Select Pine Flat and Millerton; the published upstream watershed and configured downstream watchpoints must fit while the trigger remains legible. Repeat the same places with the explicit standard-map fallback.
+2. Select a river before slow watershed loading finishes; it should frame the full context after arrival. Pan or zoom before arrival and verify that the app leaves the user's camera alone. Check keyboard arrows and Enter/Space activation of map zoom/compass controls.
+3. Visit Pine Flat, another place, then Pine Flat before geometry arrives. It must not restore the preceding place's unfitted camera. A deliberately moved camera must remain remembered. Source failure/retry must not turn an unverified connection or unavailable observation into a current one.
+4. At390x844 and1280x720, open a status using an authorized exercise context and capture evidence to a memory-only draft. Weather legend and valid time must remain unobstructed; Dismiss must work by keyboard. Remove that exact capture and confirm its success status clears. Preserve newer errors. Cancel/remove only test drafts, save no operational records.
+5. Record source dates, screenshots, actual browser/device and dimensions; verify phone Attention/Map/Details, reduced motion and focus. No claim about real-phone FPS or approved/private-save workflows from desktop emulation alone.
+
+Use the follow-up PR for results; do not describe these pending visual checks as passed merely because CI is green.
+
+## Mac results and repair follow-up — November30
+
+[Mac review of head1d6f321b](https://github.com/COF-RyLopez/fresno-storm-watch/pull/170#issuecomment-7270632494) tested Chrome and Safari27.2 at1280×720 and a390×844 iframe. Checklist items2–3 passed in both;1,4,5 were partial. Three.js loaded, Pine Flat framing passed, delayed focus/cached visits/retries retained intent and source qualifications. Status/legend rectangles did not intersect. Millerton's western standard-map point was clipped, Dismiss lost focus to body, and the phone caption overlapped the action panel. Capture removal with sign-in and reduced motion were untested. An iframe is not an actual phone.
+
+The follow-up repairs account for tilted MapLibre perspective and label/control margins, return focus on explicit dismissal (including the Safari/body-active case), and put the caption and actions in separate flex columns. Automatic status clearing does not move focus. PR167's DWR integration is merged into main and this follow-up branch. No card redesign, source-threshold change, private record save or permission change is included.
+
+### Fresh-checkout preview prerequisites
+
+Use Node22.18+ and run from the repository root. The public reference and prepared-weather files below are generated and ignored; installing dependencies alone does not create them.
+
+```powershell
+npm ci --ignore-scripts
+npm run collect:map-pilot -- --published
+npm run build:waterway-archives
+node --use-system-ca scripts/collect-prepared-weather.mjs
+npm run check:command
+npm run build:command
+npm run build:import-map
+npm test
+npm run check
+npm start
+```
+
+Collectors need network access and may report unavailable/stale publisher data. Keep those qualifications; do not create replacement zero readings or private fixtures. Prepared rainfall is public WPC data. The preview uses http://127.0.0.1:8777/command/ and the existing approved ArcGIS callback port. Building is required after source changes; refresh the page, not merely its fragment.
+
+### Recheck on the repaired PR head
+
+1. Repeat Millerton and Pine Flat with `?renderer=maplibre`, tilted and overhead: include all downstream watchpoints and basin edges, with the western labels clear of navigation. Repeat desktop/phone-width aspect ratios. Verify delayed input cancellation still wins.
+2. Trigger an unsaved incident-required message, tab to Dismiss, press Enter/Space. Focus should return to the initiating control when visible, otherwise the current Watch/Work/Briefing destination. Repeat a pointer action in Safari. Automatic scope/capture invalidation must not steal focus.
+3. At390×844 and short landscape dimensions, verify the selected-place caption never runs under Fit/Overhead/Map key. Check the anchored3D beacon as well; its separate screen-edge clamp is unchanged. If that beacon overlaps controls, record it separately rather than accepting a caption-only fix.
+4. Test reduced motion and, with an authorized exercise incident, memory-only capture removal/newer-error preservation. Save no operational records. Record actual device/browser and distinguish desktop iframe checks from real touch hardware.
+
+Automated projection and focus tests do not establish rendered Mac geometry, screen-reader behavior or actual-device performance. These rechecks remain acceptance gates.

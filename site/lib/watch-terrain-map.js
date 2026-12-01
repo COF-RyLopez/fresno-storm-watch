@@ -1,5 +1,6 @@
 import {pilotStyle,libreStyle} from './pilot-map.js';
 import {waitForTerrain} from './watch-terrain-ready.js';
+import {fitWatchBounds} from './watch-terrain-fit.js';
 import {createHanfordRadarLayer} from './hanford-radar-layer.js';
 import {createHanfordVolumeLayer} from './hanford-volume-layer.js';
 import {createCloudTopLayer} from './cloud-top-layer.js';
@@ -21,7 +22,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  // Add the storm demo's hillshade over the shared slate basemap.
  const index=style.layers.findIndex(l=>l.type==='line'||l.type==='symbol');
  style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.52,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
- const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
+ const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,zoomSnap:0,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
  try{await waitForTerrain(map,onError);}catch(e){map.remove();throw e;}
  map.addControl(new ml.NavigationControl({visualizePitch:true}),'bottom-left');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
@@ -178,7 +179,12 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   if(!images.has(id))images.set(id,createWeatherRaster(map,id,{before:()=>weatherLayerBefore(map,id,weatherBefore)}));
   return images.get(id).set(image,paint);
  }
- const fit=(bounds,animate,padding)=>{if(!container.getBoundingClientRect().width||!container.getBoundingClientRect().height){pendingBounds={bounds,padding};return;}pendingBounds=null;map.fitBounds([[bounds[0],bounds[1]],[bounds[2],bounds[3]]],{padding:padding&&container.clientHeight>480?padding:55,maxZoom:14,pitch:overhead?0:50,duration:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?850:0});};
+ const fit=(bounds,animate,padding)=>{
+  const {width,height}=container.getBoundingClientRect();
+  if(!width||!height){pendingBounds={bounds,padding};return;}
+  pendingBounds=null;
+  fitWatchBounds(map,bounds,{width,height,padding,pitch:overhead?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+ };
  const observer=new ResizeObserver(()=>{map.resize();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
  return {set(data){

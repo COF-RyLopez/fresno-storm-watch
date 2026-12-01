@@ -65,6 +65,7 @@ export interface FeedState {
   errors: Record<string, string>;
   checked: Record<string, number>;
   loading: boolean;
+  watershedPending?: boolean;
   bundle?: any;
   power?: any;
   watersheds?: any;
