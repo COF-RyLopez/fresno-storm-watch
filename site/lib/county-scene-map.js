@@ -17,7 +17,7 @@ import { RADAR_BANDS } from './hanford-radar-data.js';
 import { sampleForecastWind } from './watch-wind-trails.js';
 
 const ML_TILE = 512, EARTH = 40075016.686; // MapLibre zoom: 512 px tiles
-const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation';
+const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation · Trees illustrative, not mapped';
 const empty = { type: 'FeatureCollection', features: [] };
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const rings = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];

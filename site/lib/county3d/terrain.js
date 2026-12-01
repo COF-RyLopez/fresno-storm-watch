@@ -96,7 +96,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
   const [bw, bs, be, bn] = frame.bounds, context = [bw - CONTEXT_DEGREES, bs - CONTEXT_DEGREES, be + CONTEXT_DEGREES, bn + CONTEXT_DEGREES];
   const roots = tilesCovering(context, ROOT_Z).map(([z, x, y]) => new Node(z, x, y, null));
   const loaded = new Set();
-  let inflight = 0, frameNo = 0;
+  let inflight = 0, frameNo = 0, revision = 0; // revision: bumped whenever groundAt can answer differently
 
   async function load(node) {
     node.state = 'loading'; inflight++;
@@ -149,7 +149,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
       mesh.receiveShadow = true;
       mesh.userData.node = node;
       group.add(mesh);
-      Object.assign(node, { mesh, heights: grid, minY, maxY, state: 'ready', missingImagery: img.missing });
+      Object.assign(node, { mesh, heights: grid, minY, maxY, state: 'ready', missingImagery: img.missing }); revision++;
       loaded.add(node);
     } catch (error) {
       console.warn('Terrain tile', node.z, node.x, node.y, error.message);
@@ -160,7 +160,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
   function unload(node) {
     if (node.mesh) { group.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh.material.map.dispose(); node.mesh.material.dispose(); }
     Object.assign(node, { mesh: null, heights: null, state: 'empty' });
-    loaded.delete(node);
+    loaded.delete(node); revision++;
   }
 
   const camPos = new THREE.Vector3();
@@ -223,6 +223,8 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
     group, update, groundAt,
     /** true when nothing is loading and nothing visible is waiting on a split */
     get idle() { return inflight === 0; },
+    /** Changes whenever a terrain tile loads or unloads: things seated with groundAt should re-seat. */
+    get revision() { return revision; },
     stats: () => ({ loaded: loaded.size, inflight, visible: [...loaded].filter(n => n.mesh.visible).length, maxZ: Math.max(0, ...[...loaded].filter(n => n.mesh.visible).map(n => n.z)) }),
     dispose() { for (const n of [...loaded]) unload(n); workers.forEach(w => w.terminate()); }
   };

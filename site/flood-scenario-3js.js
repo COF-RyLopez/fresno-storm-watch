@@ -9,7 +9,7 @@ import { Sky } from './vendor/three-0.187.0/addons/Sky.js';
 import { positionsAt } from './lib/evacuation-traffic.js';
 import { blend, rowsToObjects, summarize } from './lib/flood-scenario-model.js';
 import { CLASSES, createPlayer, fieldInfos, pickScenario, showScenario, showStatus, trafficCounts, trafficLoader } from './lib/flood-scenario-page.js';
-import { DEPTH_STEPS_PER_FT, hipRoof, parseFootprints, sampleGrid, terrarium, tileRange } from './lib/flood-three-model.js';
+import { DEPTH_STEPS_PER_FT, pitchedRoof, parseFootprints, sampleGrid, terrarium, tileRange } from './lib/flood-three-model.js';
 
 const ROOT = './data/flood-scenarios/';
 const $ = id => document.getElementById(id);
@@ -370,6 +370,7 @@ if (footprintsBuf) {
   fp = parseFootprints(footprintsBuf);
   const [fx, fy] = [fp.origin[0] - ox, -(fp.origin[1] - oy)]; // the binary's origin is the extent centre: both 0
   const nv = fp.nv, pos = new Float32Array(nv * 2 * 3), bld = new Float32Array(nv * 2), index = [], roofPos = [], roofBld = [];
+  let roofs = 0;
   for (let b = 0; b < fp.n; b++) {
     const s = fp.start[b], e = fp.start[b + 1], m = e - s;
     let lo = Infinity, hi = -Infinity;
@@ -386,7 +387,8 @@ if (footprintsBuf) {
       const a0 = 2 * (s + j), b0 = 2 * (s + ((j + 1) % m));
       index.push(a0, b0, a0 + 1, b0, b0 + 1, a0 + 1);
     }
-    const roof = hipRoof(contour.map(v => [v.x, v.y]), { maxArea: 600 * k * k }); // houses: a hip roof; others stay flat
+    const roof = pitchedRoof(contour.map(v => [v.x, v.y]), { maxArea: 600 * k * k }); // houses: hip or L roof; others stay flat
+    if (roof) roofs++;
     if (roof) for (let i = 0; i < roof.length; i += 3) { roofPos.push(roof[i], hi + height + roof[i + 1], roof[i + 2]); roofBld.push(b); }
     else for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(contour, [])) index.push(2 * (s + a) + 1, 2 * (s + b2) + 1, 2 * (s + c) + 1);
   }
@@ -395,7 +397,7 @@ if (footprintsBuf) {
   const join = (a, b) => { const out = new Float32Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
   geom.setAttribute('position', new THREE.BufferAttribute(join(pos, roofPos), 3));
   geom.setAttribute('aBld', new THREE.BufferAttribute(join(bld, roofBld), 1));
-  geom.userData.roofs = roofBld.length / 18;
+  geom.userData.roofs = roofs; // pitched roofs (hip or L)
   geom.setIndex(nv * 2 + roofBld.length > 65535 ? new THREE.Uint32BufferAttribute(index, 1) : new THREE.Uint16BufferAttribute(index, 1));
   geom.computeBoundingSphere();
   // per-building class hours (arrive_hr, t_in0, t_in2, t_in6; never = 1e6) in a float texture read by the vertex shader
