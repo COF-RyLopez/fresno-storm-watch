@@ -96,5 +96,14 @@ export function hipRoof(pts, { minFill = 0.88, maxVerts = 16, maxArea = 600, pit
   const rise = hb * pitch, r = ha - hb;
   const P = (a, b, y = 0) => [c[0] + u[0] * a + v[0] * b, y, c[1] + u[1] * a + v[1] * b];
   const [ppp, pmp, ppm, pmm, rp, rm] = [P(ha, hb), P(-ha, hb), P(ha, -hb), P(-ha, -hb), P(r, 0, rise), P(-r, 0, rise)];
-  return new Float32Array([ppp, pmp, rm, ppp, rm, rp, ppm, pmm, rm, ppm, rm, rp, ppm, ppp, rp, pmm, pmp, rm].flat());
+  const tris = [[ppp, pmp, rm], [ppp, rm, rp], [ppm, pmm, rm], [ppm, rm, rp], [ppm, ppp, rp], [pmm, pmp, rm]];
+  // Every face points up (counter-clockwise seen from above), so a front-face-only material shows every slope: opposite
+  // slopes listed in the same order otherwise face opposite ways, and half the roof disappears.
+  for (const t of tris) if (upward(t) < 0) [t[1], t[2]] = [t[2], t[1]];
+  return new Float32Array(tris.flat(2));
+}
+
+/** y component of a triangle's (unnormalised) normal in three.js winding: positive when it faces up. */
+function upward([a, b, c]) {
+  return (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
 }
