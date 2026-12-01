@@ -47,6 +47,9 @@ export function createBuildings({ county, baseUrl }) {
   const worker = new Worker(URL.createObjectURL(new Blob([`
     import * as THREE from ${JSON.stringify(resolve('../../vendor/three-0.187.0/three.module.js'))};
     import { hipRoof } from ${JSON.stringify(resolve('../flood-three-model.js'))};
+    const WALLS = [[0.72, 0.67, 0.58], [0.66, 0.62, 0.55], [0.74, 0.70, 0.63], [0.62, 0.55, 0.46], [0.69, 0.66, 0.62]];
+    const PITCHED = [[0.36, 0.36, 0.37], [0.28, 0.28, 0.30], [0.44, 0.42, 0.40], [0.42, 0.33, 0.27], [0.56, 0.34, 0.25], [0.50, 0.44, 0.36]];
+    const FLAT = [[0.58, 0.57, 0.54], [0.52, 0.52, 0.50], [0.64, 0.63, 0.59], [0.45, 0.44, 0.42]];
     onmessage = ({ data: { id, buffer, fox, foy, k, defaultHeight } }) => {
       try {
         const view = new DataView(buffer), n = view.getUint32(8, true), nv = view.getUint32(12, true), ox = view.getFloat64(16, true), oy = view.getFloat64(24, true);
@@ -57,13 +60,28 @@ export function createBuildings({ county, baseUrl }) {
           for (let v = start[b]; v < start[b + 1]; v++) ring.push([xy[2 * v] + ox - fox, -(xy[2 * v + 1] + oy - foy)]);
           centre[2 * b] = ring.reduce((s, p) => s + p[0], 0) / ring.length; centre[2 * b + 1] = ring.reduce((s, p) => s + p[1], 0) / ring.length;
           const h = (Number.isFinite(height[b]) ? height[b] : defaultHeight) * k, hash = Math.abs(Math.sin(b * 12.9898 + ox) * 43758.5453) % 1;
-          const wall = [0.42 + 0.18 * hash, 0.40 + 0.16 * hash, 0.36 + 0.14 * hash].map(c => c ** 2.2), roof = [0.20 + 0.2 * ((hash * 7) % 1), 0.17 + 0.1 * ((hash * 7) % 1), 0.15].map(c => c ** 2.2);
+          // Stucco walls; pitched roofs from the shingle and tile colours common in Fresno; flat (mostly commercial) roofs in the
+          // light greys of membrane and gravel roofing. Display colours, converted to linear for the material.
+          const pick = (list, u) => list[Math.floor(u * list.length) % list.length], tone = (c, u) => c.map(v => (v * (0.92 + 0.16 * u)) ** 2.2);
+          const wall = tone(pick(WALLS, hash), (hash * 3) % 1), pitched = tone(pick(PITCHED, (hash * 7) % 1), (hash * 11) % 1), flat = tone(pick(FLAT, (hash * 5) % 1), (hash * 13) % 1);
+          // Footprints come in either direction. Walls face outward only when the ring runs clockwise in (x, z) (negative
+          // shoelace sum): the material draws front faces only, so an inward wall shows as a sliver of the far side.
+          let turn = 0;
+          for (let j = 0; j < ring.length; j++) { const [x0, z0] = ring[j], [x1, z1] = ring[(j + 1) % ring.length]; turn += x0 * z1 - x1 * z0; }
+          if (turn > 0) ring.reverse();
           const first = pos.length / 3, m = ring.length;
           for (const [x, z] of ring) { pos.push(x, -3 * k, z, x, h, z); col.push(...wall, ...wall); owner.push(b, b); }
           for (let j = 0; j < m; j++) { const a = first + 2 * j, c = first + 2 * ((j + 1) % m); index.push(a, c, a + 1, c, c + 1, a + 1); }
-          const hip = hipRoof(ring, { maxArea: 600 * k * k });
-          if (hip) { const r0 = pos.length / 3; for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...roof); owner.push(b); index.push(r0 + i / 3); } }
-          else for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) index.push(first + 2 * a + 1, first + 2 * b2 + 1, first + 2 * c + 1);
+          const hip = hipRoof(ring, { maxArea: 600 * k * k }), r0 = pos.length / 3;
+          if (hip) for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...pitched); owner.push(b); index.push(r0 + i / 3); }
+          else {
+            // flat roof: its own vertices in the roof colour (sharing the wall tops gave flat roofs the wall colour), facing up
+            for (const [x, z] of ring) { pos.push(x, h, z); col.push(...flat); owner.push(b); }
+            for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+              const [ax, az] = ring[a], [bx, bz] = ring[b2], [cx, cz] = ring[c];
+              (bz - az) * (cx - ax) - (bx - ax) * (cz - az) >= 0 ? index.push(r0 + a, r0 + b2, r0 + c) : index.push(r0 + a, r0 + c, r0 + b2);
+            }
+          }
         }
         const out = { id, n, position: new Float32Array(pos), color: new Float32Array(col), owner: new Uint32Array(owner), index: new Uint32Array(index), centre };
         postMessage(out, [out.position.buffer, out.color.buffer, out.owner.buffer, out.index.buffer, out.centre.buffer]);

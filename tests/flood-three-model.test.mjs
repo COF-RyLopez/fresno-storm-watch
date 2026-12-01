@@ -56,3 +56,15 @@ test('hip roofs: rectangles get a ridge along the long side; irregular or large 
   assert.equal(hipRoof([[0, 0], [40, 0], [40, 30], [0, 30]]), null, 'over 600 square units stays flat');
   assert.ok(hipRoof([[0, 0], [10, 10], [5, 15], [-5, 5]]), 'rotated rectangles are found');
 });
+
+test('hip roofs: every face points up whichever way the footprint runs, so front-face-only materials show all four slopes', async () => {
+  const { hipRoof } = await import('../site/lib/flood-three-model.js');
+  const rect = [[0, 0], [20, 0], [20, 10], [0, 10]];
+  for (const ring of [rect, [...rect].reverse(), [[0, 0], [10, 10], [5, 15], [-5, 5]], [[3, 1], [-7, 11], [-12, 6], [-2, -4]]]) {
+    const roof = hipRoof(ring);
+    for (let i = 0; i < roof.length; i += 9) {
+      const [ax, , az, bx, , bz, cx, , cz] = roof.subarray(i, i + 9);
+      assert.ok((bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0, `face ${i / 9} faces up for ${JSON.stringify(ring)}`);
+    }
+  }
+});
