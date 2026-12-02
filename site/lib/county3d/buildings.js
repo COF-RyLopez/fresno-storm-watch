@@ -1,11 +1,15 @@
 /** County-wide 3D buildings for the county scene: zoom-13 BLD1 tiles (scripts/build-county3d-buildings.mjs) streamed around the
- *  view target when the camera is close, extruded on the terrain with hip roofs on simple houses (lib/flood-three-model.js
- *  hipRoof) and flat roofs elsewhere. Heights are Overture's where known, otherwise one storey (5 m). Reference context:
- *  footprints and heights are not verified against county records. */
+ *  view target when the camera is close, extruded on the terrain with hip or L-shaped roofs on houses (lib/flood-three-model.js
+ *  pitchedRoof) and flat roofs elsewhere. Heights are Overture's where known, otherwise one storey (5 m). Reference context:
+ *  footprints and heights are not verified against county records.
+ *  Trees are illustrative: placed in the yards around houses by a fixed rule (no tree data is used), so they give a
+ *  neighbourhood its look but do not show where real trees stand. */
 import * as THREE from '../../vendor/three-0.187.0/three.module.js';
 import { fetchWithRetry } from './fetch-retry.js';
 
 const Z = 13, R = 6378137, HALF = Math.PI * R, DEFAULT_HEIGHT = 5, SHOW_WITHIN = 14_000; // ground metres camera-to-target
+// Trees are drawn only up close: within TREES_WITHIN camera-to-target, and on tiles whose centre is within TREE_TILES of the target.
+const TREES_WITHIN = 4_000, TREE_TILES = 4_500, TREE_DETAIL = 1_200; // full crowns within TREE_DETAIL of the view target, 20-face crowns beyond
 // r2.dev rate-limits bursts (HTTP 429): at most MAX_INFLIGHT tile requests at once, a pause for every tile after any retry,
 // and a tile that still failed is tried again after RETRY_FAILED_MS, up to MAX_TILE_ROUNDS times.
 const MAX_INFLIGHT = 4, RETRY_FAILED_MS = 30_000, MAX_TILE_ROUNDS = 3;
@@ -32,6 +36,7 @@ export function createBuildings({ county, baseUrl }) {
   const { scene, camera, controls, frame } = county, k = frame.k, base = new URL(baseUrl, location.href);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true });
   const group = new THREE.Group(); scene.add(group);
+  const tree = treeGeometry(1), farTree = treeGeometry(0), treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
   // compile the building shader up front: its first draw otherwise stalls a frame for ~180 ms
   county.renderer.compileAsync?.(new THREE.Mesh(new THREE.BoxGeometry(), material), camera, scene).catch(() => {});
   const tiles = new Map(); // 'x/y' -> {state, mesh, used}
@@ -46,27 +51,76 @@ export function createBuildings({ county, baseUrl }) {
   const resolve = path => new URL(import.meta.resolve?.(path) ?? path, import.meta.url).href;
   const worker = new Worker(URL.createObjectURL(new Blob([`
     import * as THREE from ${JSON.stringify(resolve('../../vendor/three-0.187.0/three.module.js'))};
-    import { hipRoof } from ${JSON.stringify(resolve('../flood-three-model.js'))};
+    import { pitchedRoof } from ${JSON.stringify(resolve('../flood-three-model.js'))};
+    const WALLS = [[0.72, 0.67, 0.58], [0.66, 0.62, 0.55], [0.74, 0.70, 0.63], [0.62, 0.55, 0.46], [0.69, 0.66, 0.62]];
+    const PITCHED = [[0.36, 0.36, 0.37], [0.28, 0.28, 0.30], [0.44, 0.42, 0.40], [0.42, 0.33, 0.27], [0.56, 0.34, 0.25], [0.50, 0.44, 0.36]];
+    const FLAT = [[0.58, 0.57, 0.54], [0.52, 0.52, 0.50], [0.64, 0.63, 0.59], [0.45, 0.44, 0.42]];
+    // Illustrative yard trees: up to two per house, a few metres out from its walls, never inside a footprint (with the
+    // crown's spread) or crowding another tree. Deterministic per building, so a tile looks the same every time it loads.
+    // -> Float32Array [x, z, crown radius, tint] per tree, scene units.
+    function yardTrees(houses, centre, boxes, k, seed) {
+      const cell = 30 * k, grid = new Map(), key = (x, z) => Math.floor(x / cell) + ',' + Math.floor(z / cell);
+      for (let b = 0; b < boxes.length / 4; b++) {
+        const [x0, z0, x1, z1] = boxes.subarray(4 * b, 4 * b + 4);
+        for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++) for (let gz = Math.floor(z0 / cell); gz <= Math.floor(z1 / cell); gz++) {
+          const kk = gx + ',' + gz; (grid.get(kk) ?? grid.set(kk, []).get(kk)).push(b);
+        }
+      }
+      const out = [], placed = new Map(), rand = (b, i) => Math.abs(Math.sin(b * 78.233 + i * 12.9898 + seed) * 43758.5453) % 1;
+      for (let h = 0; h < houses.length; h += 2) {
+        const b = houses[h], cx = centre[2 * b], cz = centre[2 * b + 1], r = Math.sqrt(houses[h + 1] / Math.PI);
+        for (let i = 0; i < 2; i++) {
+          if (rand(b, i) < 0.25) continue;
+          const angle = rand(b, i + 3) * 2 * Math.PI, crown = (2 + 2.2 * rand(b, i + 6)) * k, dist = r + crown + (1 + 3 * rand(b, i + 9)) * k;
+          const x = cx + Math.cos(angle) * dist, z = cz + Math.sin(angle) * dist, clear = crown * 0.7;
+          const hits = (grid.get(key(x, z)) ?? []).some(o => { const [x0, z0, x1, z1] = boxes.subarray(4 * o, 4 * o + 4); return x > x0 - clear && x < x1 + clear && z > z0 - clear && z < z1 + clear; });
+          if (hits) continue;
+          const near = placed.get(key(x, z)) ?? [];
+          if (near.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < 0.8 * (pr + crown))) continue;
+          near.push([x, z, crown]); placed.set(key(x, z), near);
+          out.push(x, z, crown, rand(b, i + 12));
+        }
+      }
+      return new Float32Array(out);
+    }
     onmessage = ({ data: { id, buffer, fox, foy, k, defaultHeight } }) => {
       try {
         const view = new DataView(buffer), n = view.getUint32(8, true), nv = view.getUint32(12, true), ox = view.getFloat64(16, true), oy = view.getFloat64(24, true);
         const start = new Uint32Array(buffer, 32, n + 1), xy = new Float32Array(buffer, 32 + 4 * (n + 1), 2 * nv), height = new Float32Array(buffer, 32 + 4 * (n + 1) + 8 * nv, n);
-        const pos = [], col = [], owner = [], index = [], centre = new Float32Array(2 * n);
+        const pos = [], col = [], owner = [], index = [], centre = new Float32Array(2 * n), houses = [], boxes = new Float32Array(4 * n);
         for (let b = 0; b < n; b++) {
           const ring = [];
           for (let v = start[b]; v < start[b + 1]; v++) ring.push([xy[2 * v] + ox - fox, -(xy[2 * v + 1] + oy - foy)]);
           centre[2 * b] = ring.reduce((s, p) => s + p[0], 0) / ring.length; centre[2 * b + 1] = ring.reduce((s, p) => s + p[1], 0) / ring.length;
           const h = (Number.isFinite(height[b]) ? height[b] : defaultHeight) * k, hash = Math.abs(Math.sin(b * 12.9898 + ox) * 43758.5453) % 1;
-          const wall = [0.42 + 0.18 * hash, 0.40 + 0.16 * hash, 0.36 + 0.14 * hash].map(c => c ** 2.2), roof = [0.20 + 0.2 * ((hash * 7) % 1), 0.17 + 0.1 * ((hash * 7) % 1), 0.15].map(c => c ** 2.2);
+          // Stucco walls; pitched roofs from the shingle and tile colours common in Fresno; flat (mostly commercial) roofs in the
+          // light greys of membrane and gravel roofing. Display colours, converted to linear for the material.
+          const pick = (list, u) => list[Math.floor(u * list.length) % list.length], tone = (c, u) => c.map(v => (v * (0.92 + 0.16 * u)) ** 2.2);
+          const wall = tone(pick(WALLS, hash), (hash * 3) % 1), pitched = tone(pick(PITCHED, (hash * 7) % 1), (hash * 11) % 1), flat = tone(pick(FLAT, (hash * 5) % 1), (hash * 13) % 1);
+          // Footprints come in either direction. Walls face outward only when the ring runs clockwise in (x, z) (negative
+          // shoelace sum): the material draws front faces only, so an inward wall shows as a sliver of the far side.
+          let turn = 0;
+          for (let j = 0; j < ring.length; j++) { const [x0, z0] = ring[j], [x1, z1] = ring[(j + 1) % ring.length]; turn += x0 * z1 - x1 * z0; }
+          if (turn > 0) ring.reverse();
+          boxes.set([Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))], 4 * b);
           const first = pos.length / 3, m = ring.length;
           for (const [x, z] of ring) { pos.push(x, -3 * k, z, x, h, z); col.push(...wall, ...wall); owner.push(b, b); }
           for (let j = 0; j < m; j++) { const a = first + 2 * j, c = first + 2 * ((j + 1) % m); index.push(a, c, a + 1, c, c + 1, a + 1); }
-          const hip = hipRoof(ring, { maxArea: 600 * k * k });
-          if (hip) { const r0 = pos.length / 3; for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...roof); owner.push(b); index.push(r0 + i / 3); } }
-          else for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) index.push(first + 2 * a + 1, first + 2 * b2 + 1, first + 2 * c + 1);
+          const hip = pitchedRoof(ring, { maxArea: 600 * k * k }), r0 = pos.length / 3;
+          if (hip) houses.push(b, Math.abs(turn) / 2);
+          if (hip) for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...pitched); owner.push(b); index.push(r0 + i / 3); }
+          else {
+            // flat roof: its own vertices in the roof colour (sharing the wall tops gave flat roofs the wall colour), facing up
+            for (const [x, z] of ring) { pos.push(x, h, z); col.push(...flat); owner.push(b); }
+            for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+              const [ax, az] = ring[a], [bx, bz] = ring[b2], [cx, cz] = ring[c];
+              (bz - az) * (cx - ax) - (bx - ax) * (cz - az) >= 0 ? index.push(r0 + a, r0 + b2, r0 + c) : index.push(r0 + a, r0 + c, r0 + b2);
+            }
+          }
         }
-        const out = { id, n, position: new Float32Array(pos), color: new Float32Array(col), owner: new Uint32Array(owner), index: new Uint32Array(index), centre };
-        postMessage(out, [out.position.buffer, out.color.buffer, out.owner.buffer, out.index.buffer, out.centre.buffer]);
+        const trees = yardTrees(houses, centre, boxes, k, ox);
+        const out = { id, n, position: new Float32Array(pos), color: new Float32Array(col), owner: new Uint32Array(owner), index: new Uint32Array(index), centre, trees };
+        postMessage(out, [out.position.buffer, out.color.buffer, out.owner.buffer, out.index.buffer, out.centre.buffer, out.trees.buffer]);
       } catch (error) { postMessage({ id, error: String(error) }); }
     };`], { type: 'text/javascript' })), { type: 'module' });
   const jobs = new Map(); let jobId = 0;
@@ -75,6 +129,7 @@ export function createBuildings({ county, baseUrl }) {
 
   /** Seat each building on the terrain: relative heights from the worker plus the ground under its centre. */
   function seat(t) {
+    t.seatedAt = county.terrain.revision; t.lastSeat = performance.now();
     const { relative, owner, centre, n } = t.parts, base = new Float32Array(n), pos = t.mesh.geometry.attributes.position.array;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let b = 0; b < n; b++) {
@@ -86,6 +141,37 @@ export function createBuildings({ county, baseUrl }) {
     // a sphere from building centres (the tile) padded by the largest footprint and height; computeBoundingSphere scans every vertex
     const pad = t.parts.reach, c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     t.mesh.geometry.boundingSphere = new THREE.Sphere(c, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + pad);
+    seatTrees(t);
+  }
+  /** The tile's yard trees as two instanced meshes, near (full crowns) and far (20-face crowns), filled by sortTrees.
+   *  Unit tree: crown radius 0.35, top at 1, scaled by height. */
+  function treesFrom(trees) {
+    const count = trees.length / 4;
+    if (!count) return null;
+    const group = new THREE.Group(), near = new THREE.InstancedMesh(tree, treeMaterial, count), far = new THREE.InstancedMesh(farTree, treeMaterial, count);
+    near.count = far.count = 0;
+    group.add(near, far); group.userData = { near, far, ground: new Float32Array(count), at: null };
+    return group;
+  }
+  function seatTrees(t) {
+    if (!t.treeMesh) return;
+    const { trees } = t, ground = t.treeMesh.userData.ground;
+    for (let i = 0; i < ground.length; i++) ground[i] = county.terrain.groundAt(trees[4 * i], trees[4 * i + 1]) ?? 0;
+    t.treeMesh.userData.at = null; // re-sort with the new heights
+  }
+  const treeMatrix = new THREE.Matrix4(), treeColor = new THREE.Color();
+  /** Split the tile's trees by ground distance from the view target (scene x, z); skipped while the target stays put. */
+  function sortTrees(t, tx, tz) {
+    const u = t.treeMesh.userData, { near, far, ground } = u, trees = t.trees, r = TREE_DETAIL * k;
+    if (u.at && Math.hypot(u.at[0] - tx, u.at[1] - tz) < 0.15 * r) return;
+    u.at = [tx, tz]; near.count = far.count = 0;
+    for (let i = 0; i < ground.length; i++) {
+      const x = trees[4 * i], z = trees[4 * i + 1], h = trees[4 * i + 2] / 0.35 * 0.95, tint = trees[4 * i + 3];
+      const mesh = Math.hypot(x - tx, z - tz) < r ? near : far, j = mesh.count++;
+      mesh.setMatrixAt(j, treeMatrix.makeScale(h, h, h).setPosition(x, ground[i], z));
+      mesh.setColorAt(j, treeColor.setRGB(0.78 + 0.3 * tint, 0.95 + 0.1 * (1 - tint), 0.7 + 0.25 * tint)); // olive to deep green
+    }
+    for (const mesh of [near, far]) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; mesh.computeBoundingSphere(); } // culled by their own extent
   }
   function meshFrom(parts) {
     const g = new THREE.BufferGeometry();
@@ -98,7 +184,7 @@ export function createBuildings({ county, baseUrl }) {
       relative[v] = p[3 * v + 1];
       reach = Math.max(reach, Math.abs(p[3 * v + 1]), Math.abs(p[3 * v] - centre[2 * owner[v]]), Math.abs(p[3 * v + 2] - centre[2 * owner[v] + 1]));
     }
-    return { mesh: new THREE.Mesh(g, material), parts: { relative, owner, centre, n: parts.n, reach: reach * Math.SQRT2 } };
+    return { mesh: new THREE.Mesh(g, material), trees: parts.trees, treeMesh: treesFrom(parts.trees), parts: { relative, owner, centre, n: parts.n, reach: reach * Math.SQRT2 } };
   }
 
   async function load(key) {
@@ -108,7 +194,7 @@ export function createBuildings({ county, baseUrl }) {
     try {
       const response = await fetchWithRetry(new URL(`${Z}/${key}.bin.gz`, base), undefined, { onRetry: pause });
       const built = meshFrom(await buildInWorker(await inflate(response)));
-      Object.assign(t, built); seat(t); t.built = performance.now(); group.add(t.mesh); t.state = 'ready';
+      Object.assign(t, built); seat(t); t.built = performance.now(); group.add(t.mesh); if (t.treeMesh) t.mesh.add(t.treeMesh); t.state = 'ready';
     } catch (error) {
       t.state = 'failed'; t.retryAt = performance.now() + RETRY_FAILED_MS;
       console.warn('Building tile', key, error.message, t.rounds < MAX_TILE_ROUNDS ? '(will retry)' : '(giving up)');
@@ -132,18 +218,47 @@ export function createBuildings({ county, baseUrl }) {
       const t = tiles.get(key);
       if (t) {
         t.used = now; if (t.mesh) t.mesh.visible = true;
+        if (t.treeMesh) {
+          t.treeMesh.visible = d < TREES_WITHIN && Math.hypot(-HALF + (x + 0.5) * size - cx, HALF - (y + 0.5) * size - cy) / k < TREE_TILES;
+          if (t.treeMesh.visible) sortTrees(t, controls.target.x, controls.target.z);
+        }
         if (t.state !== 'failed' || t.rounds >= MAX_TILE_ROUNDS || now < t.retryAt) continue;
       }
       wanted.push([Math.hypot(-HALF + (x + 0.5) * size - cx, HALF - (y + 0.5) * size - cy), key]);
     }
     wanted.sort((a, b) => a[0] - b[0]);
     if (now >= pausedUntil) for (const [, key] of wanted) { if (inflight >= MAX_INFLIGHT) break; load(key); }
-    // re-seat once on finer terrain, and drop tiles unused for a while
+    // re-seat on finer terrain, and drop tiles unused for a while
     for (const [key, t] of tiles) {
-      if (t.state === 'ready' && t.built && now - t.built > 4000 && !t.reseated) { seat(t); t.reseated = true; } // finer terrain has arrived
-      if (now - t.used > 20_000 && t.mesh) { group.remove(t.mesh); t.mesh.geometry.dispose(); tiles.delete(key); }
+      // re-seat on the terrain as it refines (or coarsens): a second after loading settles, or every 3 s while it keeps loading
+      if (t.state === 'ready' && t.mesh?.visible && t.seatedAt !== county.terrain.revision && now - (t.lastSeat ?? 0) > (county.terrain.idle ? 1000 : 3000)) seat(t);
+      if (now - t.used > 20_000 && t.mesh) { group.remove(t.mesh); t.mesh.geometry.dispose(); for (const m of t.treeMesh?.children ?? []) m.dispose(); tiles.delete(key); }
       else if (t.mesh && now - t.used > 100) t.mesh.visible = false;
     }
   });
-  return { group, manifest, dispose() { worker.terminate(); for (const t of tiles.values()) t.mesh?.geometry.dispose(); material.dispose(); scene.remove(group); } };
+  return { group, manifest, dispose() { worker.terminate(); for (const t of tiles.values()) { t.mesh?.geometry.dispose(); for (const m of t.treeMesh?.children ?? []) m.dispose(); } material.dispose(); tree.dispose(); farTree.dispose(); treeMaterial.dispose(); scene.remove(group); } };
+}
+
+/** Low-poly shade tree, 1 unit tall (crown of 80 faces at detail 1, 20 at detail 0): a tapered trunk and a slightly flattened, lumpy crown, coloured per vertex. */
+function treeGeometry(detail) {
+  const trunk = new THREE.CylinderGeometry(0.025, 0.04, 0.5, 5, 1, true).translate(0, 0.25, 0).toNonIndexed(); // no end caps: never seen
+  const crown = new THREE.IcosahedronGeometry(0.35, detail); // already non-indexed
+  const p = crown.attributes.position;
+  for (let i = 0; i < p.count; i++) { // lumps: push vertices in or out by a fixed pattern, flatten the base a little
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + 0.12 * Math.sin(7 * x + 5 * z + 3 * y);
+    p.setXYZ(i, x * f, (y < 0 ? y * 0.75 : y) * f * 0.95, z * f);
+  }
+  crown.translate(0, 0.65, 0);
+  const parts = [[trunk, [0.25, 0.18, 0.12]], [crown, [0.16, 0.24, 0.10]]], n = parts.reduce((a, [g]) => a + g.attributes.position.count, 0);
+  const position = new Float32Array(3 * n), color = new Float32Array(3 * n);
+  let o = 0;
+  for (const [g, rgb] of parts) {
+    position.set(g.attributes.position.array, 3 * o);
+    for (let i = 0; i < g.attributes.position.count; i++) color.set(rgb.map(c => c ** 2.2), 3 * (o + i));
+    o += g.attributes.position.count; g.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3)); g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  g.computeVertexNormals();
+  return g;
 }

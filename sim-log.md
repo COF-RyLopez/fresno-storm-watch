@@ -665,3 +665,12 @@ Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-r
 - confidence:0.90
 - status:pending
 
+#### retained-feed-freshness A6 outcome — conflict resolution and local validation
+
+- prediction_commit:9d4622e0; main integrated:b9546b44. Original prediction and prior A3-A5 history retained without rebase.
+- observed_fixed:Resolved both conflicted files. Weather resume retains queued rain refresh and cloud resume behind mutually exclusive product guards; both full test groups remain. No unresolved paths or staged whitespace errors remain.
+- missed:Gbrain connection still unavailable, so no brain bet/resolution or Current state/index update claimed. No new rendered browser, actual-phone, private-save or source-scheduler acceptance. Remote PR CI pending at this receipt.
+- regressions:None observed in local validation. Existing Vite runtime MapLibre stylesheet warning persists; import-map regeneration changed zero pages. Local generated reservoir/timeline edits and unrelated untracked files remain outside the commit.
+- score:Focused weather64/64 (prior63/63); full Node1210/1210 (prior1207/1207); TypeScript, Command build, import-map consistency and site validation pass. Merge conflict paths2 before/0 after.
+- verdict:Keep reconciliation on PR171 and push for remote verification. Do not merge PR171 into main or deploy. Transfer this local attempt/outcome with prediction provenance when gbrain is reachable.
+

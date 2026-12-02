@@ -18,6 +18,7 @@ const exportsByModule = {
   "forecast-timeline": ["createForecastTimeline"],
   "sdk": ["loadCoreSdk"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
+  "watch-forecast-cloud-ui": ["installForecastClouds"],
   "watch-terrain-map": ["createWatchTerrain"],
   "county-scene-map": ["createWatchTerrain"],
   "watch-watershed-data": ["loadWatershedRain"],

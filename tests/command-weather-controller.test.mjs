@@ -436,3 +436,23 @@ test('Pause during an autoplay draw retains that pending time through a queued r
  assert.equal(h.owner.snapshot.window?.start,second.start);
  assert.equal(h.nodes.get('weather-controls').children[0].textContent,'Play');
 });
+
+test('forecast clouds install once, reach the current map with the adapter argument order, and close when switching',async t=>{
+  const events=[];let installs=0,session;
+  const h=setup(t,async name=>name==='command-snow'?snowNow:{installForecastClouds:options=>{
+    installs++;session=options.session;
+    return {controls:new Element('div'),open:()=>events.push('open'),close:()=>events.push('close'),
+      suspend:()=>events.push('suspend'),resume:()=>events.push('resume')};
+  }});
+  await h.owner.select('clouds');
+  assert.equal(h.owner.snapshot.mode,'clouds');
+  assert.match(h.nodes.get('weather-legend').children[0].textContent,/HRRR forecast clouds/);
+  const volume={},failure=()=>{},wind={};
+  session.forecastClouds(volume,failure,{durationMs:700});session.forecastWind(wind,{durationMs:0});
+  assert.deepEqual(h.calls.find(([m])=>m==='forecastClouds'),['forecastClouds',volume,undefined,failure,{durationMs:700}]);
+  assert.deepEqual(h.calls.find(([m])=>m==='forecastWind'),['forecastWind',wind,{durationMs:0}]);
+  h.owner.suspend();h.owner.resume();
+  assert.deepEqual(events,['open','suspend','resume']);
+  await h.owner.select('snow-now');assert.equal(events.at(-1),'close');
+  await h.owner.select('clouds');assert.equal(installs,1);assert.equal(events.at(-1),'open');
+});
