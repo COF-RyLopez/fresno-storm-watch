@@ -5,6 +5,7 @@ import {createForecastPlayback} from '../site/lib/command-weather-player.js';
 import * as model from '../site/lib/command-model.js';
 import {createForecastTimeline} from '../site/lib/forecast-timeline.js';
 import {rainForecastWindows} from '../site/lib/command-rain.js';
+import {precipitationTimeline} from '../site/lib/watershed-timeline-model.js';
 import {FakeElement,stubGlobals} from './helpers/dom.mjs';
 
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
@@ -14,7 +15,7 @@ class Element extends FakeElement {
   append(...nodes){const empty=this.children.length===0;super.append(...nodes);if(this.tag==='select'&&empty)this.value=nodes[0]?.value??'';}
   querySelector(){return null;}
 }
-function setup(t,loadModule,{playback=createForecastPlayback,rainFactory,timelineModule=async()=>({createForecastTimeline}),mapMethods={}}={}){
+function setup(t,loadModule,{playback=createForecastPlayback,rainFactory,timelineModule=async()=>({createForecastTimeline}),mapMethods={},initialTimeline=null}={}){
   const nodes=new Map();
   const document=Object.assign(new EventTarget(),{hidden:false,
     getElementById:id=>{if(!nodes.has(id))nodes.set(id,new Element('div'));return nodes.get(id);},
@@ -26,18 +27,18 @@ function setup(t,loadModule,{playback=createForecastPlayback,rainFactory,timelin
   const calls=[],notices=[];
   const map=new Proxy({}, {get:(_,method)=>(...args)=>{calls.push([method,...args]);return mapMethods[method]?.(...args);}});
   const state={view:'watch',mobile:'map'};
-  let selection;
+  let selection,timeline=initialTimeline;
   const moduleAt=async name=>name==='forecast-timeline'?timelineModule():name==='command-rain'?{rainForecastWindows:rainFactory?rainForecastWindows:(prepared,windows)=>prepared??windows,RAIN_REFRESH_INTERVAL:15*60000,createCommandRainDelivery:rainFactory??(async()=>{
     const source=await loadModule('watch-watershed-data');
     return {windows:null,load:(window,signal)=>source.loadWatershedRain(source.regionalForecastBounds,{window,signal}),validate:async()=>{},destroy(){}};
   })}:loadModule(name);
   const owner=createCommandWeather({root:new URL('https://example.test/'),moduleAt,model,
     createForecastPlayback:playback,getMap:()=>map,ensureMap:async()=>{},getState:()=>state,getSelection:()=>selection,
-    getTimeline:()=>null,updateMap:()=>{},renderEvidence:()=>{},pane:v=>state.mobile=v,
+    getTimeline:()=>timeline,updateMap:()=>{},renderEvidence:()=>{},pane:v=>state.mobile=v,
     requestFit:()=>{},notify:text=>notices.push(text),date:value=>String(value),
   });
   t.after(()=>{owner.destroy();restore();});
-  return {owner,nodes,calls,notices,state,document,phone,setSelection:value=>selection=value};
+  return {owner,nodes,calls,notices,state,document,phone,setSelection:value=>selection=value,setTimeline:value=>timeline=value};
 }
 const snowNow={IMS:'https://example.test/snow',loadSnowCover:async()=>({fileTime:1,url:'snow'})};
 
@@ -286,6 +287,154 @@ test('a late snow forecast cannot replace the active snow-cover redraw callback'
   const count=h.calls.length;
   h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));await flush();
   assert.ok(h.calls.slice(count).some(([method,value])=>method==='snowCover'&&value?.fileTime===1));
+});
+
+function rainSourceHarness(t,options={}){
+ const now=Date.now(),base={layer:14,issue:now-60000,start:now,end:now+6*3600000,max:{MIL:.1,PNF:.2}};
+ let count=0;
+ const h=setup(t,async name=>name==='command-snow'?snowNow:{precipitationTimeline},{
+  rainFactory:async()=>{
+   const generation=++count;
+   if(options.gate&&generation===2)await options.gate.promise;
+   return {windows:[],validate:async()=>{},destroy(){},load:async w=>({cycle:{...(w??base),hours:w?6:72},legend:[],generation})};
+  },...options,
+ });
+ const publish=windows=>{h.setTimeline({schemaVersion:1,generatedAt:new Date().toISOString(),windows});h.owner.syncSources?.();};
+ const slider=()=>h.nodes.get('weather-controls').children.find(n=>n.className==='forecast-timeline').children.find(n=>n.tag==='input');
+ return {...h,base,publish,slider,count:()=>count};
+}
+
+test('late collector rain windows appear without product reselection or map refocusing',async t=>{
+ const h=rainSourceHarness(t);h.setSelection({id:'river-kings',kind:'river',features:[]});
+ await h.owner.select('rain');assert.equal(h.slider().max,'0');
+ h.publish([h.base]);await flush();
+ assert.equal(h.slider().max,'1');assert.equal(h.count(),2);assert.equal(h.owner.snapshot.mode,'rain');
+ assert.equal(h.calls.some(([method])=>method==='focus'),false);
+ h.publish([{...h.base,max:{MIL:.1,PNF:.2}}]);await flush();assert.equal(h.count(),2,'identical issue/window must not refetch');
+});
+
+test('a source rollover retains exact selected valid interval and uses its newer issue',async t=>{
+ const h=rainSourceHarness(t);h.publish([h.base]);await h.owner.select('rain');
+ h.slider().value='1';h.slider().oninput();await flush();
+ const next={...h.base,layer:13,issue:h.base.issue+30000};h.publish([next]);await flush();
+ assert.equal(h.count(),2);assert.equal(h.owner.snapshot.window.start,h.base.start);
+ assert.equal(h.owner.snapshot.window.layer,13);assert.equal(h.owner.snapshot.window.issue,next.issue);
+ assert.match(h.nodes.get('weather-time').textContent,/6-hour rain/);
+});
+
+test('source updates do not interrupt active rain playback and coalesce until Pause',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const h=rainSourceHarness(t),second={...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000};
+ h.publish([h.base,second]);await h.owner.select('rain');
+ const play=h.nodes.get('weather-controls').children[0];play.onclick();await flush();assert.equal(play.textContent,'Pause');
+ h.publish([{...h.base,issue:h.base.issue+10000},second]);
+ h.publish([{...h.base,issue:h.base.issue+20000},second]);await flush();
+ assert.equal(h.count(),1);assert.equal(play.textContent,'Pause');
+ play.onclick();await flush();assert.equal(h.count(),2);assert.equal(h.owner.snapshot.window.issue,h.base.issue+20000);
+ assert.equal(h.nodes.get('weather-controls').children[0].textContent,'Play');
+});
+
+test('hidden-map timer and source updates wait for Watch/Map visibility',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const h=rainSourceHarness(t);
+ await h.owner.select('rain');h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));
+ h.publish([h.base]);t.mock.timers.tick(15*60000);await flush();assert.equal(h.count(),1);
+ h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));await flush();
+ assert.equal(h.count(),2);assert.equal(h.slider().max,'1');
+});
+
+test('new updates during a refresh coalesce and an obsolete product cannot repaint',async t=>{
+ const gate=deferred(),h=rainSourceHarness(t,{gate});await h.owner.select('rain');
+ h.publish([h.base]);await flush();assert.equal(h.count(),2);
+ h.publish([{...h.base,issue:h.base.issue+10000}]);h.publish([{...h.base,issue:h.base.issue+20000}]);await flush();
+ assert.equal(h.count(),2,'only one refresh may run at once');
+ await h.owner.select('snow-now');const before=h.calls.length;gate.resolve();await flush();
+ assert.equal(h.count(),2);assert.equal(h.owner.snapshot.mode,'snow-now');
+ assert.equal(h.calls.slice(before).some(([method,value])=>method==='rain'&&value),false);
+});
+
+test('collector changes arriving during preparation use the latest window set in one refresh',async t=>{
+ const gate=deferred(),h=rainSourceHarness(t,{gate});h.publish([h.base]);await h.owner.select('rain');
+ h.slider().value='1';h.slider().oninput();await flush();
+ h.publish([{...h.base,issue:h.base.issue+10000}]);await flush();
+ const latest={...h.base,issue:h.base.issue+20000,layer:13};h.publish([latest]);await flush();
+ gate.resolve();await flush();assert.equal(h.count(),2);
+ assert.equal(h.owner.snapshot.window.issue,latest.issue);assert.equal(h.owner.snapshot.window.layer,13);
+});
+
+test('a queued timer refresh waits for manual Pause and does not restart animation',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let serial=0;const frames=new Map();
+ const h=rainSourceHarness(t,{playback:options=>createForecastPlayback({...options,
+  schedule:fn=>{frames.set(++serial,fn);return serial;},cancel:id=>frames.delete(id)})});
+ h.publish([h.base,{...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000}]);
+ await h.owner.select('rain');const play=h.nodes.get('weather-controls').children[0];
+ play.onclick();await flush();t.mock.timers.tick(15*60000);await flush();
+ assert.equal(h.count(),1);play.onclick();await flush();
+ assert.equal(h.count(),2);assert.equal(h.nodes.get('weather-controls').children[0].textContent,'Play');
+});
+
+test('a removed selected interval is qualified when refresh falls back to the overview',async t=>{
+ const h=rainSourceHarness(t);h.publish([h.base]);await h.owner.select('rain');
+ h.slider().value='1';h.slider().oninput();await flush();
+ h.publish([{...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000}]);await flush();
+ assert.equal(h.owner.snapshot.window,null);
+ assert.match(h.nodes.get('weather-time').textContent,/Previous window no longer published/);
+});
+
+test('invalidating scope while a source refresh is queued discards that private context',async t=>{
+ const gate=deferred(),h=rainSourceHarness(t,{gate});await h.owner.select('rain');
+ h.publish([h.base]);await flush();assert.equal(h.count(),2);
+ h.owner.invalidateScope();const count=h.calls.length;gate.resolve();await flush();
+ assert.equal(h.owner.snapshot.mode,'off');assert.equal(h.count(),2);
+ assert.equal(h.calls.slice(count).some(([method,value])=>method==='rain'&&value),false);
+});
+
+for(const input of ['scrub','next'])test(`queued source refresh preserves a new ${input} selection`,async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const h=rainSourceHarness(t);
+ const second={...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000};
+ h.publish([h.base,second]);await h.owner.select('rain');
+ const controls=h.nodes.get('weather-controls');controls.children[0].onclick();await flush();
+ h.publish([{...h.base,issue:h.base.issue+10000},{...second,issue:second.issue+10000}]);await flush();
+ if(input==='scrub'){h.slider().value='2';h.slider().oninput();}
+ else controls.children.find(n=>n.attributes?.get('aria-label')==='Next forecast frame').onclick();
+ await flush();assert.equal(h.count(),2);assert.equal(h.owner.snapshot.window.start,second.start);
+});
+
+test('time controls stay usable while the replacement manifest is preparing',async t=>{
+ const gate=deferred(),h=rainSourceHarness(t,{gate});
+ const second={...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000};
+ h.publish([h.base,second]);await h.owner.select('rain');
+ h.publish([{...h.base,issue:h.base.issue+10000},second]);await flush();assert.equal(h.count(),2);
+ h.slider().value='2';h.slider().oninput();await flush();
+ assert.equal(h.owner.snapshot.window?.start,second.start,'old controls must not target a destroyed player');
+ gate.resolve();await flush();assert.equal(h.owner.snapshot.window.start,second.start);
+});
+
+test('a collector timeline arriving during advisory fallback is actually consumed',async t=>{
+ const pending=deferred(),now=Date.now(),base={layer:14,issue:now-60000,start:now,end:now+6*3600000,max:{MIL:.1,PNF:.2}};
+ const h=rainSourceHarness(t);let requested=false;
+ const restore=stubGlobals({fetch:async()=>{requested=true;return pending.promise;}});
+ try{
+  h.setSelection({id:'flood',kind:'alert',name:'Flood Advisory',alertTiming:{start:now,end:now+12*3600000}});
+  h.owner.syncAdvisory();await flush();assert.equal(requested,true);
+  const second={...base,layer:15,start:base.end,end:base.end+6*3600000};
+  h.publish([base,second]);pending.resolve(Response.json({schemaVersion:1,generatedAt:new Date().toISOString(),windows:[]}));
+  await flush();assert.equal(h.slider().max,'1','both current collector intervals must be present');
+  assert.equal(h.owner.snapshot.window.start,base.start);
+ }finally{restore();}
+});
+
+test('Pause during an autoplay draw retains that pending time through a queued refresh',async t=>{
+ const gate=deferred(),scheduled=new Map();let serial=0,heldStart;
+ const h=rainSourceHarness(t,{mapMethods:{rain:value=>value?.cycle.start===heldStart?gate.promise:undefined},
+  playback:options=>createForecastPlayback({...options,schedule:fn=>{scheduled.set(++serial,fn);return serial;},cancel:id=>scheduled.delete(id)})});
+ const second={...h.base,layer:15,start:h.base.end,end:h.base.end+6*3600000};heldStart=second.start;
+ h.publish([h.base,second]);await h.owner.select('rain');
+ const play=h.nodes.get('weather-controls').children[0];play.onclick();await flush();
+ const [id,advance]=scheduled.entries().next().value;scheduled.delete(id);void advance();await flush();
+ h.publish([{...h.base,issue:h.base.issue+10000},{...second,issue:second.issue+10000}]);
+ play.onclick();await flush();gate.resolve(true);await flush();
+ assert.equal(h.owner.snapshot.window?.start,second.start);
+ assert.equal(h.nodes.get('weather-controls').children[0].textContent,'Play');
 });
 
 test('forecast clouds install once, reach the current map with the adapter argument order, and close when switching',async t=>{

@@ -589,3 +589,88 @@ These append-only receipts identify their earlier problem section explicitly; or
 - regressions:First focused11-case run5/11 (six expected repair failures); initial implementation11/11. Independent reviewer caught body as a false eligible origin; new regression RED8/9 status cases, then GREEN9/9 after excluding body/documentElement. Full-suite import-map failure and regeneration recorded under A17. Vite retains its existing runtime vendor-CSS warning.
 - score:Final status9/9, combined focused12/12, full1193/1193; TypeScript/build/site checks pass. Mac original checklist2 pass/3 partial per browser remains the last visual score, not upgraded by unit tests.
 - verdict:kept in draftPR170; local logic verified, browser acceptance pending.
+
+### retained-feed-freshness A3 — hand fresh rainfall windows to the active weather view
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; base:008aaf7947cafdbc33ad660ec03c177b28b49e78; branch:fix/command-rain-refresh
+- edit:Notify rain owner of changed collector timeline; coalesce periodic/source refresh, defer while playing/hidden, retain exact selected valid interval across layer rollover, reject obsolete async completions. Existing prepared/publisher checks remain.
+- rationale:Pilot audit needed refresh/reselection after overview-only rain. Collector never informs weather owner; timer destroys player regardless of visibility/playback.
+- predicted_fixed:New late-timeline, unchanged-input, revised-cycle, hidden/resume, playback/pause, coalescing and superseded-product regressions RED then GREEN. Existing1193 plus added tests, type/build/import-map/site/PR CI pass. No camera/place reset or automatic playback restart. Live unattended dispatcher/R2 credentials and device/FPS acceptance remain unverified.
+- confidence:0.82
+- status:pending
+
+#### retained-feed-freshness A3 outcome — initial implementation and review
+
+- prediction_commit:76c1b9b018967e68e814d45760b7b4e81d7e39cf; gbrain take7, holder world.
+- observed_fixed:Initial RED18/23 then GREEN23/23. Nine added controller regressions bring focused58/58 and full1202/1202; TypeScript/build/import-map/site pass. New collector windows are adopted; source/timer updates coalesce while playing/hidden and retain selected intervals in tested cases.
+- missed:Reviewer found scrub/Next during queued refresh loses requested time because initial paused event drains too early; new collector timeline during advisory fallback fetch is marked consumed without being used. Both block release and require A4.
+- regressions:Initial TypeScript implicit-any failure repaired with existing window shape. Supplementary timer test26/27 failed because a15-minute mock jump also advanced playback to its end; isolated clocks fix fixture. Expected initial failures, fixture miss and review counterexamples retained. No source/credential/permission/record changes.
+- score:58/58 focused,1202/1202 full, type/build/site pass; actual browser/device/live schedule unverified.
+- verdict:kept as initial branch mitigation, not released; A3 prediction partial.
+
+### retained-feed-freshness A4 — preserve pending selection and consume actual timeline
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; branch:fix/command-rain-refresh
+- edit:Wait for requested frame settlement before draining queued refresh, prevent dead controls during preparation, retain requested interval; re-read current collector timeline after advisory fallback await before consuming its signature.
+- rationale:A3 review reproduced selection loss and falsely-consumed collector revisions despite green tests. Preserve these misses and add exact sequences.
+- predicted_fixed:Scrub/Next while source update queued, selection during manifest preparation and collector arrival during advisory fallback fail before repair, pass afterward. Existing58 focused/1202 full plus additions and type/build/site/CI pass. No camera/source-permission/record changes or false source-success upgrades.
+- confidence:0.84
+- status:pending
+
+#### retained-feed-freshness A4 intermediate review finding
+
+Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-review found Pause during pending autoplay draw B leaves desiredWindow at A, so queued refresh jumps back despite B's presentation. A4 remains pending; add this exact sequence before final outcome. Original prediction be77bb21 covers preserving pending selection; no result is rewritten or newly claimed.
+
+#### retained-feed-freshness A4 outcome — local and reviewed
+
+- prediction_commit:be77bb219302fac205384e267c0262c52606c896; gbrain take8, holder world.
+- observed_fixed:Four review cases RED27/31 then GREEN31/31; additional Pause-during-draw RED31/32 then GREEN32/32. Queued refresh waits for requested selection settlement; desired time is distinct from displayed snapshot. Existing controls/player remain alive during candidate preparation, and candidate swap waits if playback restarted. Current collector timeline is reread after fallback await. Autoplay intent is captured before map drawing so Pause retains the pending committed interval; later explicit choices supersede it. Candidate abort/disposal and current-request guards prevent obsolete repaint. Reviewer confirms exact findings resolved.
+- missed:Rendered live browser/actual-phone/time-to-task acceptance and unattended dispatcher credentials remain unverified; no simulation, source owner or hazard-threshold changes.
+- regressions:A4 intermediate re-review found paused presentation could restore preceding time; preserved in ded8ed95 and new regression, then repaired. No remaining unit/type/build/site failures observed. Existing Vite runtime stylesheet warning remains unchanged.
+- score:Final controller32/32; focused controller/rain/player63/63; full1207/1207 (A3 1202/1202; prior main1193/1193). TypeScript, Command build, import-map and site validation pass; remote PR CI pending.
+- verdict:kept on feature branch for draft PR and final CI; no merge/deployment or private operational saves.
+
+### retained-feed-freshness A5 — Windows browser verification of rain handoff
+
+- date:2026-11-30
+- agent:Codex Windows; model:GPT-6 family, exact runtime not exposed
+- domain:fresno-storm-watch; head:2b58886be71d7fa86b20da22a2c2c3411a0b801c
+- edit:Evaluation only: start tested local8777 preview, update public preview inputs if needed, use native Windows browser. No private saves, credentials, sharing or deployment changes.
+- rationale:Ryan unlocked Windows and authorized rendered checks; unit/CI cannot establish live layout/image-time agreement.
+- predicted_fixed:Five bounded cases: three.js river/rain rendering; timeline step/Play/Pause legend/time agreement; Work/Briefing return retains place/time/camera; source Refresh adopts supported windows without reselection; product/visibility switches prevent obsolete repaint. Record actual browser/viewport and pass/partial/fail/unverified. Phone/FPS/forced publisher-race acceptance remains separate; real blockers logged explicitly.
+- confidence:0.72
+- status:pending
+
+#### A5 outcome — native Windows browser
+
+- prediction_commit:dddf7106c57252cf9e6d2e5be956ac0bb93b0279; tested_runtime_source:2b58886be71d7fa86b20da22a2c2c3411a0b801c; gbrain take9, holder world.
+- observed_fixed:Native Windows Chrome input works. Local three.js scene and focused Pine Flat/Millerton selections render. Rain Next/Play/Pause advances real displayed six-hour intervals and fixed inch legend; Rain Off removes time controls and Refresh while Off does not restore rain. Restoring Rain retains Dec2,10PM–Dec3,4AM PST paused. Watch→Work→Briefing→Watch retains Pine Flat, camera and selected interval. Public evidence Refresh retains that interval and selection. Millerton selection changes place/evidence/map while retaining time.
+- missed:Five-case rendered score3 pass/2 partial: scene rendering partial because visible gray/jagged terrain tile edges remain; step/play/pause pass; navigation continuity pass; source refresh partial because no genuinely new forecast-window revision was forced; product/visibility case passes for the exercised Off/Refresh/return sequence, not every forced network race. No FPS/smoothness measurement, actual phone, full-basin fit acceptance, reduced motion/screen reader, private saves/approval or uninterrupted long-session test.
+- regressions:Initial local preview inputs were old. Refreshed public pilot/prepared-weather/timeline/reservoir copies locally, without changing source timestamps, thresholds or access. Prepared12 interval candidates normalize to8 accepted intervals under existing validators, plus overview in UI; do not infer missing intervals as zero rain. Pine Flat evidence subsequently shows pool762.32ft with Nov30,1PM observation and explicit verification qualification. Gray terrain artifacts are recorded as a follow-up, not attributed to the rain-controller patch. Work remained county-sign-in gated; no operational records saved.
+- score:Before Windows rendered checks unverified; after3/5 pass,2/5 partial,0 observed hard failures. Native screenshot3440×1392, Chrome125%; CSS viewport not separately measured. Existing exact-code automated receipt remains controller32/32, focused63/63, full1207/1207 and CI46519567573 success; no code changed in this evaluation.
+- verdict:keep PR171 draft/open and browser receipt; partial prediction. No merge, publication, permission or credential changes. Local preview8777 left running. Generated public reservoir/timeline files remain uncommitted preview inputs.
+
+### retained-feed-freshness A6 — reconcile PR171 with forecast-cloud integration
+
+- date:2026-12-02
+- agent:Codex Windows
+- domain:fresno-storm-watch; branch:fix/command-rain-refresh; current main:b9546b44
+- edit:Merge current main into the PR branch without rewriting prior predictions. Resolve the weather resume conflict by retaining cloud resume and queued rain refresh, each behind its own product guard. Retain all rainfall-race tests and the added forecast-cloud adapter lifecycle test.
+- rationale:PR173 added HRRR clouds/wind in the same controller and appended tests beside PR171's rainfall tests. These are complementary product paths. Gbrain whoami/context calls return connection failed; current protocol/problem pages and takes cannot be reached. Use Ryan's authorized local append-only fallback; prior attempt history is retained here. Transfer this attempt/bet with its original prediction commit when access returns.
+- predicted_fixed:No unresolved merge markers; controller suite preserves rain refresh/selection and cloud install/suspend/resume/close tests. Full Node suite, TypeScript, Command build, import-map/site gates and PR CI pass on the combined head. Existing local public-data edits and unrelated untracked files remain unstaged. No PR merge to main, deployment, source-threshold or permission change.
+- confidence:0.90
+- status:pending
+
+#### retained-feed-freshness A6 outcome — conflict resolution and local validation
+
+- prediction_commit:9d4622e0; main integrated:b9546b44. Original prediction and prior A3-A5 history retained without rebase.
+- observed_fixed:Resolved both conflicted files. Weather resume retains queued rain refresh and cloud resume behind mutually exclusive product guards; both full test groups remain. No unresolved paths or staged whitespace errors remain.
+- missed:Gbrain connection still unavailable, so no brain bet/resolution or Current state/index update claimed. No new rendered browser, actual-phone, private-save or source-scheduler acceptance. Remote PR CI pending at this receipt.
+- regressions:None observed in local validation. Existing Vite runtime MapLibre stylesheet warning persists; import-map regeneration changed zero pages. Local generated reservoir/timeline edits and unrelated untracked files remain outside the commit.
+- score:Focused weather64/64 (prior63/63); full Node1210/1210 (prior1207/1207); TypeScript, Command build, import-map consistency and site validation pass. Merge conflict paths2 before/0 after.
+- verdict:Keep reconciliation on PR171 and push for remote verification. Do not merge PR171 into main or deploy. Transfer this local attempt/outcome with prediction provenance when gbrain is reachable.
+

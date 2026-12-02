@@ -63,6 +63,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let gustTimer: ReturnType<typeof setTimeout> | undefined, snowTimer: ReturnType<typeof setTimeout> | undefined;
   let rainTimer: ReturnType<typeof setTimeout> | undefined;
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
+  let rainPreparation: AbortController | undefined;
+  let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
   let snowDraw: (()=>void) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
   let checkedAdvisory: string | undefined, advisoryWeatherId: string | undefined, advisoryPlaybackIntent: string | undefined;
   const snowSummaries = new Map<string,string>();
@@ -240,6 +242,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       return;
     weatherSuspended = false;
     weatherViews[weatherMode]?.resume();
+    if (weatherMode === "rain" && drainRainRefresh?.()) return;
     if (weatherMode === "clouds") cloudView?.resume();
     if (resumeFrame?.(weatherMode === "rain")) return;
     snowDraw?.();
@@ -253,6 +256,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function pauseWeather() {
     onProductChange();
+    syncRainSources = undefined; drainRainRefresh = undefined;
+    rainPreparation?.abort(); rainPreparation = undefined;
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
     resumeFrame = null;
@@ -307,12 +312,14 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if(note)box.append(el('small',note));
   }
 
-  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,firstPlayable=0}: {
+  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0}: {
     frames: Frame[]; picker: HTMLInputElement | HTMLSelectElement; key(frame: Frame): string;
     load(frame: Frame, signal: AbortSignal): Promise<Value>;
     render(value: Value, frame: Frame, index: number): void | Promise<void>;
     validate?(value: Value, frame: Frame): Promise<void>;
     epoch: number; autoplay?: boolean; onError?: () => void;
+    onSettled?: () => void;
+    onRequested?: (frame: Frame) => void;
     firstPlayable?: number;
   }) {
     forecastPlayer?.destroy();
@@ -328,6 +335,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       picker=timeline.input;
       $("weather-controls").replaceChildren(timeline.element);
     }
+    const selectIndex = (at: number) => {
+      requestedIndex = at;
+      if(at>=0 && at<frames.length) onRequested?.(frames[at]);
+      return player.select(at);
+    };
     const play = button("Play", () => {
       if (player.playing) player.pause();
       else void player.play();
@@ -335,7 +347,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     play.setAttribute("aria-label", "Play forecast animation");
     play.disabled = frames.length-firstPlayable < 2;
     const stepButton=(label:string,icon:string,offset:number)=>{
-      const b=button('',()=>{requestedIndex=Math.max(0,Math.min(frames.length-1,requestedIndex+offset));void player.select(requestedIndex);});
+      const b=button('',()=>void selectIndex(Math.max(0,Math.min(frames.length-1,requestedIndex+offset))));
       b.setAttribute('aria-label',label);const glyph=el('calcite-icon');glyph.setAttribute('icon',icon);glyph.setAttribute('scale','s');b.append(glyph);return b;
     };
     const previous=stepButton('Previous forecast frame','chevron-left',-1),next=stepButton('Next forecast frame','chevron-right',1);
@@ -356,6 +368,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           : index >= 0 ? `${index + 1} of ${frames.length}` : "Choose a forecast time";
         status.hidden=false;
         if (phase === "error") onError?.();
+        // select() first emits paused for the old index; wait for the requested
+        // frame to settle before a source refresh can replace its player.
+        if (!playing && (phase === "error" || phase === "paused" && index === requestedIndex)) queueMicrotask(() => onSettled?.());
       },
       render: async (value, frame, index) => {
         if (epoch !== weatherEpoch) return;
@@ -369,18 +384,17 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     forecastPlayer = player;
     resumeFrame = (force = false) => {
       if (epoch !== weatherEpoch || forecastPlayer !== player || requestedIndex < 0 || !force && requestedIndex === renderedIndex) return false;
-      void player.select(requestedIndex);
+      void selectIndex(requestedIndex);
       return true;
     };
     const controls=$("weather-controls"),existing=[...controls.children];
     controls.replaceChildren(play,previous,...existing.slice(0,1),next,...existing.slice(1),status);
     const selectFrame = () => {
-      requestedIndex = indexed?Number(picker.value):frames.findIndex(frame => key(frame) === picker.value);
-      void player.select(requestedIndex);
+      void selectIndex(indexed?Number(picker.value):frames.findIndex(frame => key(frame) === picker.value));
     };
     if(picker.type==='range')picker.oninput=selectFrame;else picker.onchange=selectFrame;
     const selected = requestedIndex;
-    if (selected >= 0 && await player.select(selected) && autoplay) await player.play({automatic:true});
+    if (selected >= 0 && await selectIndex(selected) && autoplay) await player.play({automatic:true});
     return player;
   }
 
@@ -473,20 +487,40 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (destroyed || epoch !== weatherEpoch) return;
     const controls = $("weather-controls"), info = $("weather-time"), items = $("weather-source");
     const active = () => !destroyed && epoch === weatherEpoch;
+    let updating = false, queued = false;
+    let desiredWindow = currentRainWindow;
+    const sourceKey = () => JSON.stringify(precipitationTimeline(getTimeline(),Date.now()).windows
+      .map((w: NonNullable<typeof currentRainWindow>) => [w.layer,w.issue,w.start,w.end]));
+    let knownSourceKey = sourceKey();
+    const drain = () => {
+      if (!active() || !queued || updating || !visible() || forecastPlayer?.playing) return false;
+      queued = false;
+      void update();
+      return true;
+    };
+    const requestUpdate = () => { queued = true; drain(); };
+    drainRainRefresh = drain;
+    syncRainSources = () => {
+      const next = sourceKey();
+      if (next === knownSourceKey) return;
+      knownSourceKey = next;
+      requestUpdate();
+    };
     const clearRain = () => {
       lastRain = null; getMap()?.rain(null); $("weather-legend").hidden = true;
       info.textContent = "Current rainfall frame unavailable · source may have updated. Choose Rain again to retry.";
     };
     async function update(autoplay = false) {
-      const previousStart = currentRainWindow?.start;
-      forecastPlayer?.destroy(); forecastPlayer = undefined; resumeFrame = null;
-      rainDelivery?.destroy(); rainDelivery = undefined;
-      forecastRequest?.abort();
-      const request = new AbortController(); forecastRequest = request;
+      updating = true;
+      clearTimeout(rainTimer);
+      // Keep the existing controls/player usable while a candidate manifest loads.
+      const request = new AbortController(); rainPreparation = request;
+      const preparing = () => active() && !request.signal.aborted && rainPreparation === request;
+      const currentRequest = () => active() && !request.signal.aborted && forecastRequest === request;
+      let delivery: typeof rainDelivery, installed = false;
       try {
-        const delivery = await source.createCommandRainDelivery({baseUrl:new URL("data/prepared-weather/",root),signal:request.signal});
-        if (!active()) { delivery.destroy(); return; }
-        rainDelivery = delivery;
+        delivery = await source.createCommandRainDelivery({baseUrl:new URL("data/prepared-weather/",root),signal:request.signal});
+        if (!preparing()) return;
         let timeline = getTimeline();
         if (advisory && !timeline) {
           try {
@@ -496,28 +530,44 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             if (response.ok) timeline = await response.json();
           } catch { /* Direct overview stays available outside an advisory. */ }
         }
-        if (!active()) return;
-        const allWindows = source.rainForecastWindows(delivery.windows,precipitationTimeline(timeline,Date.now()).windows,Date.now());
+        if (!preparing()) return;
+        // The collector may have arrived while the advisory fallback was awaiting.
+        timeline = getTimeline() ?? timeline;
+        knownSourceKey = sourceKey(); queued = false;
+        if (forecastPlayer?.playing) { queued = true; return; }
+        const previousWindow = desiredWindow;
+        forecastPlayer?.destroy(); forecastPlayer = undefined; resumeFrame = null;
+        rainDelivery?.destroy(); forecastRequest?.abort();
+        forecastRequest = request; rainPreparation = undefined;
+        rainDelivery = delivery; installed = true;
+        const currentDelivery = delivery;
+        const allWindows = source.rainForecastWindows(currentDelivery.windows,precipitationTimeline(timeline,Date.now()).windows,Date.now());
         const windows = advisory ? allWindows.filter((w: any)=>model.advisoryForecastWindow([w],advisory)) : allWindows;
         const choose = el("select") as HTMLSelectElement;
         choose.setAttribute("aria-label","Rain forecast window");
         if (!advisory) choose.append(new Option("72-hour overview",""));
         else if (!windows.length) choose.append(new Option("No matching forecast windows",""));
         for (const w of windows) choose.append(new Option(date(w.start)+" · 6 h",String(w.layer)));
-        const retained = windows.find((w: any)=>w.start===previousStart);
+        const retained = windows.find((w: any)=>w.start===previousWindow?.start && w.end===previousWindow?.end);
         if (retained || advisory && windows.length) choose.value=String((retained??windows[0]).layer);
         controls.replaceChildren(choose);
         const frames = [...(!advisory?[{layer:"",start:0,end:0}]:[]),...windows];
         await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
-          load:(w: any,signal: AbortSignal)=>delivery.load(w.layer===""?null:w,signal),
-          validate:(rain: any,w: any)=>delivery.validate(rain,w.layer===""?null:w,request.signal),
-          onError:clearRain,
+          load:(w: any,signal: AbortSignal)=>currentDelivery.load(w.layer===""?null:w,signal),
+          validate:(rain: any,w: any)=>currentDelivery.validate(rain,w.layer===""?null:w,request.signal),
+          onError:()=>{if(currentRequest())clearRain();},
+          onSettled:drain,
+          onRequested:(w: any)=>{desiredWindow=w.layer===""?null:w;},
           render:async(rain: any,w: any)=>{
+            if(!currentRequest())return;
+            // Pause can occur during presentation. Retain the playing frame's
+            // intent now; a later explicit selection can still supersede it.
+            if (forecastPlayer?.playing) desiredWindow = w.layer===""?null:w;
+            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
+            if(!currentRequest())return;
             currentRainWindow = w.layer===""?null:w;
             lastRain=rain;
-            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
-            if(epoch!==weatherEpoch)return;
-            info.textContent=`${rain.cycle.hours}-hour rain · ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · No contours ≥0.01 in shown'}`;
+            info.textContent=`${rain.cycle.hours}-hour rain · ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · No contours ≥0.01 in shown'}${previousWindow&&!retained?' · Previous window no longer published':''}`;
             $("weather-issued").textContent=`WPC issued ${localForecastTime.format(rain.cycle.issue)}`;
             colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,advisory?'Gauges show current observations.':'');
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
@@ -525,12 +575,19 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
           },
         });
-        if (!active()) return;
+        if (!currentRequest()) return;
         if (!frames.length) {clearRain();info.textContent="No rainfall forecast window overlaps this alert";}
       } catch {
-        if (active()) clearRain();
+        if (preparing()) {forecastPlayer?.pause();clearRain();}
+        if (currentRequest()) clearRain();
       } finally {
-        if (active()) rainTimer=setTimeout(()=>void update(),source.RAIN_REFRESH_INTERVAL);
+        if (!installed) delivery?.destroy();
+        if (rainPreparation === request) rainPreparation = undefined;
+        updating = false;
+        if (active()) {
+          rainTimer=setTimeout(requestUpdate,source.RAIN_REFRESH_INTERVAL);
+          if (queued) queueMicrotask(drain);
+        }
       }
     }
     await update(autoplay);
@@ -649,6 +706,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   phone.addEventListener("change", onVisibility);
   return {
     select: selectWeather, syncAdvisory: syncAdvisoryWeather,
+    syncSources() { if (!destroyed) syncRainSources?.(); },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
     invalidateScope() {
