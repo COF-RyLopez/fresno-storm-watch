@@ -654,3 +654,14 @@ Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-r
 - score:Before Windows rendered checks unverified; after3/5 pass,2/5 partial,0 observed hard failures. Native screenshot3440×1392, Chrome125%; CSS viewport not separately measured. Existing exact-code automated receipt remains controller32/32, focused63/63, full1207/1207 and CI46519567573 success; no code changed in this evaluation.
 - verdict:keep PR171 draft/open and browser receipt; partial prediction. No merge, publication, permission or credential changes. Local preview8777 left running. Generated public reservoir/timeline files remain uncommitted preview inputs.
 
+### retained-feed-freshness A6 — reconcile PR171 with forecast-cloud integration
+
+- date:2026-12-02
+- agent:Codex Windows
+- domain:fresno-storm-watch; branch:fix/command-rain-refresh; current main:b9546b44
+- edit:Merge current main into the PR branch without rewriting prior predictions. Resolve the weather resume conflict by retaining cloud resume and queued rain refresh, each behind its own product guard. Retain all rainfall-race tests and the added forecast-cloud adapter lifecycle test.
+- rationale:PR173 added HRRR clouds/wind in the same controller and appended tests beside PR171's rainfall tests. These are complementary product paths. Gbrain whoami/context calls return connection failed; current protocol/problem pages and takes cannot be reached. Use Ryan's authorized local append-only fallback; prior attempt history is retained here. Transfer this attempt/bet with its original prediction commit when access returns.
+- predicted_fixed:No unresolved merge markers; controller suite preserves rain refresh/selection and cloud install/suspend/resume/close tests. Full Node suite, TypeScript, Command build, import-map/site gates and PR CI pass on the combined head. Existing local public-data edits and unrelated untracked files remain unstaged. No PR merge to main, deployment, source-threshold or permission change.
+- confidence:0.90
+- status:pending
+
