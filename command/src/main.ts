@@ -1649,6 +1649,7 @@ const collector = data.createCommandFeeds({
     const powerChanged = value.power !== feeds?.power;
     feeds = value;
     if (powerChanged && assets.pumps().length) refreshDrainageQueue();
+    weather.syncSources();
     renderList();
     renderCoverage();
     renderEvidence();

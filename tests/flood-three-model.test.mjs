@@ -56,3 +56,41 @@ test('hip roofs: rectangles get a ridge along the long side; irregular or large 
   assert.equal(hipRoof([[0, 0], [40, 0], [40, 30], [0, 30]]), null, 'over 600 square units stays flat');
   assert.ok(hipRoof([[0, 0], [10, 10], [5, 15], [-5, 5]]), 'rotated rectangles are found');
 });
+
+test('hip roofs: every face points up whichever way the footprint runs, so front-face-only materials show all four slopes', async () => {
+  const { hipRoof } = await import('../site/lib/flood-three-model.js');
+  const rect = [[0, 0], [20, 0], [20, 10], [0, 10]];
+  for (const ring of [rect, [...rect].reverse(), [[0, 0], [10, 10], [5, 15], [-5, 5]], [[3, 1], [-7, 11], [-12, 6], [-2, -4]]]) {
+    const roof = hipRoof(ring);
+    for (let i = 0; i < roof.length; i += 9) {
+      const [ax, , az, bx, , bz, cx, , cz] = roof.subarray(i, i + 9);
+      assert.ok((bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0, `face ${i / 9} faces up for ${JSON.stringify(ring)}`);
+    }
+  }
+});
+
+test('wing roofs: L, T and U houses get hip roofs on overlapping rectangles that cover the footprint; other shapes stay flat', async () => {
+  const { pitchedRoof, wingRoof, hipRoof } = await import('../site/lib/flood-three-model.js');
+  const faces = roof => roof.length / 9;
+  const L = [[0, 0], [16, 0], [16, 12], [8, 12], [8, 8], [0, 8]];
+  assert.equal(hipRoof(L), null, 'an L is not a near-rectangle');
+  assert.equal(faces(wingRoof(L)), 12, 'L: two arms, six faces each');
+  assert.equal(faces(pitchedRoof(L)), 12);
+  // the arms run the full length of each leg: the roof spans the whole bounding box
+  const r = wingRoof(L), xs = [], zs = [];
+  for (let i = 0; i < r.length; i += 3) { xs.push(r[i]); zs.push(r[i + 2]); }
+  assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)].map(Math.round), [0, 16, 0, 12]);
+  assert.equal(faces(wingRoof([[0, 0], [8, 0.1], [16, 0], [16, 12], [8, 12], [8, 8], [0, 8]])), 12, 'a stray mid-edge vertex is ignored');
+  assert.equal(faces(wingRoof([[0, 0], [18, 0], [18, 6], [12, 6], [12, 14], [6, 14], [6, 6], [0, 6]])), 12, 'T: bar and stem');
+  assert.equal(faces(wingRoof([[0, 0], [14, 0], [14, 12], [10, 12], [10, 5], [4, 5], [4, 12], [0, 12]])), 18, 'U: base and two arms');
+  assert.equal(wingRoof([[0, 0], [16, 0], [20, 6], [8, 12], [0, 8]]), null, 'not square-cornered');
+  assert.equal(wingRoof([[0, 0], [40, 0], [40, 30], [20, 30], [20, 20], [0, 20]]), null, 'too large for a house');
+  assert.equal(wingRoof([[0, 0], [20, 0], [20, 10], [10.5, 10], [10.5, 11], [9.5, 11], [9.5, 10], [0, 10]]), null, 'a one-unit sliver stays flat rather than a spike');
+  for (const ring of [L, [...L].reverse()]) {
+    const roof = wingRoof(ring);
+    for (let i = 0; i < roof.length; i += 9) {
+      const [ax, , az, bx, , bz, cx, , cz] = roof.subarray(i, i + 9);
+      assert.ok((bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0, 'every face points up');
+    }
+  }
+});

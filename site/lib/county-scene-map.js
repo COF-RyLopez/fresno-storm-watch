@@ -1,8 +1,7 @@
 /** Command's map in three.js: the same TerrainMap interface as watch-terrain-map.js (MapLibre), drawn on the shared
  *  county scene (lib/county3d). Polygons, lines and weather images are draped onto the terrain; points, gauges and labels
  *  are screen-sized markers standing on the ground. Command's default map on desktops; renderer choice and fallback live in command/src/renderer.ts.
- *  Plan: docs/county-3d-plan.md, phase 2. Not yet ported (no-ops here): GOES 3D cloud-top surface, Hanford radar points
- *  and volume, HRRR cloud volume and wind trails, which Command does not enable today. */
+ *  Plan: docs/county-3d-plan.md. Not ported (a no-op here): raw Hanford radar sample points; the reflectivity volume replaces them. */
 import * as THREE from '../vendor/three-0.187.0/three.module.js';
 import { createCountyScene } from './county3d/core.js';
 import { createDrape } from './county3d/drape.js';
@@ -16,9 +15,10 @@ import { createMapPreview } from './map-preview.js';
 import { cloudTopHeightBand } from './cloud-top-style.js';
 import { cloudTopReadout } from './cloud-top-inspection.js';
 import { RADAR_BANDS } from './hanford-radar-data.js';
+import { sampleForecastWind } from './watch-wind-trails.js';
 
 const ML_TILE = 512, EARTH = 40075016.686; // MapLibre zoom: 512 px tiles
-const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation';
+const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation · Trees illustrative, not mapped';
 const empty = { type: 'FeatureCollection', features: [] };
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const rings = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
@@ -535,8 +535,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   windNote.hidden = true; host.append(windNote);
   const wind = { field: null, lon: new Float32Array(WIND_N), lat: new Float32Array(WIND_N), age: new Float32Array(WIND_N), life: new Float32Array(WIND_N),
     hist: new Float32Array(WIND_N * TRAIL * 3), speed: new Float32Array(WIND_N) };
+  const MERC_R = 6378137;
   function windAt(lon, lat) {
-    const f = wind.field, { x0, y0, dx, dy, width, height } = f.grid;
+    const f = wind.field;
+    if (f.vectors) return sampleForecastWind(f, MERC_R * lon * Math.PI / 180, MERC_R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)));
+    const { x0, y0, dx, dy, width, height } = f.grid;
     const c = (lon - x0) / dx, r = (lat - y0) / dy;
     if (c < 0 || r < 0 || c > width - 1 || r > height - 1) return null;
     const i0 = Math.floor(c), j0 = Math.floor(r), i1 = Math.min(i0 + 1, width - 1), j1 = Math.min(j0 + 1, height - 1), fx = c - i0, fy = r - j0;
@@ -560,7 +563,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
   }
   const GUST_COLORS = [[0, '#f4f9fb'], [15, '#8fb7c7'], [30, '#9fd2ff'], [45, '#c7f0c0'], [60, '#ffe08a'], [75, '#ff9b6a']].map(([mph, c]) => [mph, new THREE.Color(c)]);
-  let windBounds = null, windFrame = 0;
+  let windBounds = null, windFrame = 0, windAlpha = 1; // trails under the cloud volume are lighter so the clouds stay readable
   county.onFrame((now, dt) => {
     if (!wind.field || reduced()) { windLines.visible = false; return; }
     windLines.visible = true;
@@ -585,7 +588,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       // fade in and out with age, and toward the edge of the spawn area so it has no visible border
       const cx = (windBounds[0] + windBounds[2]) / 2, cy = (windBounds[1] + windBounds[3]) / 2;
       const edge = Math.max(Math.abs(wind.lon[i] - cx) / ((windBounds[2] - windBounds[0]) / 2), Math.abs(wind.lat[i] - cy) / ((windBounds[3] - windBounds[1]) / 2));
-      const fade = Math.min(1, wind.age[i] / 8, (wind.life[i] - wind.age[i]) / 8) * (1 - THREE.MathUtils.smoothstep(edge, 0.55, 1));
+      const fade = Math.min(1, wind.age[i] / 8, (wind.life[i] - wind.age[i]) / 8) * (1 - THREE.MathUtils.smoothstep(edge, 0.55, 1)) * windAlpha;
       const hist = wind.hist, r = color.r, g = color.g, b = color.b;
       for (let t = 0; t < TRAIL - 1; t++) {
         const q = i * (TRAIL - 1) + t, h = 3 * (i * TRAIL + t), a0 = (t / (TRAIL - 1)) * fade, a1 = ((t + 1) / (TRAIL - 1)) * fade;
@@ -599,9 +602,16 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     }
     windGeom.attributes.aA.needsUpdate = true; windGeom.attributes.aB.needsUpdate = true; windGeom.attributes.aColor.needsUpdate = true;
   });
-  function setWind(field) {
+  // Two sources share the trails: the gust forecast's wind ({grid, u, v} on a lon/lat grid) and the HRRR cloud forecast's
+  // 10 m wind ({vectors, width, height, bounds} in Web Mercator, x-fastest, northward rows). Clearing one leaves the other.
+  const windSources = { gust: null, forecast: null };
+  const validWind = f => !f ? null : f.vectors ? (f.vectors.length === f.width * f.height * 2 && f.bounds?.length === 4 ? f : null)
+    : f.u?.length === f.grid?.width * f.grid?.height ? f : null;
+  function setWind(field, source = 'gust') {
+    windSources[source] = validWind(field);
+    field = windSources.forecast || windSources.gust; windAlpha = windSources.forecast ? 0.5 : 1;
     const changed = !!field !== !!wind.field;
-    wind.field = field && field.u?.length === field.grid.width * field.grid.height ? field : null;
+    wind.field = field;
     windNote.hidden = !wind.field || reduced();
     if (changed && wind.field) { windBounds = windArea(2 * (camera.position.distanceTo(controls.target) / k) * tan() * ((host.clientWidth || 1) / (host.clientHeight || 1))); for (let i = 0; i < WIND_N; i++) { windSpawn(i, windBounds); wind.age[i] = Math.random() * wind.life[i]; } }
   }
@@ -635,6 +645,136 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     mesh.renderOrder = 7; mesh.computeBoundingSphere();
     scene.add(mesh); radarBox.mesh = mesh;
   }
+
+
+  // ---------- HRRR forecast cloud volume (forecast) ----------
+  // volume: {values Uint8Array [height 32][y 96, northward][x 104], shape, bounds3857, heightRange [0, 16000]} from
+  // forecast-cloud-data.js. Ray-marched through a box at the grid's true extent with the density, shading and opacity mapping
+  // of the MapLibre layer (hanford-volume-layer.js, cloud mode), so both renderers show the same forecast the same way. The
+  // depth of the first visible sample is written so terrain in front hides the cloud; nothing is written to the depth buffer.
+  // Hours cross-fade on the GPU (two textures, one blend uniform); the key light dims the clouds at night.
+  const HRRR_STEPS = 80;
+  const hrrrMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: true, side: THREE.BackSide,
+    uniforms: { uNow: { value: null }, uPrev: { value: null }, uBlend: { value: 1 }, uMin: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(1, 1, 1) },
+      uGrid: { value: new THREE.Vector3(104, 96, 32) }, uLight: { value: 1 }, uOpacity: { value: 1 } },
+    vertexShader: `#include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `precision highp sampler3D;
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform mat4 projectionMatrix; // three declares it for vertex shaders only
+      uniform sampler3D uNow, uPrev; uniform float uBlend, uLight, uOpacity; uniform vec3 uMin, uSize, uGrid;
+      varying vec3 vWorld;
+      const float MAX_ALPHA = 0.62;
+      // Box space: x east, y up, z south (scene z); texture: s east, t north (rows run northward), r up.
+      float density(vec3 b) {
+        vec3 uvw = vec3(b.x, 1.0 - b.z, b.y); float now = texture(uNow, uvw).r;
+        return uBlend >= 1.0 ? now : mix(texture(uPrev, uvw).r, now, uBlend);
+      }
+      void main() {
+        vec3 origin = (cameraPosition - uMin) / uSize, dir = (vWorld - cameraPosition) / uSize;
+        float len = length(dir); dir /= len;
+        vec3 inv = 1.0 / dir, a = -origin * inv, b = (1.0 - origin) * inv;
+        float entry = max(max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z)), 0.0), exitAt = min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z));
+        if (exitAt <= entry) discard;
+        float dist = exitAt - entry;
+        vec3 voxelTravel = abs(dir * dist) * uGrid;
+        int steps = int(clamp(ceil(max(max(voxelTravel.x, voxelTravel.y), voxelTravel.z) * 2.0), 1.0, ${HRRR_STEPS}.0));
+        float stepSize = dist / float(steps), voxelStep = length(voxelTravel) / float(steps);
+        vec4 acc = vec4(0.0); vec3 first = vec3(-1.0);
+        for (int i = 0; i < ${HRRR_STEPS}; i++) {
+          if (i >= steps || acc.a >= MAX_ALPHA - 0.0001) break;
+          vec3 p = origin + dir * (entry + (float(i) + 0.5) * stepSize);
+          float d = density(p);
+          if (d < 0.015) continue;
+          float shade = density(p + vec3(-0.008, 0.025, -0.012)); // toward the upper south-west, as the MapLibre layer
+          vec3 tint = mix(vec3(0.56, 0.66, 0.78), vec3(0.96, 0.98, 1.0), 1.0 - smoothstep(0.0, 0.65, shade)) * uLight;
+          // Wider horizontal feather than the MapLibre layer (0.025): from county height the grid edge otherwise reads as a box.
+          float edge = smoothstep(0.0, 0.08, min(min(p.x, 1.0 - p.x), min(p.z, 1.0 - p.z)));
+          float opacity = 1.0 - exp(-0.14 * d * edge * voxelStep);
+          if (opacity < 0.0001) continue;
+          if (acc.a == 0.0) first = p;
+          opacity = min(opacity, (MAX_ALPHA - acc.a) / (1.0 - acc.a));
+          acc.rgb += (1.0 - acc.a) * opacity * tint; acc.a += (1.0 - acc.a) * opacity;
+        }
+        if (acc.a == 0.0) discard;
+        vec4 clip = projectionMatrix * viewMatrix * vec4(uMin + first * uSize, 1.0);
+        #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+          gl_FragDepth = log2(1.0 + clip.w) * logDepthBufFC * 0.5;
+        #elif defined( USE_REVERSED_DEPTH_BUFFER )
+          gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
+        #else
+          gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+        #endif
+        // The tints are display colours (as in the MapLibre layer): convert to linear so the output conversion restores them.
+        gl_FragColor = vec4(pow(acc.rgb / max(acc.a, 1e-4), vec3(2.2)), acc.a * uOpacity); // straight alpha for normal blending
+        #include <colorspace_fragment>
+      }`
+  });
+  const hrrrBox = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5), hrrrMaterial);
+  hrrrBox.frustumCulled = false; hrrrBox.visible = false; hrrrBox.renderOrder = 8; scene.add(hrrrBox);
+  const hrrr = { volume: null, texture: null, previous: null, fade: null, onFailure: null, check: 0 };
+  function hrrrTexture(volume) {
+    const [nz, ny, nx] = volume.shape, t = new THREE.Data3DTexture(volume.values, nx, ny, nz);
+    t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1; t.needsUpdate = true; return t;
+  }
+  function endHrrrFade() {
+    const f = hrrr.fade; hrrr.fade = null; hrrrMaterial.uniforms.uBlend.value = 1;
+    hrrr.previous?.dispose(); hrrr.previous = null; hrrrMaterial.uniforms.uPrev.value = hrrr.texture;
+    f?.onEnd?.();
+  }
+  county.onFrame(now => {
+    if (!hrrrBox.visible) return;
+    const day = THREE.MathUtils.clamp(county.sun.intensity / 2.2, 0, 1);
+    hrrrMaterial.uniforms.uLight.value = 0.35 + 0.65 * day; // moonlit clouds stay visible without glowing
+    const f = hrrr.fade;
+    if (f) { const u = Math.min(1, (now - f.start) / f.ms); hrrrMaterial.uniforms.uBlend.value = u; if (u === 1) endHrrrFade(); }
+  });
+  /** Same signature as the MapLibre adapter: (volume, minDbz unused, onFailure, {durationMs, onTransitionEnd}). */
+  function forecastClouds(volume, _minDbz, onFailure, options = {}) {
+    if (destroyed) return;
+    if (onFailure) hrrr.onFailure = onFailure;
+    if (!volume) {
+      if (hrrr.fade) endHrrrFade();
+      hrrr.texture?.dispose(); hrrr.texture = null; hrrr.volume = null; hrrr.onFailure = null;
+      hrrrMaterial.uniforms.uNow.value = hrrrMaterial.uniforms.uPrev.value = null; hrrrBox.visible = false; return;
+    }
+    if (volume === hrrr.volume) { options.onTransitionEnd?.(); return; }
+    const [nz, ny, nx] = volume.shape ?? [], [west, south, east, north] = volume.bounds3857 ?? [], [h0, h1] = volume.heightRange ?? [];
+    if (!(volume.values instanceof Uint8Array) || volume.values.length !== nx * ny * nz || !(east > west) || !(north > south) || !(h1 > h0))
+      throw Error('Invalid HRRR cloud volume');
+    if (hrrr.fade) endHrrrFade();
+    const next = hrrrTexture(volume), ms = reduced() ? 0 : options.durationMs || 0;
+    if (hrrr.texture && ms > 0) {
+      hrrr.previous = hrrr.texture; hrrrMaterial.uniforms.uPrev.value = hrrr.previous; hrrrMaterial.uniforms.uBlend.value = 0;
+      hrrr.fade = { start: performance.now(), ms, onEnd: options.onTransitionEnd };
+    } else { hrrr.texture?.dispose(); hrrrMaterial.uniforms.uPrev.value = next; hrrrMaterial.uniforms.uBlend.value = 1; }
+    hrrr.texture = next; hrrr.volume = volume; hrrrMaterial.uniforms.uNow.value = next;
+    hrrrMaterial.uniforms.uGrid.value.set(nx, ny, nz);
+    // Scene frame: x = mercator east - ox, z = -(mercator north - oy), y = metres * k (as the radar volume above).
+    hrrrMaterial.uniforms.uMin.value.set(west - frame.ox, h0 * k, -(north - frame.oy));
+    hrrrMaterial.uniforms.uSize.value.set(east - west, (h1 - h0) * k, north - south);
+    hrrrBox.position.copy(hrrrMaterial.uniforms.uMin.value); hrrrBox.scale.copy(hrrrMaterial.uniforms.uSize.value);
+    hrrrBox.visible = true; hrrr.check = 3;
+    if (!hrrr.fade) options.onTransitionEnd?.();
+  }
+  // A shader that fails to compile on this GPU reports through onFailure, the same contract as the MapLibre layer.
+  // Checked for a few frames after each new hour, not every frame.
+  const checkHrrrProgram = () => {
+    if (!hrrr.check || !hrrrBox.visible) return;
+    hrrr.check--;
+    const failed = renderer.properties.get(hrrrMaterial).currentProgram?.diagnostics?.runnable === false;
+    if (failed) { const notify = hrrr.onFailure; forecastClouds(null); notify?.(); }
+  };
+  county.onFrame(checkHrrrProgram);
 
   const noop = () => {};
   const api = {
@@ -683,19 +823,21 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       return [Math.max(-180, Math.min(...lons)), Math.max(-85, Math.min(...lats)), Math.min(180, Math.max(...lons)), Math.min(85, Math.max(...lats))];
     },
     rain(image) { return setRaster('rain', image, 0.55); },
-    gust(image) { setWind(image?.wind ?? null); return setRaster('gust', image, 0.42, true); },
+    gust(image) { setWind(image?.wind ?? null, 'gust'); return setRaster('gust', image, 0.42, true); },
     snowCover(image) { setRaster('snow-cover', image, 0.6, true); },
     snowfall(image) { return setRaster('snowfall', image, 0.65, true); },
     regionalRadar(image) { return setRaster('regional-radar', image, 0.65); },
     cloud(image) { setRaster('goes', image, 0.55); },
-    cloudTops, radarVolume,
-    // Not yet ported to three.js (Command does not enable them).
-    radar: noop, forecastClouds: noop, forecastWind: noop,
+    cloudTops, radarVolume, forecastClouds,
+    /** HRRR 10 m wind for the shown cloud forecast hour, as trails (the gust forecast's wind is kept underneath). */
+    forecastWind(field) { if (!destroyed) setWind(field, 'forecast'); },
+    // Raw KHNX sample points are not ported: the reflectivity volume above shows the same scan. Nothing calls this in Command.
+    radar: noop,
     destroy() {
       if (destroyed) return; destroyed = true;
       clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
-      cloudTops(null); radarVolume(null); setWind(null); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
+      cloudTops(null); radarVolume(null); forecastClouds(null); hrrrBox.geometry.dispose(); hrrrMaterial.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();
       county.destroy();
       delete host.county3dMap;

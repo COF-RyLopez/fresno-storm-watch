@@ -66,6 +66,7 @@ export interface Modules {
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
   "sdk": typeof import("../../site/lib/sdk.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");
+  "watch-forecast-cloud-ui": typeof import("../../site/lib/watch-forecast-cloud-ui.js");
   "watch-terrain-map": typeof import("../../site/lib/watch-terrain-map.js");
   "county-scene-map": typeof import("../../site/lib/county-scene-map.js");
   "watch-watershed-data": typeof import("../../site/lib/watch-watershed-data.js");
