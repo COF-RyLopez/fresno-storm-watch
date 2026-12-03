@@ -92,13 +92,21 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 - [x] DWR flood-fight layers and supply planning: DWR flood-fight supply locations (with every reported inventory quantity and the inspection age) and DWR offices in Fresno County, read live from the dashboard's public services as searchable records with a "DWR flood-fight supplies" overview. A selected site shows nearby gauges on the map and reviewed road records in Nearby concerns (PR #167). Not carried over: Classic's 10/25/50 km river-area radius picker with WPC rainfall per area, and the background layers (levees, levee agencies, rivers, flood-fight regions, hydrologic regions). The levee service is already gone at DWR ("Service not found" in the catalog); Command has its own waterways and watersheds
 
+- [x] Release and gauge trends; reservoir watch summary; Pine Flat telemetry: the Millerton and Pine Flat river records show the release beside each downstream gauge on one 72 h back / 72 h ahead clock, with planned releases marked, the reservoir change summary, and Pine Flat near-dam stage (PFQC1, HADS) where the bundle carries it. River records no longer link to Classic's reservoir view (release-trend PR). Not carried over: Classic's 72/168 h window switch and per-sample data table
+
+- [x] Power network and power-area buildings: a Map key toggle draws the published PG&E and SCE lines, circuits and substations (`data/power-network.json`) on both maps, grey when a source check is failed or overdue. An active outage or PSPS record with a published area gets "Check buildings and circuit" in Details: building footprints overlapping the area (`data/power-buildings/`), with address and height counts and the first 40 addresses, plus the exact circuit match where SCE publishes one. Power records no longer link to Classic's power view (power PR). Facility power is covered by Nearby concerns for authorized facilities; the circuit-vicinity facility and pump list moves with Drainage. Not carried over: building footprints drawn on the map, and Classic's per-circuit highlight and network search
+- [x] Forecast review: every river record has a "Forecast models" section in Details (precipitation spread with each source's 24 h total, wettest-period and wind peak-period separation, sample window and check time), and "Forecast model differences" in Explore opens one record ranking the river areas by precipitation spread, unknowns last (forecast-review PR). Read from the comparison already in the published river bundle, so comparisons older than 45 minutes show as unknown. Not carried over: Classic's rain / wind-timing sort switch, the manual "check now" live collection and the per-source time-series comparison pane
+- [x] Waterway and irrigation connections: the seven documented supply relationships in `data/irrigation-sources.json` are searchable reference records, each on the Millerton, Pine Flat or Mendota reference point it is located by (never an intake or route), with its district sources and their limits. "Waterway & irrigation connections" in Explore opens the register with every source and the district coordination list, linking to the planning guide and the data request text (waterway PR)
+- [x] Planning questions: the 112 prepared questions in `data/planning/questions.json` (flood zones and sandbags, dams, levees, critical-facility power) are searchable reference records with why each is asked, who answers it, nearby sites and the flood-zone pocket outline where there is one. "Planning questions" in Explore opens the overview with counts and each city's flood-zone exposure (planning-questions PR). Not carried over: Classic's answered / changed state per question, CSV export, the live gauge-threshold and snow-fleet questions, and dam failure scenario links
+- [x] Snow fleet (Samsara): "County snow fleet" in Explore opens readiness counts by type, repair priority (plows first) and priority 1–2 routes needing a pass; each unit is a searchable record on the map coloured by status, grey when the feed is stale, hidden when it has stopped. Before the collector publishes `data/snow-fleet/latest.json` it says the feed is not connected; `?snowfleet=sample` previews the Oct 29 export (snow-fleet PR). Missed in the 2026-11-28 triage. Not carried over: snow-route colouring by last pass (the feed has no routes yet), County yard and fuel-site context, and the in-shop planning questions
+
 ### Port next (recommended order)
 
-- [ ] Release and gauge trends; reservoir watch summary; Pine Flat telemetry (evidence charts in Details for the Millerton and Pine Flat records; public USACE / USGS / HADS)
-- [ ] Power: facility and critical-site power review, power network and power-buildings maps (`data/power-network.json`, `data/power-buildings/`; Command already has PG&E/SCE outages)
-- [ ] Drainage: nearby connections, pump power, review (county sign-in; belongs with Command's authorized facilities & pumps)
-- [ ] Forecast review: rank forecast differences across the seven river areas (`data/comparison-latest.json`; a Details section for river records)
-- [ ] Waterway / irrigation connections (`data/irrigation-sources.json`; reference text for waterway search results)
+
+- [x] Pump and facility power: an authorized pump or county facility shows "Utility power" in Details, naming any active PG&E or SCE outage or PSPS polygon that contains it (exact containment, no buffers), as Classic's pump power review did (pump-power PR)
+- [x] Drainage connections: an authorized pump's Details has "Trace nearby FMFCD pipes" (250 / 500 / 1,000 m). It reuses Classic's FMFCD reads and candidate trace and draws upstream, downstream, both-way and unconfirmed candidates with the selection. A pump off the pipe network is never snapped; pipe ends within 25 m are offered as a start you choose. Proposed and design records are excluded (drainage-trace PR). Not carried over: the planned / unknown layer toggles and the per-record list. Needs a signed-in check on Ryan's Mac
+- [x] Drainage review queue, backup readiness and pump assignments: with authorized sites loaded, a private "Drainage review · authorized pumps" record ranks pumps the way Classic did (utility power + WPC 72 h rain first, then power, rain, readiness, assignments), using Classic's `assessDrainagePumpPower` and `pumpTasks`. A pump's Details shows owner readiness and assigned follow-ups with Classic's "Confirm readiness" and "Assign follow-up" forms. The Work panel no longer links to Classic for pump assignments (drainage-review PR). Roads and facilities near a pump are in Nearby concerns rather than the queue. Not carried over: basins (Command loads pumps only), FMFCD code grouping, and the frozen briefing handoff. Needs a signed-in check on Ryan's Mac
+- [ ] Classic's "facilities and pumps near this circuit" list (`power-nearby-*`): decide whether Command needs it beyond pump and facility "Utility power"
 
 ### Already covered in Command, or by a kept page
 
@@ -106,7 +114,7 @@ Found in the classic app's modules with no matching module in Command (code sear
 - [x] Briefing nearby-record search around gauges and dams: Details "Nearby concerns" lists mapped records near any selection
 - [x] Population: ACS / AFN / zone population panels: evacuation zones in Command link to `zone-population.html`, which stays (2D by design)
 - [x] Inundation scenario fly-to and in-map playback: Command links to `flood-scenario-3js.html`; in-map playback becomes the phase 4 scenario layer, not a classic port
-- [ ] Mission follow-up, planning questions: check against Command's Work follow-ups and the planning page before classic is deleted
+- [x] Mission follow-up: Command's "Assign verification" saves a Work follow-up on any record, including the planning questions below, and Work lists outstanding follow-ups for the selected incident
 
 ### Dropped (Ryan, 2026-11-29)
 
@@ -119,7 +127,8 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 ### Also needed before classic is deleted
 
-- [ ] Care facility records in Command link to `../?view=watch&care=1` (classic). Repoint or drop that link
+- [x] Care facility records in Command linked to `../?view=watch&care=1` (classic). Now they link to the CDPH facility source, and a facility inside an active published outage or PSPS polygon goes to review with that record named, as Classic's care review did (care PR)
+- [x] The private Work panel linked "Open County Watch for pump assignments" to `../?view=watch`; replaced by pump Details (drainage-review PR)
 - [ ] Check FEMA zones, cameras and sandbag points on Ryan's Mac in both `?renderer=three` and `?renderer=maplibre` (the cloud container cannot reach services.arcgis.com, cwwp2.dot.ca.gov or the map tiles, and has no hardware GPU)
 
 ## Removing MapLibre
@@ -158,3 +167,4 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
 - 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
 - 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
+- 2026-11-30, PR #168: reservoir release and downstream gauge trends moved into Command; river records stop linking to Classic.

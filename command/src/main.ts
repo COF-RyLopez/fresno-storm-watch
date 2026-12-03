@@ -5,6 +5,7 @@ import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { releaseTrendSection } from "./release-trend";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -87,6 +88,11 @@ let floodZonePreference = false,
   floodZones: any = null,
   floodZoneError = "",
   floodZoneLoading: Promise<void> | undefined;
+let powerNetworkPreference = false,
+  powerNetwork: any = null,
+  powerNetworkError = "",
+  powerNetworkLoading: Promise<void> | undefined,
+  powerLines: any = null, powerLinesVersion = 0, powerLinesFor: [any, string | null] | null = null;
 let cameraView: { id: string; stop: () => void } | undefined;
 const referenceTools = moduleAt("command-reference");
 let referenceMatches: any[] = [],
@@ -102,7 +108,12 @@ let advisoryRoadContext: {
   matched:string[]; unmatched:string[]; failed:string[]; limited:boolean;
 } | undefined;
 let privateSelection: Concern | undefined;
-let authorizedSites: Concern[] = [];
+let authorizedSites: Concern[] = [], inventoryChecked: number | null = null;
+/** Traced FMFCD candidates per authorized pump; cleared when the inventory reloads (new record ids). */
+let pumpReadinessState: any = null, drainageRain: any = null, drainageRainError = "", drainageRainTimer: ReturnType<typeof setTimeout> | undefined,
+  drainageReview: Concern | null = null, readinessController: any = null, authSession: any = null,
+  repaintReadiness: (() => void) | null = null;
+const drainageTraces = new Map<string, { record: any; result: any; radius: number; start: string | null; base: any[] }>();
 let privateScope = "";
 let privateCamera = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
@@ -153,7 +164,11 @@ function clearPrivateContext() {
 }
 const assets = (await moduleAt("command-assets")).createCommandAssets({
   onChange: (s: any) => {
+    if (s.concerns !== authorizedSites) drainageTraces.clear();
     authorizedSites = s.concerns;
+    inventoryChecked = s.concerns.length ? Date.now() : null;
+    if (assets.pumps().length) { void readiness(); scheduleDrainageRain(0); }
+    refreshDrainageQueue(false);
     if (
       privateSelection?.kind !== "report" &&
       privateSelection &&
@@ -719,6 +734,9 @@ function renderEvidence() {
     c.memberIds,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
+    c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
+    c.private && (c.kind === "pump" || c.kind === "asset") ? feeds.reference.filter((r: Concern) => r.kind === "power").map((r: Concern) => [r.id, r.change]) : null,
+    c.forecastReview ? [c.forecastReview.checked, c.forecastReview.review, c.forecastReview.complete, c.forecastReview.items.map(i => i.value)] : null,
     nearby(c).map((r: Concern) => [r.id, r.change, r.time, r.quality]),
   ]);
   if (lastEvidence === signature) return;
@@ -750,6 +768,11 @@ function renderEvidence() {
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
   if (c.camera) out.append(cameraSection(c));
+  if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
+  if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
+  if (c.forecastReview) out.append(forecastSection(c.forecastReview));
+  if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
+  if (c.private && c.kind === "pump") out.append(readinessSection(c), drainageSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1097,8 +1120,10 @@ function updateMap() {
     : !burnFeatures.length ? "No burn areas returned · coverage unassessed" : "Burn areas · reference";
   const selectedBurns = new Set(c?.features.filter(f=>f.properties?.kind === "burn-scar").map(f=>f.properties.id));
   renderFloodZoneKey();
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked].join("|"),counties:feeds.counties,
+  renderPowerNetworkNote();
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
     floodZones:floodZonePreference?floodZones:null,
+    powerNetwork:powerNetworkPreference&&powerNetwork?(powerLineCollection()):null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
   $("context-note").textContent = feeds.mapContext ? `Recent mapped fires 2024–26 · reference checked ${date(Date.parse(feeds.mapContext.generatedAt))}. Coverage is incomplete. City boundaries: Census Jan. 1, 2026 reference.`
@@ -1233,6 +1258,8 @@ async function initializeAuth() {
         (s: any) => {
           if (!s) clearPrivateContext();
           assets.connect(s);
+          authSession = s;
+          readinessController?.setSession(s);
           if (s)
             void privateController
               .connect(s)
@@ -1313,6 +1340,7 @@ $("explore-burn-scars").onclick = () => {
 };
 $<HTMLInputElement>("show-burn-scars").onchange = () => {burnContextPreference=$<HTMLInputElement>("show-burn-scars").checked;updateMap();};
 $<HTMLInputElement>("show-flood-zones").onchange = () => setFloodZones($<HTMLInputElement>("show-flood-zones").checked);
+$<HTMLInputElement>("show-power-network").onchange = () => setPowerNetwork($<HTMLInputElement>("show-power-network").checked);
 $("explore-flood-zones").onclick = () => {
   setFloodZones(true);
   pane("map");
@@ -1321,6 +1349,22 @@ $("explore-flood-zones").onclick = () => {
 $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
+};
+$("explore-fleet").onclick = () => {
+  if (feeds.reference.some(r => r.id === "snow-fleet")) select("snow-fleet");
+  else notify("The snow fleet is still loading.");
+};
+$("explore-questions").onclick = () => {
+  if (feeds.reference.some(r => r.id === "planning-questions")) select("planning-questions");
+  else notify(feeds.errors["Planning questions"] ? "Planning questions could not be loaded. See Coverage." : "Planning questions are still loading.");
+};
+$("explore-waterways").onclick = () => {
+  if (feeds.reference.some(r => r.id === "waterway-connections")) select("waterway-connections");
+  else notify(feeds.errors["Waterway connections"] ? "Waterway connections could not be loaded. See Coverage." : "Waterway connections are still loading.");
+};
+$("explore-forecast").onclick = () => {
+  if (feeds.reference.some(r => r.id === "forecast-differences")) select("forecast-differences");
+  else notify("River and forecast evidence is still loading.");
 };
 $("explore-dwr").onclick = () => {
   if (feeds.reference.some(r => r.id === "dwr-flood-fight")) select("dwr-flood-fight");
@@ -1343,6 +1387,244 @@ function setFloodZones(on: boolean) {
   renderFloodZoneKey();
   updateMap();
 }
+function loadNetwork() {
+  if (!powerNetwork && !powerNetworkLoading) {
+    powerNetworkError = "";
+    powerNetworkLoading = referenceTools
+      .then(r => r.loadPowerNetwork())
+      .then(value => { powerNetwork = value; })
+      .catch((e: any) => { powerNetworkError = e?.name === "TimeoutError" ? "Utility network reference timed out" : e?.message || "Utility network reference unavailable"; })
+      .finally(() => { powerNetworkLoading = undefined; renderPowerNetworkNote(); updateMap(); });
+  }
+  return powerNetworkLoading || Promise.resolve();
+}
+/** Lines split by published outage / PSPS areas (glow / dark), recomputed when the network or utility records change. */
+function powerLineCollection() {
+  // Keyed on the river bundle revision: utility records are rebuilt every minute for freshness, but only change with it.
+  const revision = feeds.bundle?.dataId ?? null, power = feeds.power || null;
+  if (!powerLinesFor || powerLinesFor[0] !== powerNetwork || powerLinesFor[1] !== revision) {
+    powerLinesFor = [powerNetwork, revision];
+    const network = powerNetwork;
+    void moduleAt("power-line-glow").then(m => {
+      if (powerNetwork !== network || (feeds.bundle?.dataId ?? null) !== revision) return;
+      powerLinesVersion++;
+      powerLines = m.powerLineStates({ collection: network.collection, rows: power?.rows || [], snapshot: network.snapshot });
+      renderPowerNetworkNote(); updateMap();
+    });
+    return powerNetwork.collection;
+  }
+  return powerLines || powerNetwork.collection;
+}
+function powerNetworkProblems(problems: string[]) {
+  if (!problems.length) return "";
+  const reasons = new Set(problems.map(p => p.slice(p.indexOf(": ") + 2)));
+  return reasons.size === 1 && problems.length === powerNetwork.snapshot.sources.length
+    ? ` Every source is grey: ${[...reasons][0].toLowerCase()}.`
+    : ` ${problems.join("; ")}.`;
+}
+function setPowerNetwork(on: boolean) {
+  powerNetworkPreference = on;
+  if (on) void loadNetwork();
+  renderPowerNetworkNote();
+  updateMap();
+}
+function renderPowerNetworkNote() {
+  $<HTMLInputElement>("show-power-network").checked = powerNetworkPreference;
+  const note = $("power-network-note");
+  note.hidden = !powerNetworkPreference;
+  if (!powerNetworkPreference) return;
+  note.textContent = powerNetworkLoading ? "Loading the utility network reference…"
+    : powerNetworkError ? `${powerNetworkError}. Check the utility's own maps.`
+    : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} ${powerLines?.counts ? ` On the 3D map, lines glow where no published outage covers them${powerLines.counts.off ? `; ${powerLines.counts.off} line section${powerLines.counts.off === 1 ? " is" : "s are"} dark inside a published outage or PSPS shutoff area` : ""}${powerLines.counts.watch ? `; ${powerLines.counts.watch} amber in a PSPS warning area` : ""}. That is the utility's published area, not live switching; heights are estimates.` : ""} Line weight is line type, not capacity or operating state.`
+    : "";
+}
+async function readiness() {
+  if (!readinessController) {
+    const { createPumpReadiness } = await moduleAt("pump-readiness-ui");
+    readinessController ??= (createPumpReadiness as any)({ timeZone: "America/Los_Angeles",
+      onData: (value: any) => { pumpReadinessState = value; repaintReadiness?.(); refreshDrainageQueue(); },
+      onSaved: () => { lastEvidence = ""; renderEvidence(); } });
+    if (authSession) readinessController.setSession(authSession);
+  }
+  return readinessController;
+}
+function scheduleDrainageRain(delay = 300000) {
+  clearTimeout(drainageRainTimer);
+  drainageRainTimer = setTimeout(async () => {
+    if (!assets.pumps().length) return;
+    if (!document.hidden) {
+      try { drainageRain = await assets.readDrainageRain(); drainageRainError = ""; }
+      catch (e: any) { drainageRainError = e?.message || "WPC rainfall unavailable"; drainageRain = drainageRain && { ...drainageRain, error: drainageRainError }; }
+      refreshDrainageQueue();
+    }
+    scheduleDrainageRain();
+  }, delay);
+}
+/** One private record ranking authorized pumps the way Classic's drainage review did. Rebuilt from in-memory state. */
+function refreshDrainageQueue(render = true) {
+  const pumps = assets.pumps();
+  const previous = drainageReview;
+  drainageReview = null;
+  if (pumps.length) {
+    void moduleAt("command-drainage").then(tools => {
+      const q: any = tools.drainageQueue({ pumps, power: feeds.power || null, rain: drainageRain || (drainageRainError ? { error: drainageRainError } : null),
+        readiness: pumpReadinessState, inventoryChecked });
+      const site = new Map(authorizedSites.map(c => [c.id, c]));
+      drainageReview = { id: "drainage-review", kind: "drainage-review", name: "Drainage review · authorized pumps", private: true, group: 3, review: false,
+        change: `${q.review} of ${q.rows.length} pumps have a review cue`, time: inventoryChecked, timeLabel: "Inventory retrieved",
+        quality: q.gaps.length ? "Evidence incomplete · " + q.gaps.length + " gap" + (q.gaps.length === 1 ? "" : "s") : "Utility, rainfall, readiness and assignments current",
+        nextAction: "Planning / Operations: confirm FMFCD pump operation, backup power and lead time before recommending prepositioning.",
+        features: q.rows.filter((r: any) => r.review).flatMap((r: any) => (site.get(r.id)?.features || []).filter(f => !String(f.id).includes(":drain:"))),
+        evidence: [], links: [],
+        details: [...q.gaps, ...(q.cycle ? [`WPC 72 h rainfall ${date(q.cycle.start)} to ${date(q.cycle.end)}; the highest polygon label touching each pump, not basin average or onset.`] : []),
+          ...q.rows.map((r: any) => `${r.name} · ${r.change}${r.maximum !== null ? ` · ${r.maximum.toFixed(2)} in` : ""} · ${r.readinessLabel}${r.tasks ? ` · ${r.tasks} follow-up${r.tasks === 1 ? "" : "s"}${r.overdue ? `, ${r.overdue} overdue` : ""}` : ""}${r.timing.length ? " · " + r.timing.join("; ") : ""}`)],
+        memberIds: q.rows.filter((r: any) => r.review).map((r: any) => r.id) } as Concern;
+      authorizedSites = [...authorizedSites.filter(c => c.id !== "drainage-review"), drainageReview];
+      if (render) {
+        renderList();
+        // Only the queue record's own Details re-render; an open readiness form elsewhere is left alone.
+        if (privateSelection?.id === "drainage-review") { privateSelection = drainageReview!; lastEvidence = ""; renderEvidence(); }
+      }
+    });
+  } else if (previous) authorizedSites = authorizedSites.filter(c => c.id !== "drainage-review");
+}
+function readinessSection(c: Concern) {
+  const section = el("section", undefined, "pump-readiness");
+  section.append(el("h3", "Backup readiness and follow-ups"));
+  const summary = el("div"), form = el("div");
+  const record = assets.pumpRecord(c.id);
+  const paint = async () => {
+    summary.replaceChildren();
+    if (!record) { summary.append(el("p", "This pump is no longer in the loaded inventory. Reload authorized sites.", "quality")); return; }
+    if (!pumpReadinessState?.connected) { summary.append(el("p", pumpReadinessState?.error || "Checking private readiness and assignments…", "quality")); return; }
+    const [controller, tools] = await Promise.all([readiness(), moduleAt("command-drainage")]);
+    controller.renderSummary(summary, tools.pumpSummary(record, pumpReadinessState));
+  };
+  const actions = el("div", undefined, "actions");
+  actions.append(
+    button("Confirm readiness", async () => (await readiness()).open(form, record, () => !!assets.pumpRecord(c.id))),
+    button("Assign follow-up", async () => (await readiness()).openTask(form, record, () => !!assets.pumpRecord(c.id))),
+  );
+  section.append(summary, actions, form,
+    el("p", "Owner-reported backup, fuel and runtime, and pump assignments, in the private EOC exercise records. They do not confirm the pump runs.", "quality"));
+  repaintReadiness = () => { if (section.isConnected) void paint(); };
+  void readiness().then(paint);
+  return section;
+}
+function drainageSection(c: Concern) {
+  const section = el("section", undefined, "drainage-trace");
+  section.append(el("h3", "Drainage connections"));
+  section.append(el("p", "Candidate FMFCD pipes, inlets and outfalls that share mapped vertices with this pump, traced up and downstream along the publisher's drawn direction. Not verified hydraulic links, flow, capacity or operation.", "quality"));
+  const radius = document.createElement("select");
+  radius.setAttribute("aria-label", "Search distance around the pump");
+  for (const m of [250, 500, 1000]) radius.append(new Option(`Within ${m.toLocaleString("en-US")} m`, String(m), m === 500, m === 500));
+  const result = el("div");
+  const saved = drainageTraces.get(c.id);
+  if (saved) radius.value = String(saved.radius);
+  const paint = async () => {
+    const entry = drainageTraces.get(c.id);
+    if (!entry) return;
+    const tools = await moduleAt("command-drainage");
+    const t = tools.drainageTrace(c.id, entry.record, entry.result, { start: entry.start });
+    c.features = [...entry.base, ...t.features];
+    result.replaceChildren(...t.lines.map((line: string) => el("p", line)));
+    if (!t.traced) for (const s of t.starts) result.append(button(`Start from the pipe end ${s.meters.toFixed(1)} m away`, () => {
+      entry.start = s.id; void paint();
+    }));
+    if (entry.start) result.append(button("Clear chosen start", () => { entry.start = null; void paint(); }));
+    result.append(el("p", `FMFCD checked ${date(entry.result.checked)}. Cyan: upstream candidates · orange: downstream · violet: both or a loop · grey: direction unconfirmed.`, "when"));
+    updateMap();
+  };
+  const run = button("Trace nearby FMFCD pipes", async () => {
+    run.disabled = true;
+    result.replaceChildren(el("p", "Reading FMFCD pipes, inlets and outfalls near this pump…", "when"));
+    try {
+      const r = await assets.readDrainage(c.id, { radius: Number(radius.value) });
+      if (!r.result || privateSelection?.id !== c.id && state.value.selected !== c.id) return;
+      const base = drainageTraces.get(c.id)?.base || c.features.filter(f => !String(f.id).includes(":drain:"));
+      drainageTraces.set(c.id, { record: r.record, result: r.result, radius: Number(radius.value), start: null, base });
+      await paint();
+    } catch (e: any) {
+      if (e?.name !== "AbortError") result.replaceChildren(el("p", `${e?.message || "FMFCD drainage layers unavailable"}.`, "quality"));
+    } finally { run.disabled = false; }
+  });
+  section.append(radius, run, result);
+  if (saved) void paint();
+  return section;
+}
+/** Authorized pump or facility inside a published utility polygon. Exact containment only, as in Classic's pump power review. */
+function sitePowerSection(c: Concern) {
+  const section = el("section", undefined, "site-power");
+  section.append(el("h3", "Utility power"));
+  const at = c.features.find(f => f.geometry?.type === "Point")?.geometry.coordinates;
+  const matches = at ? data.careUtilityAreas({ x: at[0], y: at[1] }, feeds.reference) : [];
+  if (!at) section.append(el("p", "No point location; utility areas are not checked.", "quality"));
+  else if (!matches.length) section.append(el("p", !feeds.bundle ? "Utility outage records have not loaded, so power is unassessed."
+    : feeds.errors["River & reservoir evidence"] ? "The latest utility outage check failed; this uses the last returned records. Verify with the utility."
+    : "Not inside any active published PG&E or SCE outage or PSPS area. Point-only utility records are not matched; this is not confirmation of power.", "quality"));
+  for (const m of matches) {
+    const row = el("p");
+    row.append(button(m.name, () => select(m.id)), document.createTextNode(` · ${m.change}`));
+    section.append(row);
+  }
+  if (matches.length) section.append(el("p", "Inside the utility's published area. The site's own service, backup power and fuel are unverified.", "quality"));
+  return section;
+}
+function forecastSection(f: NonNullable<Concern["forecastReview"]>) {
+  const section = el("section", undefined, "forecast-review");
+  section.append(el("h3", "Forecast models"));
+  section.append(el("p", f.review ? "NWS and the HRRR / GFS models differ here · planning review"
+    : f.complete ? "No difference at display precision" : "Comparison coverage incomplete · differences unknown or partial"));
+  for (const i of f.items) {
+    section.append(el("p", `${i.label} · ${i.value}`));
+    if (i.sources) section.append(el("p", i.sources, "when"));
+    if (i.nws?.length && i.model?.length) section.append(el("p", `NWS peak starts ${i.nws.map(t => date(t)).join(" or ")} · ${i.source} ${i.model.map(t => date(t)).join(" or ")}`, "when"));
+  }
+  section.append(el("p", `${f.window ? `Window ${date(f.window.start)} to ${date(f.window.end)} · ` : ""}${f.checked ? `checked ${date(f.checked)}` : "not checked"}. Forecast samples at named points, not coverage across the reach.`, "quality"));
+  return section;
+}
+function powerSection(c: Concern) {
+  const section = el("section", undefined, "power-review");
+  section.append(el("h3", "Buildings and circuit"));
+  const result = el("div");
+  result.append(el("p", "Counts footprints inside the utility's published area and checks for an exact published circuit match. Neither confirms who has power.", "quality"));
+  const run = button("Check buildings and circuit", async () => {
+    run.disabled = true;
+    result.replaceChildren(el("p", "Checking the building and circuit references…", "when"));
+    try {
+      await loadNetwork();
+      const tools = await referenceTools;
+      const review: any = await tools.powerAreaReview(c.powerRow, { network: powerNetwork });
+      if (state.value.selected !== c.id) return;
+      result.replaceChildren();
+      const b = review.buildings;
+      if (b) {
+        result.append(el("p", `${b.count.toLocaleString("en-US")} building footprints overlap the published area · ${b.addressed.toLocaleString("en-US")} with a matched address · ${b.withHeight.toLocaleString("en-US")} with a height`));
+        result.append(el("p", `${review.reason} Building reference ${b.release || "release unknown"} · ${b.scope || "whole area"}.`, "quality"));
+        if (b.labels.length) {
+          const list = el("details");
+          list.append(el("summary", b.count > b.labels.length ? `First ${b.labels.length} footprints` : "Footprints"));
+          const ul = el("ul");
+          for (const label of b.labels) ul.append(el("li", label));
+          list.append(ul);
+          result.append(list);
+        }
+      } else result.append(el("p", review.reason, "quality"));
+      const circuit = review.circuit;
+      if (circuit?.state === "matched") {
+        result.append(el("p", `Circuit ${circuit.value} (${circuit.sourceField}) · ${circuit.circuits.length} published segment${circuit.circuits.length === 1 ? "" : "s"}${circuit.substations.length ? ` · substation ${circuit.substations[0].name}` : ""}`));
+        result.append(el("p", [circuit.reason, circuit.stationNote].filter(Boolean).join(" "), "quality"));
+      } else if (circuit) result.append(el("p", `Circuit · ${circuit.reason}`, "quality"));
+      else if (powerNetworkError) result.append(el("p", `Circuit · ${powerNetworkError}.`, "quality"));
+    } catch (e: any) {
+      result.replaceChildren(el("p", e?.code === "building-query-limit"
+        ? "This area is too large to count buildings here. Use the utility's own outage map for the extent."
+        : `${e?.message || "Building reference unavailable"}.`, "quality"));
+    } finally { run.disabled = false; }
+  });
+  section.append(run, result);
+  return section;
+}
 function renderFloodZoneKey() {
   $<HTMLInputElement>("show-flood-zones").checked = floodZonePreference;
   $("flood-zone-key").hidden = !floodZonePreference;
@@ -1362,8 +1644,11 @@ function renderFloodZoneKey() {
 }
 const collector = data.createCommandFeeds({
   baseUrl: root,
+  snowFleet: new URLSearchParams(location.search).get("snowfleet") === "sample" ? "sample" : "live",
   onChange: (value: FeedState) => {
+    const powerChanged = value.power !== feeds?.power;
     feeds = value;
+    if (powerChanged && assets.pumps().length) refreshDrainageQueue();
     weather.syncSources();
     renderList();
     renderCoverage();

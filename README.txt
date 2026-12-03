@@ -1,5 +1,32 @@
-FRESNO COUNTY STORM WATCH — GITHUB PAGES PROTOTYPE
-Version 0.73.0 | October 29, 2026 | Zone population to private PIO outreach
+FRESNO COUNTY STORM WATCH
+Main app: Storm Watch Command (3D), command/ in this repository.
+
+START HERE: STORM WATCH COMMAND
+App: https://cof-rylopez.github.io/fresno-storm-watch/command/
+Command is the app to open and share. It uses a three.js 3D county map on
+desktops and falls back to the MapLibre map on phones, without hardware WebGL2,
+when the 3D scene fails to start, or with ?renderer=maplibre.
+Source: command/src/ (Vite + TypeScript), built to site/command/. Shared modules
+it loads live in site/lib/ (allow-listed in command/src/module-loader.ts).
+Migration status and what is still Classic-only: docs/county-3d-checklist.md.
+Plan and change log: docs/county-3d-plan.md.
+
+Run locally (Node 22.22.3):
+  npm install
+  npm run build:command        (after editing command/ or site/lib/)
+  npm run build:import-map     (after editing site JS or CSS)
+  npm test; npm run check; npx tsc -p command/tsconfig.json --noEmit
+  npm start, then browse http://127.0.0.1:8777/command/
+
+CLASSIC STORM WATCH (LEGACY)
+The ArcGIS-based Classic app at the site root (index.html) is being retired.
+It stays only until its last Classic-only tools (Waze reports and the phone
+NWS badge) reach Command; see docs/county-3d-checklist.md. Everything below
+this line is the Classic app's original notes and release history, kept for
+reference. Do not start new work there.
+
+------------------------------------------------------------------------------
+Classic version 0.73.0 | October 29, 2026 | Zone population to private PIO outreach
 
 ZONE-TO-PIO HANDOFF (v0.73.0)
 Select a zone -> Open private PIO outreach for this zone. The private incident
@@ -131,8 +158,9 @@ app yet; a gated Pages collector exists (see WAZE PARTNER FEED). The AGOL Data
 Pipelines route needs privileges, a credit budget and verified coverage.
 See site/planning.html#map-context and #waze for source contracts and setup.
 
-EOC PILOT LINKS
-App: https://cof-rylopez.github.io/fresno-storm-watch/?view=watch
+EOC PILOT LINKS (CLASSIC)
+App (Command, current): https://cof-rylopez.github.io/fresno-storm-watch/command/
+Classic (legacy): https://cof-rylopez.github.io/fresno-storm-watch/?view=watch
 Testing and setup guide: https://cof-rylopez.github.io/fresno-storm-watch/setup.html
 Repository: https://github.com/COF-RyLopez/fresno-storm-watch
 Deployment runs: https://github.com/COF-RyLopez/fresno-storm-watch/actions/workflows/pages.yml
@@ -144,10 +172,11 @@ For a manual reservoir refresh/deployment: Actions -> Verify and deploy Storm
 Watch -> Run workflow -> main. Normal collection targets 15-minute intervals;
 GitHub scheduling can be delayed. Check source and collection times in the app.
 
-START HERE
+CLASSIC SETUP (LEGACY)
 Open site/setup.html for the complete GitHub and optional ArcGIS sign-in guide.
 To run locally: Node 22.22.3; npm test; npm run check; npm start.
-Browse http://127.0.0.1:8777/ . Stop with Ctrl+C. No npm install is needed.
+Browse http://127.0.0.1:8777/ . Stop with Ctrl+C. Classic needs no npm install;
+Command builds need npm install (see the top of this file).
 For updating reservoir readings, run npm run watch:reservoirs in a second terminal.
 After editing site JS or CSS, run npm run build:import-map. Each page's import map
 gives every module a content-hash cache key; npm test fails while a page is stale.

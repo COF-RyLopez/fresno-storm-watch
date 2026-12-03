@@ -26,8 +26,11 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
+import { pointInRings } from "./power-geometry.js";
+import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
+import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
 const num = (n) => (Number.isFinite(n) ? n : null);
@@ -52,9 +55,16 @@ const base = (id, kind, name) => ({
   details: [],
   links: [],
 });
+/** Active utility records whose published polygon contains a care facility point. Point-only records never match. */
+export function careUtilityAreas(geometry, rows) {
+  if (!Number.isFinite(geometry?.x) || !Number.isFinite(geometry?.y)) return [];
+  return (rows || []).filter(c => c.kind === "power" && !["restored", "cancelled", "unknown"].includes(c.powerRow?.status)
+    && c.powerRow.geometries?.some(g => g.rings && pointInRings([geometry.x, geometry.y], g.rings)));
+}
 export function riverConcerns(bundle, now = Date.now(), checkError = null) {
   const assessment = pilotAssessment(validatePilot(bundle, now), now, [], checkError),
     input = bundle.input;
+  const entries = new Map(input.entries.map(e => [e.id, checkError ? { ...e, error: checkError } : e]));
   const rows = assessment.areas.map((row) => {
     const s = concernSummary(row),
       id = "river:" + row.area.id,
@@ -140,13 +150,14 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
         points: boundedFigure(series?.samples),
       });
     }
-    c.links = [
-      { label: "NWS Hanford", url: "https://www.weather.gov/hnx/" },
-      {
-        label: "River and release detail",
-        url: `../?view=reservoirs${c.watershed ? "&trends=" + c.watershed : ""}`,
-      },
-    ];
+    const watch = reservoirWatchSummary(row);
+    if (watch) c.details.unshift("Reservoir change · " + watch);
+    if (c.watershed && row.releases?.length) {
+      c.releaseTrend = releaseTrend(c.watershed, assessment.reservoirs, entries, now);
+      c.details.push(RESERVOIR_CONNECTION_NOTE);
+    }
+    c.forecastReview = forecastReview(row.forecastDifference);
+    c.links = [{ label: "NWS Hanford", url: "https://www.weather.gov/hnx/" }];
     c.revision = bundle.dataId;
     return c;
   });
@@ -213,14 +224,64 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
             color: POWER_COLORS[r.status] || POWER_COLORS.unknown,
           },
         }));
-      c.links = [
-        { label: "Official utility source", url: r.official },
-        { label: "Utility evidence", url: "../?view=power" },
-      ];
+      c.links = [{ label: "Official utility source", url: r.official }];
+      // The utility row itself, for the on-demand building and circuit review in Details.
+      c.powerRow = r;
       c.revision = r.revision;
       return c;
     });
-  return { rows: [...rows, ...power], features };
+  // Classic's utility state shape, for the private pump review (areaPowerEvidence).
+  const powerState = { rows: assessment.powerRows, feeds: input.power.feeds, checked: Date.parse(bundle.generatedAt), error: assessment.old ? "Pilot collection overdue" : checkError };
+  return { rows: [...rows, forecastOverview(rows, bundle, now), ...power], features, power: powerState };
+}
+
+const sourceName = label => label === "NWS Hanford grid" ? "NWS" : label?.split(" ")[0] || "Source";
+/** Classic's forecast-difference reading for one river area, as plain items. Missing coverage stays unknown, never zero. */
+export function forecastReview(fd) {
+  if (!fd) return null;
+  const timing = (entry, field, label) => {
+    const t = entry?.[field];
+    return t?.hours > 0
+      ? { label, value: `${t.hours} h at ${entry.point.name}`, nws: t.nwsPeriods.map(p => p.start), model: t.modelPeriods.map(p => p.start), source: t.source }
+      : { label, value: "Unknown or no positive peak; not assumed simultaneous" };
+  };
+  const rain = fd.rain;
+  return {
+    review: !!fd.review,
+    complete: !!fd.complete,
+    spread: rain ? Number(rain.rainSpread.toFixed(2)) : null,
+    checked: Number.isFinite(fd.checked) ? fd.checked : null,
+    window: rain?.window || fd.rainTiming?.window || fd.wind?.window || null,
+    items: [
+      rain ? { label: "Precipitation spread", value: `${rain.rainSpread.toFixed(2)} in at ${rain.point.name}`,
+        sources: rain.values.filter(v => Number.isFinite(v.rain)).map(v => `${sourceName(v.source)} ${v.rain.toFixed(2)} in`).join(" · ") }
+        : { label: "Precipitation spread", value: "Unknown" },
+      timing(fd.rainTiming, "rainTiming", "Wettest-period separation"),
+      timing(fd.wind, "windTiming", "Wind peak-period separation"),
+    ],
+  };
+}
+/** One searchable record ranking the river areas by precipitation spread, as Classic's forecast review did. */
+function forecastOverview(rows, bundle, now) {
+  const areas = rows.filter(r => r.kind === "river");
+  const spread = r => r.forecastReview?.spread ?? null;
+  const ranked = [...areas].sort((a, b) => { const x = spread(a), y = spread(b);
+    return x === null && y !== null ? 1 : y === null && x !== null ? -1 : x !== null && y !== null && x !== y ? y - x : a.name.localeCompare(b.name); });
+  const c = base("forecast-differences", "forecast-review", "Forecast differences by river area");
+  const reviews = areas.filter(r => r.forecastReview?.review).length, incomplete = areas.filter(r => !r.forecastReview?.complete).length;
+  const checks = areas.map(r => r.forecastReview?.checked).filter(Number.isFinite);
+  c.time = checks.length ? Math.min(...checks) : null;
+  c.timeLabel = "Earliest sample check";
+  c.change = `${reviews} of ${areas.length} areas show a difference${incomplete ? ` · ${incomplete} incomplete` : ""}`;
+  c.quality = incomplete ? "Comparison coverage incomplete; differences unknown or partial" : "NWS grid with HRRR and GFS at each area's sample points";
+  c.nextAction = "Planning review, not deployment";
+  c.details = [
+    ...ranked.map(r => `${r.name} · ${r.forecastReview ? r.forecastReview.items.map(i => `${i.label.toLowerCase()} ${i.value}`).join(" · ") : "no comparison"}`),
+    "Ranked by precipitation spread over the next 24 hours; areas without a measured spread sort last, not as zero. NWS plus at least one model is required for a difference. Comparisons older than 45 minutes are withheld.",
+  ];
+  c.links = [{ label: "NWS Hanford", url: "https://www.weather.gov/hnx/" }];
+  c.revision = bundle.dataId;
+  return c;
 }
 /** @param {object[] | {features: object[]} | null} [cities] Census city polygons: unnamed records are described by where
  *  their map line is ("Detour · 3.4 mi NW of Kerman"), labelled as derived from the geometry. */
@@ -340,12 +401,39 @@ export function alertConcerns(alerts) {
     }));
 }
 
+/** Reservoir release beside each downstream gauge on one clock (72 h back, 72 h ahead), as Classic's release trends.
+ * Comparable windows only: no routing, travel time or inferred arrival. Stage and flow are never mixed on one axis. */
+export function releaseTrend(stationId, reservoirs, entries, now = Date.now()) {
+  const reach = TREND_REACHES[stationId];
+  if (!reach) return null;
+  const slim = points => points.map(p => ({ time: p.time, value: Number.isFinite(p.value) ? p.value : null, kind: p.kind }));
+  let first;
+  const gauges = reach.gauges.map(gaugeId => {
+    const raw = gaugeId === "PFQC1" ? null : entries.get(gaugeId)?.gauge?.observed;
+    const measure = raw && gaugeTrendSeries(raw, "flow", now - 1, now).supported ? "flow" : "stage";
+    try {
+      const t = buildReleaseTrend({ stationId, gaugeId, measure, historyHours: 72, futureHours: 72, reservoirs, entries, config: CONFIG, now });
+      first ??= t;
+      return { id: t.gauge.id, title: t.gauge.title, units: t.gauge.units, observed: slim(t.gauge.observed), forecast: slim(t.gauge.forecast),
+        health: t.gauge.health, current: t.gauge.current, forecastCurrent: t.gauge.forecastCurrent, domain: t.gaugeDomain };
+    } catch (error) {
+      return { id: gaugeId, title: gaugeId, units: "", observed: [], forecast: [], health: "Trend unavailable · " + (error.message || "check failed"), current: false, forecastCurrent: false, domain: [0, 1] };
+    }
+  });
+  if (!first) return null;
+  const r = first.release;
+  return { station: stationId, name: reach.name, note: reach.note, start: first.start, end: first.end, now,
+    release: { title: r.title, units: r.units, observed: slim(r.observed), health: r.health, current: r.current, daily: r.daily, domain: first.releaseDomain },
+    markers: first.markers.map(m => ({ time: m.time, value: m.value, current: !!m.current })), gauges };
+}
+
 /** Progressive independent source refresh. Failed updates retain their source times and carry explicit failures. */
 /** @param {import("../../command/src/module-contracts.ts").FeedOptions} [options] */
 export function createCommandFeeds({
   baseUrl = new URL("../", import.meta.url),
   onChange = () => {},
   fetchImpl = fetch,
+  snowFleet = "live",
 } = {}) {
   let alive = true,
     busy = false,
@@ -408,6 +496,7 @@ export function createCommandFeeds({
       loading: busy,
       watershedPending,
       bundle,
+      power: assessment.power || null,
       watersheds,
       timeline,
       counties,
@@ -490,6 +579,21 @@ export function createCommandFeeds({
       job("County sandbag sites", async () => {
         const next = sandbagConcerns(await read("county-sandbags-latest.json"));
         if (alive) sources.sandbags = next;
+      }),
+      job("Waterway connections", async () => {
+        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
+        const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
+        if (alive) sources.waterways = next;
+      }),
+      job("Snow fleet", async () => {
+        const r = await fetchImpl(new URL("data/" + FLEET_FILE[snowFleet === "sample" ? "sample" : "live"], baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        // Not published yet: say so, never zero plows.
+        const next = r.status === 404 ? fleetConcerns(null) : r.ok ? fleetConcerns(await r.json()) : fleetConcerns(null, { error: `Snow fleet unavailable · HTTP ${r.status}` });
+        if (alive) sources.fleet = next;
+      }),
+      job("Planning questions", async () => {
+        const next = planningQuestionConcerns(await read("planning/questions.json"));
+        if (alive) sources.questions = next;
       }),
       job("Caltrans cameras", async () => {
         cameraWatchlist ??= await read("camera-watchlist.json");
@@ -595,12 +699,14 @@ export function createCommandFeeds({
           ["Order", "Warn"].includes(z.status),
         );
         const roadMatches = careRoadTriggers(r.geometry, careRoadIndex);
+        const powerMatches = careUtilityAreas(r.geometry, assessment.rows);
         return {
           ...base(r.key, "care", r.name),
           change: zs.length
             ? "Mapped in evacuation area"
+            : powerMatches.length ? "Inside a published outage / PSPS area · verify backup power"
             : roadMatches.length ? "Nearby road records · review access" : "Resident-care reference",
-          review: !!(zs.length || roadMatches.length),
+          review: !!(zs.length || roadMatches.length || powerMatches.length),
           group: 1,
           quality: "Facility operating / evacuation status unverified",
           nextAction: "Verify contact, backup power and transport needs",
@@ -608,14 +714,16 @@ export function createCommandFeeds({
             r.address,
             r.kind,
             ...zs.map((z) => z.name + " · " + ZONE_STATUS[z.status]),
+            ...powerMatches.map((c) => `${c.name} · ${c.change}. The facility point is inside the utility's published area; its own service is unverified.`),
             ...(errors["County roads"] ? ["County road check failed. Access remains unassessed."] : []),
           ],
           trigger: {
             lines: [
               ...zs.map(z => z.name + " · " + ZONE_STATUS[z.status]),
+              ...powerMatches.map((c) => `${c.name} · ${c.change} · facility inside the published area.`),
               ...roadMatches.map(({row, miles}) => `${row.name} · ${row.status} · approx. ${miles.toFixed(2)} mi from facility.`),
             ],
-            relatedIds: [...zs.map(z => z.key), ...roadMatches.map(({row}) => row.key)],
+            relatedIds: [...zs.map(z => z.key), ...powerMatches.map(c => c.id), ...roadMatches.map(({row}) => row.key)],
             question: "Which route can transport providers use, and should the facility stage help?",
           },
           features: [
@@ -632,7 +740,7 @@ export function createCommandFeeds({
             },
           ],
           links: [
-            { label: "Resident-care evidence", url: "../?view=watch&care=1" },
+            { label: "CDPH facility source", url: CARE_SOURCES.facilityItem },
           ],
         };
       });

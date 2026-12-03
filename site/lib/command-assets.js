@@ -2,6 +2,8 @@ import { EOC_CONFIG } from "../eoc-config.js";
 import { PUMP_INVENTORY_CONFIG } from "../pump-inventory-config.js";
 import { arcGeometry } from "./command-model.js";
 import { authorizeDrainage } from "./drainage-model.js";
+import { openDrainageDetail } from "./drainage-nearby-data.js";
+import { fetchDrainageRain } from "./drainage-review-data.js";
 import { openFacilitySource, queryFacilities } from "./facility-data.js";
 import { FACILITY_PRESETS } from "./facility-presets.js";
 import { pumpInventoryProblem } from "./power-nearby-model.js";
@@ -100,6 +102,7 @@ export function createCommandAssets({
     destroyed = false;
   const adapters = new Set();
   const ids = new Map();
+  let pumpRecords = new Map();
   const publish = (next) => {
     state = next;
     onChange(state);
@@ -113,6 +116,7 @@ export function createCommandAssets({
   function clear() {
     closeReads();
     ids.clear();
+    pumpRecords = new Map();
     publish(cleared());
   }
   function connect(next) {
@@ -257,12 +261,12 @@ export function createCommandAssets({
       const inventory = { ...pumps.value, connected: true, checked };
       const problem = pumpInventoryProblem(inventory, checked);
       if (problem) errors.push(problem);
+      const existing = inventory.rows.filter((row) => row.kind === "pump" && row.category === "existing");
+      pumpRecords = new Map(existing.map((pump) => [idFor("pump", pump.key), pump]));
       concerns.push(
-        ...inventory.rows
-          .filter((row) => row.kind === "pump" && row.category === "existing")
-          .map((pump) =>
-            pumpConcern(idFor("pump", pump.key), pump, inventory, problem),
-          ),
+        ...existing.map((pump) =>
+          pumpConcern(idFor("pump", pump.key), pump, inventory, problem),
+        ),
       );
     } else
       errors.push(
@@ -280,6 +284,27 @@ export function createCommandAssets({
     connect,
     load,
     clear,
+    /** Loaded pump inventory records by opaque Command id, for in-memory review only (never published state). */
+    pumps() {
+      return [...pumpRecords].map(([id, record]) => ({ id, record }));
+    },
+    pumpRecord(id) {
+      return pumpRecords.get(id) || null;
+    },
+    /** WPC 72 h rainfall polygons for the fixed public Fresno envelope; no pump coordinates are sent to NOAA. */
+    readDrainageRain(fetchImpl = fetch) {
+      return fetchDrainageRain({ clip: async (geometry) => geometry, fetchImpl });
+    },
+    /** FMFCD reads around one loaded pump, by its opaque Command id. County sign-in and the viewer group are checked
+     * first and never sent to FMFCD. The source record stays out of published state. */
+    async readDrainage(id, { radius = 500 } = {}, open = openDrainageDetail) {
+      if (!session) throw Error("County AGOL sign-in is required.");
+      const record = pumpRecords.get(id);
+      if (!record) throw Error("This pump is no longer in the loaded inventory. Reload authorized sites.");
+      const source = await open(EOC_CONFIG, session);
+      try { return { record, result: await source.read(record, { radius }) }; }
+      finally { source.close(); }
+    },
     get state() {
       return state;
     },

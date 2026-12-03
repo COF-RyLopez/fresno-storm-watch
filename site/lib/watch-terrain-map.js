@@ -45,7 +45,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  map.addLayer({id:'watch-road-blocks',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road']],layout:{'icon-image':'road-block','icon-size':.75,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#15191a','icon-halo-width':1.5}});
  map.addLayer({id:'watch-facilities',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'facility']],layout:{'icon-image':'facility','icon-size':.6,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#e8f6fb','icon-halo-width':1}});
  const fonts=style.layers.find(l=>l.type==='symbol'&&l.layout?.['text-font']?.includes('Ubuntu Regular'))?.layout['text-font'];
- for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones'])map.addSource(id,{type:'geojson',data:empty});
+ for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones','watch-power-network'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],
   'line-width':['case',['==',['get','GEOID'],'06019'],2,1],'line-opacity':.7,'line-dasharray':[6,3]}},'watch-lines');
@@ -61,6 +61,11 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  map.addLayer({id:'watch-flood-zone-lines',type:'line',source:'watch-flood-zones',minzoom:10,paint:{'line-color':['get','color'],'line-width':.6,'line-opacity':.8}},'watch-polygons');
  map.addLayer({id:'watch-burn-fill',type:'fill',source:'watch-burn-scars',paint:{'fill-color':'#cda986','fill-opacity':.07}},'watch-polygons');
  map.addLayer({id:'watch-burn-outlines',type:'line',source:'watch-burn-scars',paint:{'line-color':'#cda986','line-width':1.5,'line-dasharray':[2,2]}},'watch-polygons');
+ // Utility lines and substations (planning reference) above burn perimeters, beneath every record.
+ map.addLayer({id:'watch-power-lines',type:'line',source:'watch-power-network',filter:['all',['!=',['geometry-type'],'Point'],['!=',['get','glow'],'off']],paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':.85}},'watch-polygons');
+ // Inside a published outage / PSPS shutoff area: dark dashes (the 3D map draws the same state without glow).
+ map.addLayer({id:'watch-power-lines-off',type:'line',source:'watch-power-network',filter:['==',['get','glow'],'off'],paint:{'line-color':'#59636d','line-width':['get','width'],'line-opacity':.9,'line-dasharray':[2,1.5]}},'watch-polygons');
+ map.addLayer({id:'watch-power-substations',type:'circle',source:'watch-power-network',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':4,'circle-color':'#241b31','circle-stroke-color':['get','color'],'circle-stroke-width':2}},'watch-polygons');
  let contextKey,countiesRef;
  map.addLayer({id:'watch-nws-corridor-labels',type:'symbol',source:'watch-records',minzoom:8,filter:['==',['get','kind'],'nws-corridor'],layout:{'text-field':['get','citation'],'symbol-placement':'line','text-size':12,...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#c9eef4','text-halo-color':'#172126','text-halo-width':2}});
  map.addSource('command-triggers',{type:'geojson',data:empty});
@@ -198,13 +203,14 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
   regionalRadar(image){return setImage('watch-regional-radar',image,{'raster-opacity':.65});},
-  context({key,counties,cities,burnScars,floodZones=null}){
+  context({key,counties,cities,burnScars,floodZones=null,powerNetwork=null}){
    if(destroyed||key===contextKey&&counties===countiesRef)return;
    contextKey=key;countiesRef=counties;
    map.getSource('watch-counties').setData(counties?.length?{type:'FeatureCollection',features:counties}:empty);
    map.getSource('watch-cities').setData(cities||empty);
    map.getSource('watch-burn-scars').setData(burnScars||empty);
    map.getSource('watch-flood-zones').setData(floodZones||empty);
+   map.getSource('watch-power-network').setData(powerNetwork||empty);
   },
   rain(image){return setImage('watch-basin-rain',image,{'raster-opacity':.55});},
   gust(image){return setImage('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'});},

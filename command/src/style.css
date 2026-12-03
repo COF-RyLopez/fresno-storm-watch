@@ -1150,3 +1150,10 @@ button {
 .camera-evidence video[hidden] { display: none; }
 #flood-zone-key { margin-top: .4rem; }
 #flood-zone-note { font-size: .85em; opacity: .85; }
+
+/* Paired release and downstream-gauge trends in Details. */
+.release-trend figure { margin: .5rem 0 .75rem; }
+.release-trend h4 { margin: 0 0 .2rem; font-size: .85rem; }
+.release-trend svg { display: block; width: 100%; max-width: 440px; height: auto; }
+.power-review ul { margin: .25rem 0; padding-left: 1.1rem; max-height: 12rem; overflow: auto; font-size: .85rem; }
+#power-network-note { font-size: .8rem; margin: .25rem 0 .5rem; }

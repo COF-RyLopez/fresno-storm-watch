@@ -151,3 +151,85 @@ test('DWR: errors are explicit and retained sites say so', async () => {
   const none=dwrConcerns(null,{catalog:dwrCatalog,checked:null,error:'DWR service HTTP 503'});
   assert.equal(none.length,1);assert.match(none[0].quality,/HTTP 503/);assert.match(none[0].change,/failed/);
 });
+
+test('utility network reference becomes map features, greys overdue sources, keeps SCE dashed', async () => {
+  const {loadPowerNetwork,POWER_NETWORK_COLORS}=await import('../site/lib/command-reference.js');
+  const text=await readFile(new URL('../site/data/power-network.json',import.meta.url),'utf8'),raw=JSON.parse(text);
+  const fetchImpl=async()=>({ok:true,json:async()=>JSON.parse(text)});
+  const fresh=Math.max(...raw.sources.map(s=>Date.parse(s.lastSuccess)).filter(Number.isFinite))+60_000;
+  const net=await loadPowerNetwork({fetchImpl,now:fresh});
+  const total=raw.sources.reduce((n,s)=>n+s.features.length,0);
+  assert.equal(net.collection.features.length,total);
+  const subs=net.collection.features.filter(f=>f.properties.kind==='power-substation');
+  assert(subs.length&&subs.every(f=>f.geometry.type==='Point'));
+  assert(net.collection.features.filter(f=>f.properties.kind==='power-line').every(f=>f.geometry.type==='MultiLineString'));
+  assert(net.collection.features.every(f=>f.properties.dashed===(f.properties.utility==='SCE')));
+  const old=await loadPowerNetwork({fetchImpl,now:fresh+400*86400000});
+  assert(old.problems.length&&old.collection.features.every(f=>f.properties.color===POWER_NETWORK_COLORS.stale));
+  await assert.rejects(loadPowerNetwork({fetchImpl:async()=>({ok:false,status:503})}),/HTTP 503/);
+});
+
+test('power area review counts footprints only for active published areas and never guesses a circuit', async () => {
+  const {powerAreaReview}=await import('../site/lib/command-reference.js');
+  const rings=[[[-119.8,36.7],[-119.79,36.7],[-119.79,36.71],[-119.8,36.71],[-119.8,36.7]]];
+  const row={status:'active',utility:'PG&E',kind:'pge-outage',geometries:[{rings}]};
+  let asked=null;
+  const read=async polygons=>{asked=polygons;return {index:{release:'2026-10-01.0'},scope:'Whole selected utility area',
+    rows:[{height:6,addresses:['1 Main St'],label:'1 Main St'},{height:null,addresses:[],label:'Address not matched'}]};};
+  const r=await powerAreaReview(row,{read});
+  assert.equal(asked.length,1);
+  assert.deepEqual({count:r.buildings.count,withHeight:r.buildings.withHeight,addressed:r.buildings.addressed},{count:2,withHeight:1,addressed:1});
+  assert.match(r.reason,/unverified/);assert.equal(r.circuit,null);
+  const point=await powerAreaReview({...row,geometries:[{x:-119.8,y:36.7}]},{read:()=>assert.fail('no read for point-only rows')});
+  assert.equal(point.buildings,null);assert.match(point.reason,/point only/);
+  const restored=await powerAreaReview({...row,status:'restored'},{read:()=>assert.fail('no read for restored rows')});
+  assert.equal(restored.buildings,null);
+  const snapshot=JSON.parse(await readFile(new URL('../site/data/power-network.json',import.meta.url),'utf8'));
+  const unmatched=await powerAreaReview({...row,geometries:[]},{network:{snapshot},read});
+  assert.equal(unmatched.circuit.state,'unverified');assert.deepEqual(unmatched.circuit.circuits,[]);
+});
+
+test('waterway connections are reference records anchored to existing reservoir and gauge points, never inferred routes', async () => {
+  const {waterwayConcerns,WATERWAY_COLOR}=await import('../site/lib/command-reference.js');
+  const [register,reservoirs,gauges]=await Promise.all(['irrigation-sources.json','reservoir-watchlist.json','river-watchlist.json'].map(json));
+  const rows=waterwayConcerns(register,[...reservoirs.stations,...gauges.stations]),[all,...links]=rows;
+  assert.equal(all.id,'waterway-connections');assert.equal(links.length,register.connections.length);
+  assert(rows.every(r=>r.review===false&&r.group===3));
+  assert(links.every(r=>r.features.length===1&&r.features[0].geometry.type==='Point'&&r.features[0].properties.color===WATERWAY_COLOR));
+  assert(links.every(r=>/not an exact intake or modeled route/.test(r.details.join(' '))&&r.links.length>0));
+  assert.equal(all.features.length,3); // Millerton, Pine Flat and the Mendota gauge, each once
+  const missing=waterwayConcerns(register,reservoirs.stations).filter(r=>r.id.startsWith('waterway:')&&!r.features.length);
+  assert(missing.length&&missing.every(r=>/No location is inferred/.test(r.mapGap)));
+  assert.throws(()=>waterwayConcerns({version:2},[]),/invalid/);
+});
+
+test('planning questions are reference records with their owner, never attention items', async () => {
+  const {planningQuestionConcerns}=await import('../site/lib/command-reference.js');
+  const data=await json('planning/questions.json');
+  const [all,...rows]=planningQuestionConcerns(data);
+  assert.equal(all.id,'planning-questions');assert.equal(rows.length,data.questions.length);
+  assert([all,...rows].every(r=>r.review===false&&r.group===3&&r.kind==='planning-question'));
+  assert(rows.every(r=>r.details.some(d=>d.startsWith('Answer from: '))));
+  // Sandbag gaps come first, by parcels; pockets with an outline draw it as a polygon.
+  assert(rows[0].id.startsWith('question:sandbags:'));
+  const pocket=data.questions.find(q=>q.geometry),row=rows.find(r=>r.id==='question:'+pocket.id);
+  assert(row.features.some(f=>f.geometry.type==='Polygon'));
+  assert.throws(()=>planningQuestionConcerns({schemaVersion:2}));
+});
+
+test('snow fleet: overview with readiness and repair priority, units as records; stale greys, stopped hides, missing says so', async () => {
+  const {fleetConcerns}=await import('../site/lib/command-reference.js');
+  const sample=await json('snow-fleet/sample.json'),now=Date.parse(sample.generatedAt)+60_000;
+  const [all,...units]=fleetConcerns(sample,{now});
+  assert.equal(all.id,'snow-fleet');assert.equal(units.length,sample.vehicles.length);
+  assert([all,...units].every(r=>r.review===false&&r.group===3));
+  assert.match(all.quality,/SAMPLE/);assert.match(all.change,/available/);
+  assert(units.every(u=>u.features.length||/No location is inferred/.test(u.mapGap)));
+  const live={...sample,sample:false};
+  const stale=fleetConcerns(live,{now:Date.parse(sample.generatedAt)+3*3600_000});
+  assert(stale.slice(1).flatMap(u=>u.features).filter(f=>f.geometry.type==='Point').every(f=>f.properties.color==='#7d8790'));
+  const stopped=fleetConcerns(live,{now:Date.parse(sample.generatedAt)+30*3600_000});
+  assert.equal(stopped.length,1);assert.match(stopped[0].change,/stopped/);
+  const missing=fleetConcerns(null);
+  assert.equal(missing.length,1);assert.match(missing[0].change,/not connected/);assert.doesNotMatch(missing[0].change,/\b0 available/);
+});

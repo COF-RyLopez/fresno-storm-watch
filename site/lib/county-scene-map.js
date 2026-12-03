@@ -8,6 +8,7 @@ import { createDrape } from './county3d/drape.js';
 import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
+import { createPowerGlow } from './county3d/power-glow.js';
 import { CONFIG } from '../config.js';
 import { gaugeIcon } from './command-gauge.js';
 import { createMapPreview } from './map-preview.js';
@@ -27,7 +28,9 @@ const zoneBox = f => {
   let b = boxes.get(f);
   if (!b) {
     b = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const poly of rings(f.geometry)) for (const r of poly) for (const [x, y] of r) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+    const add = ([x, y]) => { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; };
+    for (const poly of rings(f.geometry)) for (const r of poly) r.forEach(add);
+    for (const p of paths(f.geometry)) p.forEach(add);
     boxes.set(f, b);
   }
   return b;
@@ -44,7 +47,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const frame = createFrame(COUNTY_BOUNDS), k = frame.k;
 
   // ---------- state shown on the map ----------
-  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null };
+  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null, powerNetwork: null };
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
@@ -81,6 +84,21 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       polygon(f.geometry, hexAlpha(p.color || '#8f6fbe', p.fill ?? 0.3), p.color || '#8f6fbe', 0.6);
     }
     for (const f of context.burnScars?.features ?? []) polygon(f.geometry, 'rgba(205,169,134,.07)', '#cda986', 1.5, [2, 2]);
+    // Utility lines and substations (planning reference): violet, SCE dashed, substations as small rings.
+    for (const f of context.powerNetwork?.features ?? []) {
+      const p = f.properties || {};
+      if (f.geometry?.type === 'Point') {
+        const [x, y] = project(...f.geometry.coordinates);
+        if (x < -20 || y < -20 || x > level.canvasPx + 20 || y > level.canvasPx + 20) continue;
+        ctx.beginPath(); ctx.arc(x, y, linePx(4), 0, 7); ctx.fillStyle = '#241b31'; ctx.fill(); ctx.lineWidth = linePx(2); ctx.strokeStyle = p.color; ctx.stroke();
+      } else {
+        const b = zoneBox(f), [ax, ay] = project(b[0], b[3]), [bx, by] = project(b[2], b[1]);
+        if (bx < 0 || by < 0 || ax > level.canvasPx || ay > level.canvasPx) continue;
+        // Lines with a 3D glow state are drawn above the ground; the drape keeps a faint ground trace under them.
+        if (p.glow) line(f.geometry, p.glow === 'off' ? 'rgba(77,86,96,.7)' : 'rgba(143,233,255,.18)', p.glow === 'off' ? 1.4 : 1, p.glow === 'off' ? [4, 3] : []);
+        else line(f.geometry, p.color, p.width || 1.2, p.dashed ? [4, 2] : []);
+      }
+    }
     for (const f of context.counties ?? []) {
       const fresno = f.properties?.GEOID === '06019';
       ctx.globalAlpha = 0.7; polygon(f.geometry, null, fresno ? '#d7dfe0' : '#8b9da6', fresno ? 2 : 1, [6, 3]); ctx.globalAlpha = 1;
@@ -509,6 +527,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         #include <colorspace_fragment>
       }`
   });
+  const powerGlow = createPowerGlow({ scene, county, frame, k, camera, controls });
   const windLines = new THREE.Mesh(windGeom, windMaterial);
   windLines.frustumCulled = false; windLines.visible = false; windLines.renderOrder = 6; scene.add(windLines);
   const windNote = Object.assign(document.createElement('div'), { textContent: 'Lines: HRRR 10 m wind for this forecast hour · motion sped up to show direction' });
@@ -783,9 +802,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     restore(view) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, 0); },
     resize() {},
     watershed(feature) { basin = feature || null; drape.invalidate(); },
-    context({ key, counties, cities, burnScars, floodZones = null }) {
+    context({ key, counties, cities, burnScars, floodZones = null, powerNetwork = null }) {
       if (destroyed || (key === contextKey && counties === countiesRef)) return;
-      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones }; drape.invalidate();
+      const powerChanged = powerNetwork !== context.powerNetwork;
+      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones, powerNetwork }; drape.invalidate();
+      if (powerChanged) powerGlow.set(powerNetwork);
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },
@@ -814,7 +835,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     radar: noop,
     destroy() {
       if (destroyed) return; destroyed = true;
-      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose();
+      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
       cloudTops(null); radarVolume(null); forecastClouds(null); hrrrBox.geometry.dispose(); hrrrMaterial.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();

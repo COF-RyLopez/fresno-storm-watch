@@ -39,6 +39,9 @@ export interface Concern {
   private?: boolean;
   mapGap?: string;
   memberIds?: string[];
+  releaseTrend?: ReleaseTrend | null;
+  forecastReview?: ForecastReview | null;
+  powerRow?: any;
   camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
@@ -46,6 +49,14 @@ export interface Concern {
     restoration: { key: string; label: string; passed: boolean; time?: number | null };
     estimateChange?: { type: string; previous: string; current: string; detected: number };
   };
+}
+export interface TrendPoint { time: number; value: number | null; kind?: string }
+export interface TrendSeries { title: string; units: string; observed: TrendPoint[]; health: string; current: boolean; domain: [number, number] }
+export interface ReleaseTrend {
+  station: string; name: string; note: string; start: number; end: number; now: number;
+  release: TrendSeries & { daily: boolean };
+  markers: Array<{ time: number; value: number; current: boolean }>;
+  gauges: Array<TrendSeries & { id: string; forecast: TrendPoint[]; forecastCurrent: boolean }>;
 }
 export interface FeedState {
   concerns: Concern[];
@@ -56,8 +67,12 @@ export interface FeedState {
   loading: boolean;
   watershedPending?: boolean;
   bundle?: any;
+  power?: any;
   watersheds?: any;
   timeline?: any;
   counties?: any[];
   mapContext?: any;
 }
+
+export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }
+export interface ForecastReview { review: boolean; complete: boolean; spread: number | null; checked: number | null; window: { start: number; end: number } | null; items: ForecastReviewItem[] }

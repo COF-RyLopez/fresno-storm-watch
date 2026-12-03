@@ -10,6 +10,8 @@ export interface FeedOptions {
   baseUrl?: URL;
   onChange?: (value: FeedState) => void;
   fetchImpl?: typeof fetch;
+  /** "sample" reads the Oct 29 Samsara export instead of the live collector file (?snowfleet=sample). */
+  snowFleet?: "live" | "sample";
 }
 export interface TerrainOptions {
   container: string | HTMLElement;
@@ -54,6 +56,9 @@ export interface Modules {
   "command-private": typeof import("../../site/lib/command-private.js");
   "command-private-ui": typeof import("../../site/lib/command-private-ui.js");
   "command-reference": typeof import("../../site/lib/command-reference.js");
+  "command-drainage": typeof import("../../site/lib/command-drainage.js");
+  "pump-readiness-ui": typeof import("../../site/lib/pump-readiness-ui.js");
+  "power-line-glow": typeof import("../../site/lib/power-line-glow.js");
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");
