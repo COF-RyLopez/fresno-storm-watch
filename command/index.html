@@ -76,7 +76,8 @@
     <div class="incident-strip">
       <span id="incident-context">Exercise · No incident selected</span
       ><span id="activation-context">Activation unconfirmed</span
-      ><span id="period-context"></span>
+      ><span id="period-context"></span
+      ><button id="phone-nws" class="phone-nws" type="button" data-tone="neutral">NWS · checking</button>
     </div>
     <div id="important" class="important" role="status" hidden></div>
     </div>
@@ -114,6 +115,7 @@
               <option value="all">All types</option>
               <option value="river">Rivers</option>
               <option value="road">Roads</option>
+              <option value="waze">Waze reports</option>
               <option value="power">Power</option>
               <option value="zone">Evacuation zones</option>
               <option value="care">Resident care</option>
@@ -138,6 +140,7 @@
             <button id="explore-sandbags">Sandbag sites</button>
             <button id="explore-dwr">DWR flood-fight supplies</button>
             <button id="explore-cameras">River-area cameras</button>
+            <button id="explore-waze">Waze reports</button>
             <button id="explore-forecast">Forecast model differences</button>
             <button id="explore-waterways">Waterway &amp; irrigation connections</button>
             <button id="explore-questions">Planning questions</button>

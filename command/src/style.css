@@ -254,8 +254,12 @@ small {
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
-.incident-strip span:last-child {
+#period-context {
   margin-left: auto;
+}
+/* Classic's phone NWS badge: phones only; desktops have the alert banner and the attention list. */
+.phone-nws {
+  display: none;
 }
 .important {
   padding: 8px 20px;
@@ -969,8 +973,32 @@ summary {
     font-size: 11px;
     min-height: 29px;
   }
-  .incident-strip span:last-child {
+  #period-context {
     display: none;
+  }
+  .phone-nws {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    flex-shrink: 0;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: transparent;
+    color: var(--calcite-color-text-1, #e9eeef);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .phone-nws[data-tone="warning"] {
+    border-color: #d9534f;
+    background: #4a2222;
+    color: #ffd7d5;
+  }
+  .phone-nws[data-tone="gap"] {
+    border-color: #b98b2e;
+    color: #f7dfad;
   }
   .important {
     font-size: 12px;

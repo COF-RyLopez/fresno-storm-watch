@@ -259,3 +259,31 @@ test('county sites near a selected line: straight-line distance to every part, n
   assert.equal(c.networkGeometry.type,'MultiLineString');
   assert.equal(networkLineConcern(network,'sub-1'),null);
 });
+
+test('Waze: unverified reports as records; flooding and heavy unusual traffic ask for review; missing feed says so', async () => {
+  const {wazeConcerns}=await import('../site/lib/command-reference.js');
+  const {collectWaze}=await import('../scripts/collect-waze.mjs');
+  const {fresnoCounty}=await import('../scripts/lib/snapshot-io.mjs');
+  const feed=JSON.parse(await readFile(new URL('./fixtures/waze-feed.json',import.meta.url),'utf8'));
+  const now=Date.parse('2026-11-01T18:00:00Z');
+  const snap=await collectWaze({url:'https://example.invalid/feed',county:await fresnoCounty(),fetchImpl:async()=>new Response(JSON.stringify(feed)),now});
+  const [all,...rows]=wazeConcerns(snap,{now:now+60_000});
+  assert.equal(all.id,'waze');assert.equal(rows.length,snap.alerts.length+snap.irregularities.length);
+  assert([all,...rows].every(r=>r.group===3&&r.kind==='waze'&&r.links.some(l=>l.url==='https://www.waze.com')));
+  assert(rows.every(r=>r.details.some(d=>/Data provided by Waze App/.test(d))&&/Unverified Waze/.test(r.quality)));
+  const flood=rows.filter(r=>/Flooding/.test(r.change));
+  assert(flood.length&&flood.every(r=>r.review===true));
+  assert(rows.filter(r=>/Road closed|Hazard on road/.test(r.change)).every(r=>r.review===false));
+  assert.equal(all.review,true);assert.match(all.change,/flooding · \d+ road closed · \d+ hazards · \d+ unusual traffic/);
+  assert.equal(all.features.length,rows.length);
+  assert(rows.flatMap(r=>r.features).every(f=>f.properties.color!=='#7d8790'));
+  // Overdue: still listed, greyed, and the overview says so.
+  const old=wazeConcerns(snap,{now:now+3600_000});
+  assert(old.slice(1).flatMap(r=>r.features).every(f=>f.properties.color==='#7d8790'));assert.match(old[0].change,/overdue/);
+  // Failed check keeps the last snapshot, marked as retained.
+  const kept=wazeConcerns(snap,{now:now+60_000,error:'Waze snapshot HTTP 500'});
+  assert.equal(kept.length,rows.length+1);assert.match(kept[0].quality,/retained/);
+  const missing=wazeConcerns(null);
+  assert.equal(missing.length,1);assert.equal(missing[0].review,false);assert.match(missing[0].change,/not published/);
+  assert.throws(()=>wazeConcerns({schemaVersion:2}));
+});

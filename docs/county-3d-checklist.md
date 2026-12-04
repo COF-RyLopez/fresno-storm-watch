@@ -122,8 +122,8 @@ Found in the classic app's modules with no matching module in Command (code sear
 
 ### Port later (Ryan kept these, 2026-11-29)
 
-- [ ] Waze reports: needs the private partner key (`WAZE_FEED_URL`) and a published snapshot before Command can show them
-- [ ] Phone alert summary (NWS badge): a compact NWS count on Command's phone layout
+- [x] Waze reports: "Waze reports" in Explore (and the "Waze reports" type filter) reads the same `data/waze-latest.json` snapshot Classic did. Each report and unusual-traffic segment is a record on the map, coloured by category, grey when the feed check is overdue; flooding reports and Medium+ or worsening traffic ask for review as planning items (never above official alerts), closures and hazards stay reference with an overview count, as Classic's summary row did. Waze credit on every record. Until the collector publishes (partner key `WAZE_FEED_URL` + `WAZE_PUBLISH`), it says the feed is not published rather than showing zero (waze-badge PR). Not carried over: the per-report "nearby Caltrans cameras" box (Details "Nearby concerns" lists cameras near any record)
+- [x] Phone alert summary (NWS badge): on phones the incident strip carries "NWS · 1 warning / 2 alerts / no alerts / checking / unavailable / outdated", Fresno County scope (Classic counted five counties), red for warnings and amber when the check failed or is over 7 minutes old. Tapping opens the first warning, else the first alert (waze-badge PR)
 
 ### Also needed before classic is deleted
 
@@ -166,5 +166,6 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #164: weather delivery lab defaults to the 3D county map; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
 - 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
+- 2026-12-04, waze-badge PR: Waze reports and the phone NWS badge moved into Command, the last Classic-only tools. Classic itself is not deleted until Ryan okays it.
 - 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
 - 2026-11-30, PR #168: reservoir release and downstream gauge trends moved into Command; river records stop linking to Classic.

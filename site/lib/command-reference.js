@@ -12,6 +12,8 @@ import { loadPowerBuildings } from './power-buildings-data.js';
 import { pointInRings } from './power-geometry.js';
 import { validateFleet, feedAge, fleetSummary, repairPriority, needsPass, unitName, FLEET_STATUS } from './snow-fleet-model.js';
 import { validateQuestions, questionsFor, questionOwner, QUESTION_KINDS, COUNTY } from './planning-questions-model.js';
+import { WAZE_NOTE, WAZE_MAX_AGE, validateWazeSnapshot, wazeReports, wazeTraffic } from './waze-model.js';
+import { fresh } from './source-health-model.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
 export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
@@ -422,4 +424,68 @@ export function fleetConcerns(snapshot, { error = null, now = Date.now() } = {})
         : ['Every priority 1–2 route has a pass within 6 h.'] : ['Route last-pass needs location history with coordinates; not in this feed yet.']),
       ...(fleet.tooRecent ? [`${fleet.tooRecent} position(s) newer than the published delay were withheld.`] : []),
       'Units without GPS are not reporting: their condition is unknown, not available.'] }, ...units];
+}
+
+// ---------- Waze reports (Classic's Storm now rows and map marks) ----------
+export const WAZE_FILE = 'waze-latest.json';
+const WAZE_COLORS = { Flooding: '#3fa9f5', 'Road closed': '#e5484d', 'Hazard on road': '#c86bfa' };
+const WAZE_GREY = '#7d8790';
+const WAZE_CREDIT = 'Data provided by Waze App. Learn more at Waze.com.';
+const WAZE_LINKS = [{ label: 'Waze App (data credit)', url: 'https://www.waze.com' }];
+
+/** Waze for Cities partner snapshot as Command records. Unverified crowd reports, so never above planning review:
+ * flooding reports and Medium+ or worsening unusual traffic ask for review (Classic ranked these "Next"), closures and
+ * hazards collapse into the overview, as Classic's summary row did. A missing file means the county feed is not
+ * published (no partner key yet), never "no reports". A failed check keeps the last snapshot, marked as retained.
+ * @param {object|null} snapshot waze-latest.json @param {{error?: string|null, now?: number}} [options]
+ * @returns {import("../../command/src/contracts.ts").Concern[]} */
+export function wazeConcerns(snapshot, { error = null, now = Date.now() } = {}) {
+  const base = { kind: 'waze', group: 3, evidence: [], links: WAZE_LINKS, features: [] };
+  if (!snapshot) return [{ ...base, id: 'waze', name: 'Waze reports', review: false, time: null, timeLabel: 'Feed',
+    change: error || 'Waze feed not published yet (county partner key pending)',
+    quality: 'No Waze reports loaded; nothing is assumed about roads',
+    nextAction: 'Use county road records, cameras and field reports.',
+    details: ['The Waze for Cities collector publishes data/waze-latest.json only when WAZE_FEED_URL is set and WAZE_PUBLISH is on.', WAZE_NOTE] }];
+  const d = validateWazeSnapshot(snapshot, now), reports = wazeReports(d, now), traffic = wazeTraffic(d, now);
+  const checked = Date.parse(d.checkedAt ?? ''), overdue = !Number.isFinite(checked) || !fresh(checked, WAZE_MAX_AGE, now);
+  const sourceState = [error ? `Current check failed (${error}); last snapshot retained` : null,
+    d.error ? 'Collector check failed; reports may be old' : overdue ? 'Feed check overdue; reports may be old' : null].filter(Boolean).join(' · ');
+  const quality = ['Unverified Waze user report', sourceState || null].filter(Boolean).join(' · ');
+  const grey = overdue || !!error;
+  const nextAction = 'Confirm with a camera, field crew or county road records before acting.';
+  const rows = [];
+  for (const r of reports) {
+    const id = 'waze:' + r.id, flood = r.category === 'Flooding';
+    rows.push({ ...base, id, name: r.label, review: flood, change: [r.category, r.city, r.thumbsUp ? `${r.thumbsUp} thumbs up` : null].filter(Boolean).join(' · '),
+      time: Date.parse(r.reportedAt), timeLabel: 'Reported', quality, nextAction,
+      features: [point(id, r.lon, r.lat, { name: r.label, kind: 'waze', color: grey ? WAZE_GREY : WAZE_COLORS[r.category], hoverText: `${r.label}\nWaze · unverified` })],
+      details: [`Waze ${r.category.toLowerCase()} report${r.city ? ' in ' + r.city : ''}, ${r.ageMinutes} min old at the last check.`,
+        `Waze reliability ${r.reliability ?? 'not supplied'} / 10 · confidence ${r.confidence ?? 'not supplied'} / 10.`,
+        ...(r.category === 'Road closed' ? ['The same closure may also be in the county road records; do not count it twice.'] : []),
+        'A report that disappears from the feed does not mean the road reopened.', WAZE_NOTE, WAZE_CREDIT] });
+  }
+  for (const t of traffic) {
+    const id = 'waze:' + t.id, hot = t.major || t.rising;
+    rows.push({ ...base, id, name: t.label, review: hot,
+      change: [t.size && t.size !== 'None' ? t.size : null, t.delaySeconds !== null ? `${Math.round(t.delaySeconds / 60)} min delay` : null,
+        t.speedMph !== null && t.regularMph !== null ? `${t.speedMph} mph vs usual ${t.regularMph}` : null,
+        t.rising ? 'getting worse' : t.trend === -1 ? 'improving' : null].filter(Boolean).join(' · ') || 'Slower than usual for this time',
+      time: Date.parse(t.updatedAt), timeLabel: 'Updated', quality: quality.replace('user report', 'traffic'), nextAction,
+      features: [{ type: 'Feature', id, geometry: t.line.length > 1 ? { type: 'LineString', coordinates: t.line } : { type: 'Point', coordinates: t.line[0] },
+        properties: { id, name: t.label, kind: 'waze', color: grey ? WAZE_GREY : hot ? '#d946ef' : '#c4a5fd', hoverText: `${t.label}\nWaze · unverified` } }],
+      details: ['Waze flags traffic that is slower than usual for this road and time. It does not say why; check a camera or field report.',
+        ...(t.lengthM !== null ? [`About ${(t.lengthM / 1609.344).toFixed(1)} mi affected.`] : []),
+        `First detected ${when(Date.parse(t.detectedAt))}.`, WAZE_NOTE, WAZE_CREDIT] });
+  }
+  const n = c => reports.filter(r => r.category === c).length;
+  const others = reports.length - n('Flooding');
+  return [{ ...base, id: 'waze', name: 'Waze reports', review: others > 0 || overdue || !!d.error,
+    change: [`${n('Flooding')} flooding`, `${n('Road closed')} road closed`, `${n('Hazard on road')} hazards`, `${traffic.length} unusual traffic`].join(' · ') + (sourceState ? ' · ' + sourceState.toLowerCase() : ''),
+    time: Number.isFinite(checked) ? checked : null, timeLabel: 'Waze feed checked', quality,
+    nextAction: others ? 'Compare Waze closures and hazards with county road closures.' : nextAction,
+    features: rows.flatMap(r => r.features),
+    details: [`${reports.length} storm-relevant reports and ${traffic.length} unusual-traffic segments inside Fresno County.`,
+      ...(d.possiblyTruncated ? ['The Waze feed hit its event limit; some reports may be missing.'] : []),
+      'Colours: blue flooding · red road closed · violet hazard · magenta / lilac unusual traffic. Grey when the feed is overdue.',
+      'Closures may also be in the county road records; do not count them twice.', WAZE_NOTE, WAZE_CREDIT] }, ...rows];
 }

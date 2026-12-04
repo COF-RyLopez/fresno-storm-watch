@@ -435,7 +435,7 @@ function select(id: string) {
   }
   if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
   }
 }
 $("search").onsubmit = (e) => {
@@ -999,6 +999,7 @@ function renderCoverage() {
   $("coverage-title").textContent = Object.keys(feeds.errors).length
     ? `Coverage · ${Object.keys(feeds.errors).length} checks need review`
     : "Coverage & sources";
+  renderNwsBadge();
   const warnings = feeds.concerns.filter((c) => c.kind === "alert"),
     due = privateTasks().filter(
       (c) => c.quality === "Overdue" || c.quality === "Conflicting versions" || c.id.startsWith("private-pio:"),
@@ -1361,6 +1362,24 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-waze").onclick = () => {
+  if (feeds.reference.some(r => r.id === "waze")) select("waze");
+  else notify(feeds.errors["Waze reports"] ? "Waze reports could not be loaded. See Coverage." : "Waze reports are still loading.");
+};
+/** Classic's phone NWS badge: always visible in the incident strip on phones (style.css), county scope. */
+function renderNwsBadge() {
+  const b = model.nwsBadge(feeds.concerns, { checked: feeds.checked["NWS alerts"] ?? null, error: feeds.errors["NWS alerts"] ?? null }),
+    badge = $("phone-nws");
+  badge.textContent = b.text;
+  badge.dataset.tone = b.tone;
+  badge.setAttribute("aria-label", b.label);
+  badge.title = b.label;
+  badge.onclick = () => {
+    if (b.open) select(b.open);
+    else notify(b.tone === "gap" ? "NWS alerts could not be checked. See Coverage." : b.text === "NWS · checking" ? "NWS alerts are still loading." : "No current NWS alerts for Fresno County.");
+  };
+}
+setInterval(() => { if (!document.hidden) renderNwsBadge(); }, 30000);
 $("explore-fleet").onclick = () => {
   if (feeds.reference.some(r => r.id === "snow-fleet")) select("snow-fleet");
   else notify("The snow fleet is still loading.");
