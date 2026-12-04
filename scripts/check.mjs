@@ -27,7 +27,7 @@ const counties = await siteJson('counties.geojson');
 assert.equal(validateCounties(counties).length, 5);
 const config = await readFile(new URL('site/config.js', root), 'utf8');
 assert(!/clientSecret\s*:|password\s*:|accessToken\s*:/i.test(config), 'Public config must not contain secret settings.');
-const html = await readFile(new URL('site/index.html', root), 'utf8');
+const html = await readFile(new URL('site/classic.html', root), 'utf8');
 assert(html.includes('https://js.arcgis.com/5.1/'), 'Pinned SDK stylesheet expected');
 for (const file of (await readdir(new URL('site/', root))).filter(name => name.endsWith('.html'))) {
   const page=await readFile(new URL(`site/${file}`,root),'utf8');

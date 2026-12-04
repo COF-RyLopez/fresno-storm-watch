@@ -24,7 +24,7 @@ export function createPopulationWatch({exercise=false,onMap=()=>{},onOpenWatch=(
   const acs=createAcsContext({exercise,onMap,onOpenWatch});
   const isWatch=()=>$('storm-shell').dataset.workspace==='watch'&&$('storm-shell').dataset.destination==='watch';
   function disposeAfn(){afn?.dispose();afn=null;}
-  function share(){const u=new URL('https://cof-rylopez.github.io/fresno-storm-watch/');u.searchParams.set('view','watch');u.searchParams.set('population','1');if(selected)u.searchParams.set('zone',selected.name);u.searchParams.set('v','0.69.0');$('population-share').href=u.href;}
+  function share(){const u=new URL('https://cof-rylopez.github.io/fresno-storm-watch/classic.html');u.searchParams.set('view','watch');u.searchParams.set('population','1');if(selected)u.searchParams.set('zone',selected.name);u.searchParams.set('v','0.69.0');$('population-share').href=u.href;}
   function list(){
     const rows=populationZoneRows(zones?.rows||[],{query:$('population-query').value,status:$('population-filter').value}),picker=$('population-zone'),value=selected?.key||'';picker.replaceChildren();
     const want=rows.some(r=>r.key===value)?value:'',empty=node('calcite-option',rows.length?'Choose a county zone…':'No matching county zones');empty.value='';empty.selected=!want;picker.append(empty);

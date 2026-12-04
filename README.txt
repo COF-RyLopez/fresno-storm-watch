@@ -19,7 +19,8 @@ Run locally (Node 22.22.3):
   npm start, then browse http://127.0.0.1:8777/command/
 
 CLASSIC STORM WATCH (LEGACY)
-The ArcGIS-based Classic app at the site root (index.html) is being retired.
+The ArcGIS-based Classic app (site/classic.html) is being retired. The bare site
+address now opens Command; Classic is at /classic.html.
 It stays only until its last Classic-only tools (Waze reports and the phone
 NWS badge) reach Command; see docs/county-3d-checklist.md. Everything below
 this line is the Classic app's original notes and release history, kept for
@@ -160,7 +161,7 @@ See site/planning.html#map-context and #waze for source contracts and setup.
 
 EOC PILOT LINKS (CLASSIC)
 App (Command, current): https://cof-rylopez.github.io/fresno-storm-watch/command/
-Classic (legacy): https://cof-rylopez.github.io/fresno-storm-watch/?view=watch
+Classic (legacy): https://cof-rylopez.github.io/fresno-storm-watch/classic.html?view=watch
 Testing and setup guide: https://cof-rylopez.github.io/fresno-storm-watch/setup.html
 Repository: https://github.com/COF-RyLopez/fresno-storm-watch
 Deployment runs: https://github.com/COF-RyLopez/fresno-storm-watch/actions/workflows/pages.yml
@@ -175,7 +176,7 @@ GitHub scheduling can be delayed. Check source and collection times in the app.
 CLASSIC SETUP (LEGACY)
 Open site/setup.html for the complete GitHub and optional ArcGIS sign-in guide.
 To run locally: Node 22.22.3; npm test; npm run check; npm start.
-Browse http://127.0.0.1:8777/ . Stop with Ctrl+C. Classic needs no npm install;
+Browse http://127.0.0.1:8777/classic.html . Stop with Ctrl+C. Classic needs no npm install;
 Command builds need npm install (see the top of this file).
 For updating reservoir readings, run npm run watch:reservoirs in a second terminal.
 After editing site JS or CSS, run npm run build:import-map. Each page's import map
@@ -431,7 +432,7 @@ publisher attribution. County distribution/licensing of application code has
 not been assigned by this package.
 
 RIVER-AREA REVIEW (v0.6.0)
-Open /?view=watch for six fixed Fresno river groups and /?exercise=1&view=watch
+Open /classic.html?view=watch for six fixed Fresno river groups and /classic.html?exercise=1&view=watch
 for isolated fictional cases. The banner combines WPC Days 1-3 point samples,
 NWPS observed/forecast changes, and consecutive valid CDEC release reports.
 Map layers, panning and gauge filters do not change this fixed scope.
