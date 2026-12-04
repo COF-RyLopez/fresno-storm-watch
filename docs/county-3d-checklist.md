@@ -20,7 +20,7 @@ Two reasons not to start deleting:
 | Page | Map today | 3D status | Recommendation | What has to be true first |
 |---|---|---|---|---|
 | Command (`command/`) | three.js default on desktops; MapLibre on phones, without WebGL2, on 3D failure, and at `?renderer=maplibre` | Most of the map interface done (see checklist) | **Default swapped** (PR #165) | fps check during weather playback, staff acceptance on county desktops |
-| Classic Storm Watch (`classic.html`; the site root now opens Command) | ArcGIS MapView/SceneView + MapLibre | Not ported (by design: its useful layers move into Command) | **Keep for now.** Command is now the site root (root swap PR); delete classic later | Every item in "Classic-only tools" is in Command or deliberately dropped |
+| Classic Storm Watch (`classic.html`; the site root now opens Command) | ArcGIS MapView/SceneView + MapLibre | Not ported (by design: its useful layers move into Command) | **Deleted 2026-12-04** (delete-classic PR, Ryan's okay), no redirect | Every item in "Classic-only tools" is in Command or deliberately dropped |
 | Flood scenarios, 3D (`flood-scenario-3js.html`) | three.js | Done | Keep, it is the 3D flood view | |
 | Flood scenarios, 2D (`flood-scenario.html`) | ArcGIS MapView | 2D by design | **Keep** as the phone / weak-GPU fallback | |
 | ~~Flood scenarios, ArcGIS 3D (`flood-scenario-3d.html`)~~ | — | Superseded | **Removed** (PR #164, Ryan's okay 2026-11-28), no redirect | |
@@ -139,7 +139,7 @@ Where MapLibre is still the map, in the order it can be retired:
 
 - [ ] **Phones.** Command uses MapLibre on touch screens under 600 px (`command/src/renderer.ts`). Check the 3D view on a real iPhone and Android phone (frame rate, touch camera, layout at 390x844 and 844x390), then remove the phone rule. Needs Ryan with the phones; the cloud container has no GPU
 - [ ] **Fallback on weak or failing machines.** Command falls back to MapLibre without hardware WebGL2 or when the scene fails to start. After the visible-pane fps run and staff acceptance on county desktops (see "Making 3D Command's default"), replace the fallback with a plain note that the 3D map needs a newer browser or GPU, and point to the 2D pages that stay
-- [ ] **Classic Storm Watch.** Its Watch terrain map is `watch-terrain-map.js`. Goes when classic is deleted (see "Classic-only tools")
+- [x] **Classic Storm Watch.** Deleted 2026-12-04 (delete-classic PR). `watch-terrain-map.js` is now only Command's phone and fallback map
 - [ ] **Comparison pages.** Retire `map-pilot.html` once the renderer decision is final, and drop the `?renderer=maplibre` option from the weather delivery lab (`weather-delivery-renderer.js`)
 
 When all four are ticked, in one PR:
@@ -166,6 +166,7 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-11-28, PR #164: weather delivery lab defaults to the 3D county map; MapLibre at `?renderer=maplibre`.
 - 2026-11-28, PR #166: FEMA flood zones, Caltrans river-area cameras and county sandbag sites moved into Command. Classic keeps its copies until it is deleted.
 - 2026-11-29, PR #166: basemap gallery and Google 3D dropped (Ryan's choice); Waze and the phone NWS badge stay on the port list.
-- 2026-12-04, waze-badge PR: Waze reports and the phone NWS badge moved into Command, the last Classic-only tools. Classic itself is not deleted until Ryan okays it.
+- 2026-12-04, waze-badge PR (#181): Waze reports and the phone NWS badge moved into Command, the last Classic-only tools.
+- 2026-12-04, delete-classic PR (Ryan's okay): deleted `site/classic.html`, `site/app.js`, `site/scenario-config.js`, Classic's stylesheets and the 48 modules in `site/lib` only Classic used, with their 16 tests. No redirect; links in the guide pages now open Command. 46 Classic-era modules stay because tests of kept code still import them; prune them separately.
 - 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
 - 2026-11-30, PR #168: reservoir release and downstream gauge trends moved into Command; river records stop linking to Classic.

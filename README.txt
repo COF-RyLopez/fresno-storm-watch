@@ -18,13 +18,12 @@ Run locally (Node 22.22.3):
   npm test; npm run check; npx tsc -p command/tsconfig.json --noEmit
   npm start, then browse http://127.0.0.1:8777/command/
 
-CLASSIC STORM WATCH (LEGACY)
-The ArcGIS-based Classic app (site/classic.html) is being retired. The bare site
-address now opens Command; Classic is at /classic.html.
-It stays only until its last Classic-only tools (Waze reports and the phone
-NWS badge) reach Command; see docs/county-3d-checklist.md. Everything below
-this line is the Classic app's original notes and release history, kept for
-reference. Do not start new work there.
+CLASSIC STORM WATCH (RETIRED)
+The ArcGIS-based Classic app (site/classic.html) was deleted on 2026-12-04 after
+its last tools (Waze reports and the phone NWS badge) reached Command; see
+docs/county-3d-checklist.md. Everything below this line is the Classic app's
+original notes and release history, kept for reference only. Links to
+/classic.html in it no longer work.
 
 ------------------------------------------------------------------------------
 Classic version 0.73.0 | October 29, 2026 | Zone population to private PIO outreach
@@ -161,7 +160,6 @@ See site/planning.html#map-context and #waze for source contracts and setup.
 
 EOC PILOT LINKS (CLASSIC)
 App (Command, current): https://cof-rylopez.github.io/fresno-storm-watch/command/
-Classic (legacy): https://cof-rylopez.github.io/fresno-storm-watch/classic.html?view=watch
 Testing and setup guide: https://cof-rylopez.github.io/fresno-storm-watch/setup.html
 Repository: https://github.com/COF-RyLopez/fresno-storm-watch
 Deployment runs: https://github.com/COF-RyLopez/fresno-storm-watch/actions/workflows/pages.yml
@@ -176,7 +174,7 @@ GitHub scheduling can be delayed. Check source and collection times in the app.
 CLASSIC SETUP (LEGACY)
 Open site/setup.html for the complete GitHub and optional ArcGIS sign-in guide.
 To run locally: Node 22.22.3; npm test; npm run check; npm start.
-Browse http://127.0.0.1:8777/classic.html . Stop with Ctrl+C. Classic needs no npm install;
+Browse http://127.0.0.1:8777/command/ . Stop with Ctrl+C.
 Command builds need npm install (see the top of this file).
 For updating reservoir readings, run npm run watch:reservoirs in a second terminal.
 After editing site JS or CSS, run npm run build:import-map. Each page's import map

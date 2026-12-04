@@ -28,8 +28,6 @@ const counties = await siteJson('counties.geojson');
 assert.equal(validateCounties(counties).length, 5);
 const config = await readFile(new URL('site/config.js', root), 'utf8');
 assert(!/clientSecret\s*:|password\s*:|accessToken\s*:/i.test(config), 'Public config must not contain secret settings.');
-const html = await readFile(new URL('site/classic.html', root), 'utf8');
-assert(html.includes('https://js.arcgis.com/5.1/'), 'Pinned SDK stylesheet expected');
 for (const file of (await readdir(new URL('site/', root))).filter(name => name.endsWith('.html'))) {
   const page=await readFile(new URL(`site/${file}`,root),'utf8');
   for (const match of page.matchAll(/(?:href|src)="(\.\/[^"?#]+)"/g)) await readFile(new URL(match[1], new URL('site/', root)));
@@ -76,8 +74,6 @@ const carePlaces=await siteJson('care-places/index.json');
 const careBytes=await readFile(new URL('site/data/care-places/'+carePlaces.file,root));
 assert.equal(careBytes.length,carePlaces.bytes);assert.equal(createHash('sha256').update(careBytes).digest('hex'),carePlaces.sha256);
 assert.equal(carePlaces.accounting.read,carePlaces.accounting.retained+carePlaces.accounting.outside+carePlaces.accounting.invalid);
-assert(/care\.css\?v=[0-9a-f]{10}"/.test(html)&&html.includes('id="care-panel"'));
 
 for(const file of ['NOTICE.txt','CDLA-Permissive-2.0.txt','Apache-2.0.txt','Foursquare-NOTICE.txt'])assert((await readFile(new URL('site/data/care-places/'+file,root),'utf8')).length>500,'Places license/notice missing: '+file);
 
-assert(html.includes('id="care-area-watch"')&&html.includes('id="care-browse"'),'Care review and evidence controls missing');
