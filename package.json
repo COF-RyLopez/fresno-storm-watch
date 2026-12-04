@@ -27,6 +27,7 @@
     "collect:map-pilot": "node --use-system-ca scripts/collect-map-pilot.mjs",
     "collect:sandbags": "node --use-system-ca scripts/collect-sandbags.mjs",
     "collect:waze": "node --use-system-ca scripts/collect-waze.mjs",
+    "collect:calls": "node --use-system-ca scripts/collect-calls.mjs",
     "collect:pio-languages": "node --use-system-ca scripts/collect-pio-languages.mjs",
     "collect:zone-population": "node --use-system-ca scripts/acquire-zone-population.mjs",
     "build:zone-population": "node --use-system-ca scripts/build-zone-population.mjs",

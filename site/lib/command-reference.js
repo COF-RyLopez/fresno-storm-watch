@@ -14,6 +14,7 @@ import { validateFleet, feedAge, fleetSummary, repairPriority, needsPass, unitNa
 import { validateQuestions, questionsFor, questionOwner, QUESTION_KINDS, COUNTY } from './planning-questions-model.js';
 import { WAZE_NOTE, WAZE_MAX_AGE, validateWazeSnapshot, wazeReports, wazeTraffic } from './waze-model.js';
 import { fresh } from './source-health-model.js';
+import { CALLS_NOTE, CALL_CATEGORIES, CALL_COLORS, CALL_GREY, CHP_MAX_AGE, CHP_PAGE, FIRE_DASHBOARD, FIRE_MAX_AGE, callRows, validateCallsSnapshot } from './calls-model.js';
 import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
 export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
@@ -488,4 +489,61 @@ export function wazeConcerns(snapshot, { error = null, now = Date.now() } = {}) 
       ...(d.possiblyTruncated ? ['The Waze feed hit its event limit; some reports may be missing.'] : []),
       'Colours: blue flooding · red road closed · violet hazard · magenta / lilac unusual traffic. Grey when the feed is overdue.',
       'Closures may also be in the county road records; do not count them twice.', WAZE_NOTE, WAZE_CREDIT] }, ...rows];
+}
+
+// ---------- Storm calls for service (CHP live log, Fresno Fire posted a day late) ----------
+export const CALLS_FILE = 'calls-latest.json';
+const CALL_LINKS = [{ label: 'CHP traffic incidents (live)', url: CHP_PAGE }, { label: 'Fresno Fire incident dashboard', url: FIRE_DASHBOARD }];
+const CALL_COVERAGE = 'CHP covers state highways and the roads it patrols; Fresno Fire covers the City of Fresno only. Fresno PD, the Sheriff, Clovis and County Fire / CAL FIRE do not publish calls, so a quiet map is not a quiet county.';
+
+/** Storm-related calls for service as Command records. Active CHP calls about flooding, trees, wires, rescues and storm
+ * closures ask for review; weather advisories and Fresno Fire calls (already a day old when posted) are reference only.
+ * New CHP calls carry `pulse` so the 3D map rings them. A missing file means the collector has not run yet, never "no calls".
+ * @param {object|null} snapshot calls-latest.json @param {{error?: string|null, now?: number}} [options]
+ * @returns {import("../../command/src/contracts.ts").Concern[]} */
+export function callConcerns(snapshot, { error = null, now = Date.now() } = {}) {
+  const base = { kind: 'call', group: 3, evidence: [], links: CALL_LINKS, features: [] };
+  if (!snapshot) return [{ ...base, id: 'calls', name: 'Storm calls for service', review: false, time: null, timeLabel: 'Feed',
+    change: error || 'Calls not collected yet', quality: 'No calls loaded; nothing is assumed about roads or neighborhoods',
+    nextAction: 'Use the CHP incident page and county dispatch.', details: [CALL_COVERAGE, CALLS_NOTE] }];
+  const d = validateCallsSnapshot(snapshot, now), rows = callRows(d, now);
+  const health = key => {
+    const s = d.sources[key], checked = Date.parse(s.checkedAt ?? ''), max = key === 'chp' ? CHP_MAX_AGE : FIRE_MAX_AGE;
+    return s.error ? `${key === 'chp' ? 'CHP' : 'Fresno Fire'} check failed; last calls retained`
+      : !fresh(checked, max, now) ? `${key === 'chp' ? 'CHP' : 'Fresno Fire'} check overdue` : null;
+  };
+  const problems = [error ? `Current check failed (${error}); last snapshot retained` : null, health('chp'), health('fire')].filter(Boolean);
+  const out = rows.map(r => {
+    const id = 'call:' + r.id, chp = r.source === 'chp', grey = r.stale || !!error;
+    const review = chp && !grey && r.category !== 'Weather on road';
+    const source = chp ? 'CHP dispatch' : 'Fresno Fire';
+    const quality = [chp ? 'CHP dispatch log' : 'Fresno Fire record, posted about a day after the call', grey ? 'source check overdue or failed' : null].filter(Boolean).join(' · ');
+    const color = grey ? CALL_GREY : CALL_COLORS[r.category];
+    return { ...base, id, name: r.name, review,
+      change: [r.category, chp ? (r.areaWide ? 'area-wide' : 'active on the CHP log') : r.clearedAt ? 'cleared' : null, `${source}`].filter(Boolean).join(' · '),
+      time: Date.parse(r.reportedAt), timeLabel: chp ? 'Logged' : 'Alarm', quality,
+      nextAction: chp ? 'Check a camera or the CHP log, then confirm with road crews before routing around it.' : 'Use as history: compare with county road and drainage records for repeat locations.',
+      features: r.lon === null ? [] : [point(id, r.lon, r.lat, { name: r.label, kind: 'call', color, pulse: r.fresh && !grey,
+        hoverText: `${r.label}\n${source} · ${r.category.toLowerCase()}` })],
+      ...(r.lon === null ? { mapGap: 'Area-wide CHP advisory. CHP logs these at its own office, so no place is shown.' } : {}),
+      details: [
+        `${source} ${chp ? 'log' : 'incident'} ${r.ref}: ${r.type}.`,
+        chp ? `Logged ${when(Date.parse(r.reportedAt))}, ${r.ageMinutes} min before this check. It leaves the map when CHP closes the log.`
+          : `Alarm ${when(Date.parse(r.reportedAt))}${r.clearedAt ? `; last unit cleared ${when(Date.parse(r.clearedAt))}` : ''}.`,
+        chp ? 'Location is the road and cross street CHP logged.' : 'Point rounded to about a city block; the address is not published.',
+        CALLS_NOTE] };
+  });
+  const n = c => rows.filter(r => r.category === c).length, live = rows.filter(r => r.source === 'chp').length;
+  const fireNewest = Date.parse(d.sources.fire.newest ?? '');
+  const checked = Math.max(...['chp', 'fire'].map(k => Date.parse(d.sources[k].checkedAt ?? '')).filter(Number.isFinite), -Infinity);
+  return [{ ...base, id: 'calls', name: 'Storm calls for service', review: problems.length > 0,
+    change: [...CALL_CATEGORIES.filter(n).map(c => `${n(c)} ${c.toLowerCase()}`), `${live} live CHP`, `${rows.length - live} Fresno Fire (7 days)`].join(' · ') + (problems.length ? ' · ' + problems.join(' · ').toLowerCase() : ''),
+    time: Number.isFinite(checked) ? checked : null, timeLabel: 'Calls checked', quality: problems.join(' · ') || 'Public dispatch records',
+    nextAction: live ? 'Open the live CHP calls first; Fresno Fire calls show where the last storm hit.' : 'No live CHP storm calls; Fresno Fire calls show where the last storm hit.',
+    features: out.flatMap(r => r.features),
+    details: [`${live} storm-related calls on CHP's live Fresno log and ${rows.length - live} Fresno Fire storm calls in the last 7 days.`,
+      `Fresno Fire posts calls about a day late; newest posted call ${when(fireNewest)}.`,
+      ...(d.sources.fire.possiblyTruncated ? ['The Fresno Fire query hit its record limit; older calls may be missing.'] : []),
+      'Colours: blue flooding · green trees & debris · yellow wires & power · red water rescue · orange road closed · slate weather. Grey when a source check is overdue. New CHP calls pulse on the 3D map.',
+      CALL_COVERAGE, CALLS_NOTE] }, ...out];
 }
