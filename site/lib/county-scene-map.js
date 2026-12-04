@@ -85,7 +85,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     }
     for (const f of context.burnScars?.features ?? []) polygon(f.geometry, 'rgba(205,169,134,.07)', '#cda986', 1.5, [2, 2]);
     // Utility lines and substations (planning reference): violet, SCE dashed, substations as small rings.
-    if (lines) for (const f of context.powerNetwork?.features ?? []) {
+    for (const f of context.powerNetwork?.features ?? []) {
       const p = f.properties || {};
       if (f.geometry?.type === 'Point') {
         const [x, y] = project(...f.geometry.coordinates);
