@@ -7,6 +7,9 @@ import { DRAINAGE_MAX_AGE } from "./drainage-model.js";
 import { powerScope } from "./power-geometry.js";
 import { fresh } from "./source-health-model.js";
 
+/** Shown wherever a pump's readiness would be when the setting is off. */
+export const READINESS_OFF_LABEL = "Readiness checks off";
+
 export const DRAINAGE_RADII = Object.freeze([250, 500, 1000]);
 
 const geo = (g) => Number.isFinite(g?.x) ? { type: "Point", coordinates: [g.x, g.y] }
@@ -53,9 +56,11 @@ export function drainageTrace(id, record, result, { start = null } = {}) {
 /** Classic's per-pump drainage review (utility power, WPC rainfall at the pump, owner readiness and assigned
  * follow-ups), as one private queue. Explainable cues only; no risk score. Roads and facilities near a pump are in
  * Details as Nearby concerns. @param {{pumps:{id:string,record:object}[], power:object|null, rain:object|null,
- * readiness:object|null, inventoryChecked:number|null, rainMaxAge?:number, qpfMaxAge?:number}} input
- * Rain freshness matches Classic: the check within 7 minutes, the WPC issue within 24 hours. */
-export function drainageQueue({ pumps, power, rain, readiness, inventoryChecked, rainMaxAge = 420000, qpfMaxAge = 24 * 3600000 }, now = Date.now()) {
+ * readiness:object|null, readinessOff?:boolean, inventoryChecked:number|null, rainMaxAge?:number, qpfMaxAge?:number}} input
+ * Rain freshness matches Classic: the check within 7 minutes, the WPC issue within 24 hours.
+ * readinessOff: the county has turned pump readiness checks off in this browser, so owner readiness and assigned
+ * follow-ups are neither cues nor gaps; power and rainfall cues are unchanged. */
+export function drainageQueue({ pumps, power, rain, readiness, readinessOff = false, inventoryChecked, rainMaxAge = 420000, qpfMaxAge = 24 * 3600000 }, now = Date.now()) {
   const inventoryCurrent = Number.isFinite(inventoryChecked) && fresh(inventoryChecked, DRAINAGE_MAX_AGE, now);
   const cycle = rain?.cycle, rainCurrent = !!cycle && !rain.error && fresh(rain.checked, rainMaxAge, now) && fresh(cycle.issue, qpfMaxAge, now) && cycle.end > now && cycle.hours === 72;
   const contours = rainCurrent ? (rain.features || []).map((f) => ({ value: f.value, scope: powerScope(f.geometry) })) : [];
@@ -64,15 +69,16 @@ export function drainageQueue({ pumps, power, rain, readiness, inventoryChecked,
   const rows = pumps.map(({ id, record }) => {
     const p = assessed.get(record.key);
     if (!p) return null;
-    const tasks = pumpTasks(record, readiness, p.readiness.event, now);
+    const tasks = readinessOff ? { rows: [] } : pumpTasks(record, readiness, p.readiness.event, now);
+    const readinessReview = !readinessOff && p.readinessReview;
     const taskReview = tasks.rows.some((t) => t.active || t.needsReview);
     const rainfall = rainCurrent && p.maximum !== null && p.maximum > 0;
-    const review = p.powerRain || p.review || p.readinessReview || taskReview || rainfall;
+    const review = p.powerRain || p.review || readinessReview || taskReview || rainfall;
     const change = p.powerRain ? "Pump power concern + forecast rain: verify timing and backup"
-      : p.review ? "Pump power needs verification" : p.readinessReview ? "Backup readiness needs follow-up"
+      : p.review ? "Pump power needs verification" : readinessReview ? "Backup readiness needs follow-up"
       : taskReview ? "Assigned follow-up needs review" : rainfall ? "Forecast rain at the pump: verify readiness" : "No current drainage cue";
-    return { id, name: record.name.replace(/ · record \d+$/, ""), review, change, powerRain: p.powerRain, power: p.review, readiness: p.readinessReview, rainfall,
-      maximum: p.maximum, label: p.label, readinessLabel: p.readiness.label, tasks: tasks.rows.length, overdue: tasks.rows.filter((t) => t.overdue).length,
+    return { id, name: record.name.replace(/ · record \d+$/, ""), review, change, powerRain: p.powerRain, power: p.review, readiness: readinessReview, rainfall,
+      maximum: p.maximum, label: p.label, readinessLabel: readinessOff ? READINESS_OFF_LABEL : p.readiness.label, tasks: tasks.rows.length, overdue: tasks.rows.filter((t) => t.overdue).length,
       timing: p.reviews.map((m) => `${m.row.utility} ${m.row.name} · ${m.timing.label}`) };
   }).filter(Boolean).sort((a, b) => Number(b.powerRain) - Number(a.powerRain) || Number(b.power) - Number(a.power)
     || Number(b.rainfall) - Number(a.rainfall) || Number(b.readiness) - Number(a.readiness) || Number(b.review) - Number(a.review) || a.name.localeCompare(b.name));
@@ -80,7 +86,7 @@ export function drainageQueue({ pumps, power, rain, readiness, inventoryChecked,
     ...(!inventoryCurrent ? ["Pump inventory retrieval is overdue; reload authorized sites."] : []),
     ...(!rainCurrent ? [rain?.error || "WPC rainfall at pumps is unavailable or overdue; rainfall cues are off."] : []),
     ...(!power ? ["Utility outage records have not loaded; power is unassessed."] : power.error ? [`Utility records: ${power.error}.`] : []),
-    ...(!readiness?.connected ? [readiness?.error || "Private readiness and assignments are not connected."] : []),
+    ...(!readinessOff && !readiness?.connected ? [readiness?.error || "Private readiness and assignments are not connected."] : []),
   ];
   return { rows, gaps, cycle: rainCurrent ? cycle : null, review: rows.filter((r) => r.review).length };
 }

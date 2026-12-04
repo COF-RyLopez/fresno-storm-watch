@@ -75,3 +75,16 @@ Acceptance still required before operational use
 
 Rollback: redeploy 0.42.0. Appended exercise records remain private in AGOL;
 no source-layer edits or data migrations are required.
+
+Turning it off (Command)
+Account > Settings > "Pump readiness checks" turns the feature off in that
+browser (saved as frog-pump-readiness=off). Pump details drop the Backup
+readiness and follow-ups section, the drainage review stops counting readiness
+and assignments as cues or gaps, and the nearby-sites list says "Readiness
+checks off". Power, rainfall and drainage traces are unchanged. Saved AGOL
+records are not touched. On by default.
+
+Live records: there is no production readiness layer yet. Every EOC view in
+site/eoc-config.js, including the checklist views this reads, is an exercise
+view (scope fmfcd-pump-readiness-exercise). County GIS / FMFCD must create
+production read / add-only views before the config can point at live records.

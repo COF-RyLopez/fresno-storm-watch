@@ -94,6 +94,11 @@ let powerNetworkPreference = false,
   powerNetworkLoading: Promise<void> | undefined,
   powerLines: any = null, powerLinesVersion = 0, powerLinesFor: [any, string | null] | null = null;
 let cameraView: { id: string; stop: () => void } | undefined;
+// Pump readiness checks (owner backup confirmations and follow-up assignments) can be turned off per browser,
+// for a county that does not run that workflow. On by default; power, rainfall and drainage traces are unaffected.
+const PUMP_READINESS_KEY = "frog-pump-readiness";
+let pumpReadinessEnabled = true;
+try { pumpReadinessEnabled = localStorage.getItem(PUMP_READINESS_KEY) !== "off"; } catch { /* Storage can be disabled; stays on. */ }
 const referenceTools = moduleAt("command-reference");
 let referenceMatches: any[] = [],
   referenceResults = new Map<string, Concern>(),
@@ -167,7 +172,7 @@ const assets = (await moduleAt("command-assets")).createCommandAssets({
     if (s.concerns !== authorizedSites) drainageTraces.clear();
     authorizedSites = s.concerns;
     inventoryChecked = s.concerns.length ? Date.now() : null;
-    if (assets.pumps().length) { void readiness(); scheduleDrainageRain(0); }
+    if (assets.pumps().length) { if (pumpReadinessEnabled) void readiness(); scheduleDrainageRain(0); }
     refreshDrainageQueue(false);
     if (
       privateSelection?.kind !== "report" &&
@@ -773,7 +778,7 @@ function renderEvidence() {
   if (c.kind === "power-line" && c.networkGeometry) out.append(nearbySection([c.networkGeometry]));
   if (c.forecastReview) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
-  if (c.private && c.kind === "pump") out.append(readinessSection(c), drainageSection(c));
+  if (c.private && c.kind === "pump") out.append(...(pumpReadinessEnabled ? [readinessSection(c)] : []), drainageSection(c));
   if (c.trigger?.lines.length) {
     const trigger = el("section", undefined, "next-step");
     trigger.append(el("h3", "Why this needs attention"));
@@ -1270,7 +1275,7 @@ async function initializeAuth() {
           if (!s) clearPrivateContext();
           assets.connect(s);
           authSession = s;
-          readinessController?.setSession(s);
+          if (pumpReadinessEnabled) readinessController?.setSession(s);
           if (s)
             void privateController
               .connect(s)
@@ -1352,6 +1357,8 @@ $("explore-burn-scars").onclick = () => {
 $<HTMLInputElement>("show-burn-scars").onchange = () => {burnContextPreference=$<HTMLInputElement>("show-burn-scars").checked;updateMap();};
 $<HTMLInputElement>("show-flood-zones").onchange = () => setFloodZones($<HTMLInputElement>("show-flood-zones").checked);
 $<HTMLInputElement>("show-power-network").onchange = () => setPowerNetwork($<HTMLInputElement>("show-power-network").checked);
+$<HTMLInputElement>("pump-readiness-enabled").onchange = () => setPumpReadiness($<HTMLInputElement>("pump-readiness-enabled").checked);
+renderPumpReadinessSetting();
 $("explore-flood-zones").onclick = () => {
   setFloodZones(true);
   pane("map");
@@ -1449,6 +1456,26 @@ function renderPowerNetworkNote() {
     : powerNetwork ? `${powerNetwork.collection.features.length.toLocaleString("en-US")} published lines, circuits and substations · snapshot ${date(Date.parse(powerNetwork.generatedAt))}. Violet: PG&E solid, SCE dashed; grey: source failed or overdue.${powerNetworkProblems(powerNetwork.problems)} ${powerLines?.counts ? ` On the 3D map, lines glow where no published outage covers them${powerLines.counts.off ? `; ${powerLines.counts.off} line section${powerLines.counts.off === 1 ? " is" : "s are"} dark inside a published outage or PSPS shutoff area` : ""}${powerLines.counts.watch ? `; ${powerLines.counts.watch} amber in a PSPS warning area` : ""}. That is the utility's published area, not live switching; heights are estimates.` : ""} Line weight is line type, not capacity or operating state.`
     : "";
 }
+function renderPumpReadinessSetting() {
+  $<HTMLInputElement>("pump-readiness-enabled").checked = pumpReadinessEnabled;
+  $("pump-readiness-setting-note").textContent = pumpReadinessEnabled
+    ? "Pump details show owner backup confirmations and follow-up assignments, and the drainage review counts them."
+    : "Off in this browser. Pump details and the drainage review leave out backup confirmations and follow-ups; saved records are kept.";
+}
+function setPumpReadiness(on: boolean) {
+  pumpReadinessEnabled = on;
+  try { localStorage.setItem(PUMP_READINESS_KEY, on ? "on" : "off"); } catch { /* Applies to this page only. */ }
+  if (on) { if (readinessController) readinessController.setSession(authSession); else if (assets.pumps().length) void readiness(); }
+  else {
+    // Drop the private store and stop the minute refresh; the controller only polls with a session.
+    readinessController?.setSession(null);
+    pumpReadinessState = null;
+    repaintReadiness = null;
+  }
+  renderPumpReadinessSetting();
+  refreshDrainageQueue();
+  if (privateSelection?.kind === "pump") { lastEvidence = ""; renderEvidence(); }
+}
 async function readiness() {
   if (!readinessController) {
     const { createPumpReadiness } = await moduleAt("pump-readiness-ui");
@@ -1479,11 +1506,12 @@ function refreshDrainageQueue(render = true) {
   if (pumps.length) {
     void moduleAt("command-drainage").then(tools => {
       const q: any = tools.drainageQueue({ pumps, power: feeds.power || null, rain: drainageRain || (drainageRainError ? { error: drainageRainError } : null),
-        readiness: pumpReadinessState, inventoryChecked });
+        readiness: pumpReadinessState, readinessOff: !pumpReadinessEnabled, inventoryChecked });
       const site = new Map(authorizedSites.map(c => [c.id, c]));
       drainageReview = { id: "drainage-review", kind: "drainage-review", name: "Drainage review · authorized pumps", private: true, group: 3, review: false,
         change: `${q.review} of ${q.rows.length} pumps have a review cue`, time: inventoryChecked, timeLabel: "Inventory retrieved",
-        quality: q.gaps.length ? "Evidence incomplete · " + q.gaps.length + " gap" + (q.gaps.length === 1 ? "" : "s") : "Utility, rainfall, readiness and assignments current",
+        quality: q.gaps.length ? "Evidence incomplete · " + q.gaps.length + " gap" + (q.gaps.length === 1 ? "" : "s")
+          : pumpReadinessEnabled ? "Utility, rainfall, readiness and assignments current" : "Utility and rainfall current · readiness checks off",
         nextAction: "Planning / Operations: confirm FMFCD pump operation, backup power and lead time before recommending prepositioning.",
         features: q.rows.filter((r: any) => r.review).flatMap((r: any) => (site.get(r.id)?.features || []).filter(f => !String(f.id).includes(":drain:"))),
         evidence: [], links: [],
@@ -1613,7 +1641,7 @@ function nearbySection(geometries: any[]) {
       return;
     }
     const found: any = tools.nearbySites(geometries, sites, { miles: nearbyMiles });
-    const drainage = pumpReadinessState?.connected ? await moduleAt("command-drainage") : null;
+    const drainage = pumpReadinessEnabled && pumpReadinessState?.connected ? await moduleAt("command-drainage") : null;
     const groups: [string, string][] = [["pump", "FMFCD existing pumps"], ["asset", "County facilities"]];
     for (const [kind, title] of groups) {
       const g = found[kind];
@@ -1625,7 +1653,8 @@ function nearbySection(geometries: any[]) {
         let note = "";
         if (kind === "pump") {
           const record = assets.pumpRecord(r.id);
-          note = drainage && record ? (drainage.pumpSummary(record, pumpReadinessState) as any).readiness.label : "Readiness not loaded";
+          note = !pumpReadinessEnabled ? "Readiness checks off"
+            : drainage && record ? (drainage.pumpSummary(record, pumpReadinessState) as any).readiness.label : "Readiness not loaded";
         } else note = r.concern.details?.find((d: string) => d.startsWith("Department")) || r.concern.change;
         row.append(button(`${r.name} · ${tools.mileLabel(r.distance)}`, () => select(r.id)), document.createTextNode(` · ${note}`));
         body.append(row);
