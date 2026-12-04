@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -461,7 +461,8 @@ export function createCommandFeeds({
     dwrCatalog,
     dwrData = null,
     dwrChecked = null,
-    wazeSnapshot = null;
+    wazeSnapshot = null,
+    callsSnapshot = null;
   const read = async (name) => {
     const r = await fetchImpl(new URL("data/" + name, baseUrl), {
       credentials: "omit",
@@ -608,6 +609,24 @@ export function createCommandFeeds({
           const message = error.name === "TimeoutError" ? "Waze snapshot request timed out" : error.message || "Waze snapshot unavailable";
           // Keep the last good snapshot, marked as retained and greyed.
           if (alive) sources.waze = wazeConcerns(wazeSnapshot, { error: message });
+          throw Error(message);
+        }
+      }),
+      job("Storm calls for service", async () => {
+        try {
+          const r = await fetchImpl(new URL("data/" + CALLS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+          // 404: the collector has not published yet. Say so; never "no calls".
+          if (r.status === 404) callsSnapshot = null;
+          else if (!r.ok) throw Error(`Calls snapshot HTTP ${r.status}`);
+          else {
+            const next = await r.json();
+            callConcerns(next);
+            callsSnapshot = next;
+          }
+          if (alive) sources.calls = callConcerns(callsSnapshot);
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "Calls snapshot request timed out" : error.message || "Calls snapshot unavailable";
+          if (alive) sources.calls = callConcerns(callsSnapshot, { error: message });
           throw Error(message);
         }
       }),

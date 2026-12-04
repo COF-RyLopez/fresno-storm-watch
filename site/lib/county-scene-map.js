@@ -186,7 +186,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   });
   const stemTex = color => texture(`stem:${color}`, c => { c.width = 16; c.height = 72; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(6.5, 0, 3, 64); g.beginPath(); g.arc(8, 64, 7, 0, 7); g.fill(); });
   const pulseRing = color => texture(`pulse:${color}`, c => { c.width = c.height = 128; const g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 52, 0, 7); g.lineWidth = 9; g.strokeStyle = color; g.stroke(); });
-  let pulses = [];
+  let pulses = [], callPulses = [];
   /** @type {{sprite: THREE.Sprite, lon: number, lat: number, px: number, lift: number, record?: object, minDistance?: number}[]} */
   let placed = [];
   function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false }) {
@@ -200,7 +200,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   }
   function rebuildMarkers() {
     for (const m of placed) { markers.remove(m.sprite); m.sprite.material.dispose(); }
-    placed = [];
+    placed = []; callPulses = [];
     for (const f of records.features) {
       const p = f.properties || {};
       for (const [lon, lat] of points(f.geometry)) {
@@ -214,6 +214,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         else if (p.kind === 'road') marker(cross(p.color || '#ff8a3d'), lon, lat, { px: 20, record: p, order: 1 });
         else marker(dot(p.color || '#9fb3bd', p.kind === 'facility' ? 5 : 7), lon, lat, { px: 18, record: p, order: 1 });
         if (!p.gaugeDisplay && p.name && p.kind !== 'gauge') marker(label(p.name, '#eef8ff', 12), lon, lat, { px: 20, anchor: [0.5, 1.4], record: p, maxDistance: 45_000 });
+        // A new call (e.g. a CHP storm call under 30 min old) rings in its own colour until it ages out.
+        if (p.pulse && /^#/.test(p.color || '')) callPulses.push(marker(pulseRing(p.color), lon, lat, { px: 18, order: 0 }));
       }
       // Lines and polygons are draped; give lines a label anchor at their middle for close views
       if (p.kind === 'nws-corridor' && p.citation) { const path = paths(f.geometry)[0]; if (path) { const [lon, lat] = path[path.length >> 1]; marker(label(p.citation, '#bfe8f2', 11), lon, lat, { px: 20, maxDistance: 120_000 }); } }
@@ -293,6 +295,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   county.onFrame(now => {
     const t = reduced() ? 0.35 : (now % 1800) / 1800;
     for (const m of pulses) { m.sprite.material.opacity = 1 - t; m.px = 30 + 60 * t; }
+    // Call rings: staggered by position so a cluster ripples instead of blinking in step; static under reduced motion.
+    for (const m of callPulses) { const u = reduced() ? 0.35 : ((now + (m.lon * 7919 + m.lat * 104729) % 1 * 2400) % 2400) / 2400; m.sprite.material.opacity = 0.9 * (1 - u); m.px = 14 + 34 * u; }
   });
   county.onFrame(now => {
     if (!tween) return;

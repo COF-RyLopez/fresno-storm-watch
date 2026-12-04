@@ -82,6 +82,10 @@ jobs:
           WAZE_FEED_URL: ${{ secrets.WAZE_FEED_URL }}
           WAZE_PUBLISH: ${{ vars.WAZE_PUBLISH }}
         run: npm run collect:waze -- --published
+      - name: Collect public CHP and Fresno Fire storm calls for service
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: npm run collect:calls -- --published
       - name: Prepare regional public HRRR winds and gusts
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         timeout-minutes: 8

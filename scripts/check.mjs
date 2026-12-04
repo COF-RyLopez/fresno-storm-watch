@@ -14,6 +14,7 @@ import {validateWindSnapshot} from '../site/lib/weather-model.js';
 import {validateAreaConcerns} from '../site/lib/area-concern-model.js';
 import {siteJson} from './lib/snapshot-io.mjs';
 import {validateWazeSnapshot} from '../site/lib/waze-model.js';
+import {validateCallsSnapshot} from '../site/lib/calls-model.js';
 
 const root = new URL('../', import.meta.url);
 for (const folder of ['site/', 'site/lib/', 'site/lib/county3d/', 'scripts/', 'scripts/lib/', 'services/scenarios/', 'services/pages-dispatch/']) {
@@ -50,6 +51,8 @@ validatePowerSnapshot(await siteJson('power-latest.json'));
 validateWindSnapshot(await siteJson('wind-latest.json'));
 // Optional partner snapshot: absent unless WAZE_PUBLISH is 'true' in the Pages run.
 try{validateWazeSnapshot(await siteJson('waze-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
+// Calls snapshot: written by the Pages run, absent in a fresh checkout.
+try{validateCallsSnapshot(await siteJson('calls-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 const areaSettings=await siteJson('river-areas.json');
 assert.equal(planningPoints(areaSettings,watch.stations,reservoirSettings.stations).length,12);
 const areaConcerns=await siteJson('area-concerns.json'),windSettings=await siteJson('wind-watchlist.json');
