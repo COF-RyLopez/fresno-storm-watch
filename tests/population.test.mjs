@@ -66,7 +66,7 @@ test('geometry calculation measures fractional areas, discards touches and cance
   await assert.rejects(calculateZonePopulation({geometry:{}},{rows:[{...rows[0],geometry:{area:0}}]},operators),/usable area/);
 });
 test('population addition keeps an anonymous read-only surface and source distinctions',async()=>{
-  const html=await readFile(new URL('../site/index.html',import.meta.url),'utf8'),ui=await readFile(new URL('../site/lib/population-ui.js',import.meta.url),'utf8');
+  const html=await readFile(new URL('../site/classic.html',import.meta.url),'utf8'),ui=await readFile(new URL('../site/lib/population-ui.js',import.meta.url),'utf8');
   for(const id of ['population-watch','population-evidence','population-density-key','population-share','population-inspect'])assert(html.includes(`id="${id}"`));
   assert(!/localStorage|sessionStorage|applyEdits|addFeatures|updateFeatures|clientSecret|accessToken/.test(ui));
   assert(html.includes('2020 block-based zone estimates and newer ACS tract estimates are separate datasets'));

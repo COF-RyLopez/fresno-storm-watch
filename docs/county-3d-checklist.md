@@ -12,7 +12,7 @@ The bigger move is to **swap defaults** rather than delete: make the 3D map the 
 
 Two reasons not to start deleting:
 
-1. **Classic Storm Watch is still the front door.** The site root (`site/index.html`) is the classic ArcGIS app, and it holds about 15 tool areas Command does not have yet (list below). Removing it would remove those tools.
+1. **Command is the front door (root swap PR).** The site root (`site/index.html`) now opens Command; the classic ArcGIS app moved to `site/classic.html`, and it still holds about 15 tool areas Command does not have yet (list below). Removing it would remove those tools.
 2. **Command's 3D map has no safety net yet.** It is behind `?renderer=three`, has not had staff acceptance on county machines, and nothing falls back to MapLibre if WebGL fails on a machine.
 
 ## Pages
@@ -20,7 +20,7 @@ Two reasons not to start deleting:
 | Page | Map today | 3D status | Recommendation | What has to be true first |
 |---|---|---|---|---|
 | Command (`command/`) | three.js default on desktops; MapLibre on phones, without WebGL2, on 3D failure, and at `?renderer=maplibre` | Most of the map interface done (see checklist) | **Default swapped** (PR #165) | fps check during weather playback, staff acceptance on county desktops |
-| Classic Storm Watch (`index.html`, site root) | ArcGIS MapView/SceneView + MapLibre | Not ported (by design: its useful layers move into Command) | **Keep for now.** Later: make Command the site root and delete classic | Every item in "Classic-only tools" is in Command or deliberately dropped |
+| Classic Storm Watch (`classic.html`; the site root now opens Command) | ArcGIS MapView/SceneView + MapLibre | Not ported (by design: its useful layers move into Command) | **Keep for now.** Command is now the site root (root swap PR); delete classic later | Every item in "Classic-only tools" is in Command or deliberately dropped |
 | Flood scenarios, 3D (`flood-scenario-3js.html`) | three.js | Done | Keep, it is the 3D flood view | |
 | Flood scenarios, 2D (`flood-scenario.html`) | ArcGIS MapView | 2D by design | **Keep** as the phone / weak-GPU fallback | |
 | ~~Flood scenarios, ArcGIS 3D (`flood-scenario-3d.html`)~~ | — | Superseded | **Removed** (PR #164, Ryan's okay 2026-11-28), no redirect | |

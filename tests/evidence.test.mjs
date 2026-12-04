@@ -26,7 +26,7 @@ function setup(){
   return {nodes,panes,doc,media,controller,changes,flush};
 }
 test('supporting evidence uses real dock panels with no modal or popup presentation',async()=>{
-  const html=await readFile(new URL('../site/index.html',import.meta.url),'utf8');
+  const html=await readFile(new URL('../site/classic.html',import.meta.url),'utf8');
   assert(!html.includes('<calcite-dialog'));
   for(const id of ['hanford-dialog','river-dialog','release-trend-dialog','source-health-dialog','road-dialog','power-dialog','facility-dialog'])assert(new RegExp(`<calcite-panel[^>]+id="${id}"[^>]+data-evidence`).test(html),id);
   for(const [pop,btn]of [['map-tools-menu','map-tools-open'],['context-menu','context-open']])assert.match(html,new RegExp(`<calcite-popover id="${pop}" reference-element="${btn}"`),`${pop} opens from its in-map corner button`);
