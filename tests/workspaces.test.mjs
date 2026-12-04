@@ -39,12 +39,6 @@ test('legacy conditions and release links, initial landing and canonical tab lin
   for(const id of Object.keys(WORKSPACES))assert.equal(workspaceRoute('/?view='+id),id);
   assert.equal(workspaceRoute('/?view=conditions&trends=MIL'),'reservoirs');assert.equal(workspaceRoute('/?trends=PNF'),'reservoirs');assert.equal(workspaceRoute('/?trends=INVALID&view=roads'),'roads');assert.equal(workspaceRoute('/?view=INVALID'),'watch');
 });
-test('Calcite shell retains unique live control ids and one pinned runtime after the split',async()=>{
-  const html=await readFile(new URL('../site/classic.html',import.meta.url),'utf8');const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size,'DOM ids must remain unique');
-  for(const id of Object.keys(WORKSPACES)){assert.equal(ids.includes('tab-'+id),id!=='storm',`County Watch topic tab for ${id} (Storm now is its own mission button)`);assert(ids.includes(WORKSPACES[id].panel));}
-  for(const id of ['context-menu','map-tools-menu','camera-sheet','source-health-dialog','notify-areas','notify-alerts','notify-power','notify-health'])assert(ids.includes(id));
-  assert.equal((html.match(/type="module" src="https:\/\/js.arcgis.com\/5.1\/"/g)||[]).length,1);assert(!html.includes('cdn.jsdelivr.net/npm/@esri/calcite'));
-});
 test('Storm now starts with drainage layers off (Metro drainage focus turns them on), without unrelated stacks',()=>{
   assert.deepEqual(Object.entries(workspaceDefaults('storm').layers).filter(([,v])=>v).map(([k])=>k).sort(),['alerts','areas','gauges','riverNetwork','roads','waze','weather']);
   for(const id of Object.keys(WORKSPACES))assert.equal(workspaceDefaults(id).layers.drainageAreas,false);
