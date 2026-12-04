@@ -41,3 +41,12 @@ test('internal panel navigation notifies the owner so footer and animation visib
  layout.pane('details');layout.inspector(false);assert.equal(mobile,'map');
  assert.equal(get('map-panel').hidden,false);
 });
+
+test('map tools drop their labels on compact screens so they do not cover the map',()=>{
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new FakeElement());return nodes.get(id);};
+ let size={width:1920,height:1080};const layout=createCommandLayout({get,viewport:()=>size,resize(){}});
+ layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
+ size={width:390,height:844};layout.pane('map');assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
+ size={width:844,height:390};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
+ size={width:1920,height:1080};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
+});

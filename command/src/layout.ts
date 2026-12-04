@@ -30,6 +30,9 @@ export function createCommandLayout({get=id=>document.getElementById(id)!,viewpo
     get('attention-toggle').toggleAttribute('active',p.attention);
     get('attention-toggle').setAttribute('aria-pressed',String(p.attention));
     get('map-action-bar').setAttribute('layout',size.height<=520?'horizontal':'vertical');
+    // Compact screens get icon-only tools: with labels the bar covered about a third of a 390 px-wide map.
+    const tools=get('map-action-bar');tools.toggleAttribute('expanded',!p.compact);
+    tools.querySelectorAll?.('calcite-action').forEach(a=>a.toggleAttribute('text-enabled',!p.compact));
     resize();
   }
   function choosePane(value:string){pane=value;onPane?.(value);refresh();}
