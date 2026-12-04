@@ -1111,7 +1111,7 @@ function updateMap() {
     return row;
   }));
   if (!$("gauge-colors").childElementCount) {
-    for (const [label,color] of [["Below published threshold","#68bea5"],["Action","#f2d56f"],["Minor flood","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["Unknown / stale","#aab5bf"]]) {
+    for (const [label,color] of [["Below published threshold","#68bea5"],["Action","#f2d56f"],["Minor flood","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
       const item=el("span",undefined,"legend-band"),swatch=el("i",undefined,"legend-swatch");swatch.style.backgroundColor=color;
       item.append(swatch,document.createTextNode(label));$("gauge-colors").append(item);
     }

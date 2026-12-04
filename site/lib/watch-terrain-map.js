@@ -91,8 +91,8 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  map.setFilter('watch-labels',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'gauge']]);
  const pointFilter=map.getFilter('watch-points');map.setFilter('watch-points',['all',pointFilter,['!',['has','gaugeIcon']]]);
  map.addLayer({id:'watch-gauges',type:'symbol',source:'watch-records',filter:['has','gaugeIcon'],layout:{
-  'icon-image':['get','gaugeIcon'],'icon-size':.85,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport',
-  'text-field':['concat',['get','gaugeLabel'],'\n',['get','gaugeId']],'text-size':11,'text-anchor':'top','text-offset':[0,.3],
+  'icon-image':['get','gaugeIcon'],'icon-size':['interpolate',['linear'],['zoom'],7,.95,10,1.1],'icon-allow-overlap':true,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport',
+  'text-field':['step',['zoom'],'',9,['get','gaugeLabel']],'text-size':11,'text-anchor':'top','text-offset':[0,.3],
   'text-max-width':12,'text-optional':true,...(fonts?{'text-font':fonts}:{})},
   paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
  const gaugeImages=new Map();

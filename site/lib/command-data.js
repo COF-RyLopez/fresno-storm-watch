@@ -175,7 +175,7 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
     );
     feature.id = "gauge:" + g.station.id;
     Object.assign(feature.properties,{gaugeId:g.station.id,gaugeDisplay:display,
-      gaugeLabel:display.mapLabel,readout:display.readout,hoverText:display.hoverText});
+      gaugeLabel:display.shortName,readout:display.readout,hoverText:display.hoverText});
     return feature;
   });
   for (const r of input.reservoirSettings.stations)

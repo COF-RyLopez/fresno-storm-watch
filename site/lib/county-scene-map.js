@@ -208,8 +208,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
           const key = 'gauge:' + JSON.stringify(p.gaugeDisplay);
           let t = textures.get(key);
           if (!t) { const img = gaugeIcon(p.gaugeDisplay), c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; textures.set(key, t); }
-          marker(t, lon, lat, { px: 42, anchor: [0.5, 0], record: p, order: 3 });
-          if (p.gaugeLabel || p.gaugeId) marker(label(`${p.gaugeLabel ?? ''}\n${p.gaugeId ?? ''}`.trim(), '#eef8ff', 11), lon, lat, { px: 26, anchor: [0.5, 1.05], record: p, maxDistance: 120_000, order: 2 });
+          marker(t, lon, lat, { px: 50, anchor: [0.5, 0], record: p, order: 3 });
+          if (p.gaugeLabel || p.gaugeId) marker(label(p.gaugeLabel || p.gaugeId, '#eef8ff', 11), lon, lat, { px: 26, anchor: [0.5, 1.05], record: p, maxDistance: 120_000, order: 2 });
         } else if (p.kind === 'facility') marker(diamond(p.color || '#b48ce8'), lon, lat, { px: 15, record: p, order: 1 });
         else if (p.kind === 'road') marker(cross(p.color || '#ff8a3d'), lon, lat, { px: 20, record: p, order: 1 });
         else marker(dot(p.color || '#9fb3bd', p.kind === 'facility' ? 5 : 7), lon, lat, { px: 18, record: p, order: 1 });

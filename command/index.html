@@ -249,7 +249,7 @@
                 <dt class="key-road" aria-hidden="true"></dt><dd>Road closure or block</dd>
                 <dt class="key-detour" aria-hidden="true"></dt><dd>Published detour</dd>
                 <dt class="key-facility" aria-hidden="true"></dt><dd>Authorized county facility</dd>
-                <dt class="key-gauge" aria-hidden="true"></dt><dd>Gauge level &amp; trend — tap for readings</dd>
+                <dt class="key-gauge" aria-hidden="true"></dt><dd>River gauge: latest reading, trend arrow, last 24 h line — tap for readings</dd>
               </dl>
               <label><input id="show-burn-scars" type="checkbox"> Recent fire perimeters</label>
               <label><input id="show-flood-zones" type="checkbox"> FEMA flood zones (planning reference)</label>
@@ -263,7 +263,7 @@
                 <div id="gauge-colors"></div>
                 <p>Dashed light outlines: county boundaries. Thin pale outlines: incorporated cities. Tan outlines: recent fire perimeters, not burn severity or debris-flow inundation.</p>
                 <p id="context-note"></p>
-                <p>Filled column and solid line: last observation against published levels. Colored ticks: published thresholds. Hollow diamond: forecast high. Arrow: observed trend. Clock: stale or unavailable reading. Dashed column with ?: no threshold scale. Each station has its own display scale; this is not river capacity or water depth.</p>
+                <p>Each gauge card shows the latest stage (ft) or flow (cfs), an arrow for the observed 3 h trend (up rising, down falling, sideways steady) and a line of the last 24 hours. Blue outline: current reading, but NWS publishes no flood stages for this gauge (true of every Fresno-area gauge today). Green outline: below published flood stages. A solid yellow, orange, red or purple card: at action, minor, moderate or major flood stage, with dashed lines on the 24 h line where those stages fall. Grey dashed card with a clock: the last reading is old. Grey dashed card “No data”: the gauge is not reporting. The 24 h line uses each station's own scale; it is not river capacity or water depth.</p>
               </calcite-block>
               <calcite-block collapsible heading="Station readings">
               <div id="gauge-readings"></div>

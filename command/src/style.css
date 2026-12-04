@@ -685,7 +685,7 @@ summary {
 .key-road { border-top:3px solid #f4a261; }
 .key-detour { border-top:3px dashed #67b7b0; }
 .key-facility { width:9px!important; height:9px; background:#cfe6ee; transform:rotate(45deg); margin:0 2px!important; }
-.key-gauge { height:14px; width:8px!important; border:1px solid #d4e5ec; background:linear-gradient(to top,#69afa9 50%,transparent 50%); }
+.key-gauge { height:12px; width:18px!important; border:2px solid #6cc3e6; border-radius:4px; background:#13232b; }
 #weather-legend .legend-band { white-space:nowrap; }
 #weather-controls button calcite-icon { pointer-events:none; }
 #gauge-colors { display:flex; flex-wrap:wrap; gap:6px 10px; margin:10px 0; }
