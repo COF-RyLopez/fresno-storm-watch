@@ -50,4 +50,10 @@ test('the private drainage queue reuses Classic pump review cues and ranks power
   // Without rain or readiness the queue says so instead of reading as clear.
   const gaps=drainageQueue({pumps,power:d.power,rain:null,readiness:null,inventoryChecked:now},now).gaps.join(' ');
   assert.match(gaps,/rainfall/i);assert.match(gaps,/readiness/i);
+  // With readiness checks turned off, readiness is neither a gap nor a cue; power and rainfall cues stay.
+  const off=drainageQueue({pumps,power:d.power,rain:{...d.rain,checked:now},readiness:null,readinessOff:true,inventoryChecked:now},now);
+  assert.doesNotMatch(off.gaps.join(' '),/readiness/i);
+  assert(off.rows.every(r=>!r.readiness&&r.tasks===0&&r.readinessLabel==='Readiness checks off'));
+  assert(off.rows[0].powerRain&&off.rows[0].review);
+  assert.doesNotMatch(off.rows.map(r=>r.change).join(' '),/Backup readiness needs follow-up|Assigned follow-up/);
 });

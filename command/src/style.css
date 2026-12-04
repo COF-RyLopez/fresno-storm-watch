@@ -211,6 +211,21 @@ small {
   display: block;
   margin-top: 14px;
 }
+.account-panel .setting {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.account-panel > strong ~ strong {
+  display: block;
+  margin-top: 16px;
+}
+.account-panel .setting-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, inherit);
+}
 /* Views: one place to reach every other screen, grouped, each with what it is for. */
 .views-panel {
   width: min(340px, calc(100vw - 24px));
