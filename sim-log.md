@@ -674,3 +674,22 @@ Initial scrub/Next/preparation/fallback cases now31/31 and TypeScript pass. Re-r
 - score:Focused weather64/64 (prior63/63); full Node1210/1210 (prior1207/1207); TypeScript, Command build, import-map consistency and site validation pass. Merge conflict paths2 before/0 after.
 - verdict:Keep reconciliation on PR171 and push for remote verification. Do not merge PR171 into main or deploy. Transfer this local attempt/outcome with prediction provenance when gbrain is reachable.
 
+
+## Problem: undeclared-identifier-ships-to-browser
+
+- domain: fresno-storm-watch
+- root_cause: Node tests and the Command build don't run the 3D drape paint in a browser, and nothing checks site/lib JavaScript for undeclared names, so a stray identifier reaches GitHub Pages and throws on every repaint.
+- symptoms: 2026-12-04 live check in Ryan's Chrome (main 18d1f8a): `ReferenceError: lines is not defined` at site/lib/county-scene-map.js:88 (`if (lines)` before the utility-line loop). Drape stops after FEMA zones and burn scars; county/city outlines, basin and record polygons don't drape on the 3D map. npm test was 1233/1234 green on main apart from a stale import-map hash.
+- status: open
+
+### undeclared-identifier-ships-to-browser A1 — drop the undefined guard (PR 182)
+
+- date: 2026-12-04
+- agent: Claude Code (cloud thread, Storm Watch project); model identity in chat only
+- domain: fresno-storm-watch; branch: claude/project-thread-omu970; fix commit 8c60ad57
+- edit: Remove `if (lines)` so the utility loop runs over `context.powerNetwork?.features ?? []` (null when the layer is off). Rebuild the import map (weather-delivery.html hash).
+- rationale: The guard names nothing in scope; the loop already no-ops without data.
+- predicted_fixed: After deploy, `command/index.html?renderer=three` in Ryan's Chrome shows no console errors on load or with the utility layer on; the Fresno County outline and outage polygons drape; utility lines still draw and pick; npm test 1234/1234.
+- confidence: 0.85
+- status: pending (evaluate on the Mac after PR 182 merges and Pages deploys)
+- note: Gbrain connector sign-in is expired, so no brain take is filed. Transfer this block with its prediction commit when access returns. A follow-up idea (not done): a test that loads site/lib modules through a checker for undeclared names.
