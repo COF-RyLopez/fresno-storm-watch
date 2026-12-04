@@ -13,7 +13,7 @@ const exportsByModule = {
   "command-drainage": ["drainageTrace", "drainageQueue", "pumpSummary"],
   "pump-readiness-ui": ["createPumpReadiness"],
   "power-line-glow": ["powerLineStates"],
-  "command-reference": ["loadFloodZones", "floodZoneSummary", "cameraImageFreshness", "createCameraVideo", "loadPowerNetwork", "powerAreaReview"],
+  "command-reference": ["loadFloodZones", "floodZoneSummary", "cameraImageFreshness", "createCameraVideo", "loadPowerNetwork", "powerAreaReview", "nearbySites", "networkLineConcern", "mileLabel"],
   "command-search": ["createCommandSearch"],
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
   "command-weather-player": ["createForecastPlayback"],

@@ -256,6 +256,59 @@ export async function powerAreaReview(row, { network = null, read = loadPowerBui
     addressed: rows.filter(b => b.addresses.length).length, labels: rows.slice(0, 40).map(b => b.label), release: result?.index?.release, scope: result?.scope } };
 }
 
+/** Distance choices for county sites near a selected utility line, in miles (Classic's set). */
+export const NEARBY_MILES = [0.5, 1, 2, 5];
+const MILE = 1609.344;
+function linePaths(geometry) {
+  if (!geometry) return [];
+  if (Array.isArray(geometry.paths)) return geometry.paths;
+  if (geometry.type === 'LineString') return [geometry.coordinates];
+  if (geometry.type === 'MultiLineString') return geometry.coordinates;
+  return [];
+}
+/** Horizontal metres from a lon/lat point to the nearest segment of any path (local equirectangular; fine at county scale). */
+export function distanceToPaths(point, paths) {
+  const [lon, lat] = point, kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+  let best = Infinity;
+  for (const path of paths) for (let i = 0; i < path.length; i++) {
+    const ax = (path[i][0] - lon) * kx, ay = (path[i][1] - lat) * ky;
+    if (i === 0) { best = Math.min(best, Math.hypot(ax, ay)); continue; }
+    const bx = (path[i - 1][0] - lon) * kx, by = (path[i - 1][1] - lat) * ky, dx = ax - bx, dy = ay - by, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(bx * dx + by * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(bx + t * dx, by + t * dy));
+  }
+  return best;
+}
+/** Authorized pumps and county facilities within `miles` of every published part of a selected line or circuit, nearest
+ * first. Straight-line distance only: never a service territory, an electrical connection or a predicted outage. */
+export function nearbySites(geometries, sites, { miles = 2, limit = 12 } = {}) {
+  const paths = geometries.flatMap(linePaths).filter(p => p.length);
+  const out = { pump: { rows: [], total: 0, loaded: 0 }, asset: { rows: [], total: 0, loaded: 0 }, unknown: 0, paths: paths.length };
+  if (!paths.length) return out;
+  for (const c of sites) {
+    if (!c?.private || !(c.kind in out) || typeof out[c.kind] !== 'object') continue;
+    const group = out[c.kind]; group.loaded++;
+    const at = c.features?.find(f => f.geometry?.type === 'Point')?.geometry.coordinates;
+    if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) { out.unknown++; continue; }
+    const d = distanceToPaths(at, paths);
+    if (d <= miles * MILE) group.rows.push({ id: c.id, name: c.name, distance: d, concern: c });
+  }
+  for (const k of ['pump', 'asset']) { const g = out[k]; g.rows.sort((a, b) => a.distance - b.distance); g.total = g.rows.length; g.rows = g.rows.slice(0, limit); }
+  return out;
+}
+export const mileLabel = m => m < 0.1 * MILE ? '<0.1 mi' : (m / MILE).toFixed(1) + ' mi';
+/** A selected published line or circuit as a Command reference record (built on demand from the loaded network). */
+export function networkLineConcern(network, id) {
+  const f = network?.collection?.features.find(x => x.properties?.id === id && x.geometry?.type !== 'Point');
+  if (!f) return null;
+  const p = f.properties;
+  return { id: 'power-line:' + id, kind: 'power-line', name: p.name, group: 3, review: false,
+    change: 'Published utility line · operating state not shown', time: Date.parse(network.generatedAt) || null, timeLabel: 'Network snapshot',
+    quality: p.color === POWER_NETWORK_COLORS.stale ? 'Source failed or overdue in this snapshot; verify with the utility' : 'Utility publication; planning reference only',
+    nextAction: 'Use the utility outage map for live status.', features: [{ ...f, properties: { ...p, id: 'power-line:' + id, kind: 'power-line-selected' } }],
+    evidence: [], links: [], details: ['Published line geometry, not live switching or a service territory.'], networkGeometry: f.geometry };
+}
+
 // ---------- waterway / irrigation connections ----------
 export const WATERWAY_COLOR = '#8fc7b0';
 const WATERWAY_ANCHOR = { MIL: 'Millerton', PNF: 'Pine Flat', SJMC1: 'Mendota watchpoint' };

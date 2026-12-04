@@ -770,6 +770,7 @@ function renderEvidence() {
   if (c.camera) out.append(cameraSection(c));
   if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
+  if (c.kind === "power-line" && c.networkGeometry) out.append(nearbySection([c.networkGeometry]));
   if (c.forecastReview) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
   if (c.private && c.kind === "pump") out.append(readinessSection(c), drainageSection(c));
@@ -1163,6 +1164,16 @@ async function ensureMap() {
         onInspect: value=>inspector.reading(value),
         onSelect: (p) => {
           if (!p.id) return;
+          if (p.kind === "power-line" && powerNetwork) {
+            const network = powerNetwork;
+            void referenceTools.then(tools => {
+              const line = tools.networkLineConcern(network, p.id) as Concern | null;
+              if (!line) return;
+              referenceResults.set(line.id, line);
+              select(line.id);
+            });
+            return;
+          }
           if (
             [...feeds.reference, ...authorizedSites].some((c) => c.id === p.id)
           )
@@ -1583,6 +1594,57 @@ function forecastSection(f: NonNullable<Concern["forecastReview"]>) {
   section.append(el("p", `${f.window ? `Window ${date(f.window.start)} to ${date(f.window.end)} · ` : ""}${f.checked ? `checked ${date(f.checked)}` : "not checked"}. Forecast samples at named points, not coverage across the reach.`, "quality"));
   return section;
 }
+let nearbyMiles = 2;
+/** County sites near a selected published line or matched circuit (Classic's "Nearby county places"). Straight-line
+ * distance to every published part; never an electrical connection, service territory or predicted outage. */
+function nearbySection(geometries: any[]) {
+  const section = el("section", undefined, "power-nearby");
+  section.append(el("h3", "County sites near this line"));
+  const picker = document.createElement("select");
+  picker.setAttribute("aria-label", "Distance from the selected line");
+  const body = el("div");
+  const paint = async () => {
+    const tools = await referenceTools;
+    body.replaceChildren();
+    const sites = authorizedSites.filter(s => s.private && (s.kind === "pump" || s.kind === "asset"));
+    if (!sites.length) {
+      body.append(el("p", authSession ? "Authorized pumps and county facilities have not loaded yet. Missing records are not zero sites."
+        : "Sign in to list authorized FMFCD pumps and county facilities near this line. Missing records are not zero sites.", "quality"));
+      return;
+    }
+    const found: any = tools.nearbySites(geometries, sites, { miles: nearbyMiles });
+    const drainage = pumpReadinessState?.connected ? await moduleAt("command-drainage") : null;
+    const groups: [string, string][] = [["pump", "FMFCD existing pumps"], ["asset", "County facilities"]];
+    for (const [kind, title] of groups) {
+      const g = found[kind];
+      body.append(el("h4", g.loaded ? `${title} · ${g.total} within ${nearbyMiles} mi` : `${title} · not loaded`));
+      if (g.loaded && !g.total) body.append(el("p", "None in the loaded inventory. Coverage may be incomplete.", "quality"));
+      if (g.total > g.rows.length) body.append(el("p", `Nearest ${g.rows.length} shown. Narrow the distance to see the rest.`, "quality"));
+      for (const r of g.rows) {
+        const row = el("p");
+        let note = "";
+        if (kind === "pump") {
+          const record = assets.pumpRecord(r.id);
+          note = drainage && record ? (drainage.pumpSummary(record, pumpReadinessState) as any).readiness.label : "Readiness not loaded";
+        } else note = r.concern.details?.find((d: string) => d.startsWith("Department")) || r.concern.change;
+        row.append(button(`${r.name} · ${tools.mileLabel(r.distance)}`, () => select(r.id)), document.createTextNode(` · ${note}`));
+        body.append(row);
+      }
+    }
+    body.append(el("p", `Straight-line distance to every published part of the selected line${found.unknown ? `; ${found.unknown} record${found.unknown === 1 ? " has" : "s have"} no usable location` : ""}. Not a service territory, a confirmed electrical connection or a predicted outage.`, "quality"));
+  };
+  for (const miles of [0.5, 1, 2, 5]) {
+    const o = document.createElement("option");
+    o.value = String(miles); o.textContent = `${miles} mile${miles === 1 ? "" : "s"}`; o.selected = miles === nearbyMiles;
+    picker.append(o);
+  }
+  picker.onchange = () => { nearbyMiles = Number(picker.value); void paint(); };
+  const label = el("label", "Distance ");
+  label.append(picker);
+  section.append(label, body);
+  void paint().catch(() => body.replaceChildren(el("p", "The nearby-site check failed; no relationship is shown.", "quality")));
+  return section;
+}
 function powerSection(c: Concern) {
   const section = el("section", undefined, "power-review");
   section.append(el("h3", "Buildings and circuit"));
@@ -1614,6 +1676,7 @@ function powerSection(c: Concern) {
       if (circuit?.state === "matched") {
         result.append(el("p", `Circuit ${circuit.value} (${circuit.sourceField}) · ${circuit.circuits.length} published segment${circuit.circuits.length === 1 ? "" : "s"}${circuit.substations.length ? ` · substation ${circuit.substations[0].name}` : ""}`));
         result.append(el("p", [circuit.reason, circuit.stationNote].filter(Boolean).join(" "), "quality"));
+        result.append(nearbySection(circuit.circuits.map((f: any) => f.geometry)));
       } else if (circuit) result.append(el("p", `Circuit · ${circuit.reason}`, "quality"));
       else if (powerNetworkError) result.append(el("p", `Circuit · ${powerNetworkError}.`, "quality"));
     } catch (e: any) {

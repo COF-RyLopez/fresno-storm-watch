@@ -85,7 +85,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     }
     for (const f of context.burnScars?.features ?? []) polygon(f.geometry, 'rgba(205,169,134,.07)', '#cda986', 1.5, [2, 2]);
     // Utility lines and substations (planning reference): violet, SCE dashed, substations as small rings.
-    for (const f of context.powerNetwork?.features ?? []) {
+    if (lines) for (const f of context.powerNetwork?.features ?? []) {
       const p = f.properties || {};
       if (f.geometry?.type === 'Point') {
         const [x, y] = project(...f.geometry.coordinates);
@@ -338,7 +338,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     return { x: event.clientX - r.left, y: event.clientY - r.top };
   }
   const PRIORITY = { gauge: 0, gust: 1, road: 3, facility: 3 };
-  function recordAt(event) {
+  function recordAt(event, lines = false) {
     screenRay(event);
     const hits = raycaster.intersectObjects(placed.filter(m => m.record && m.sprite.visible).map(m => m.sprite), false);
     if (hits.length) {
@@ -362,6 +362,18 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       }
     }
     if (best) return best.p;
+    // Published utility lines (when shown) are pickable so a line can be selected; outage polygons stay underneath.
+    for (const f of context.powerNetwork?.features ?? []) {
+      const p = f.properties || {};
+      if (p.kind !== 'power-line') continue;
+      for (const path of paths(f.geometry)) for (let i = 1; i < path.length; i++) {
+        const [ax, az, bx, bz] = near(path[i - 1], path[i]), dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+        const dist = Math.hypot(px - ax - t * dx, pz - az - t * dz) / k;
+        if (dist < tolerance && (!best || dist < best.dist)) best = { p, dist };
+      }
+    }
+    if (best) return best.p;
     const inside = (poly) => { let c = false; for (const ring of poly) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c; } return c; };
     const polys = records.features.filter(f => rings(f.geometry).some(inside)).map(f => f.properties || {});
     return polys.sort((a, b) => (PRIORITY[a.kind] ?? 5) - (PRIORITY[b.kind] ?? 5))[0] ?? null;
@@ -372,7 +384,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   canvas.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     preview.remove();
-    const record = recordAt(e);
+    const record = recordAt(e, true);
     if (!record) { const text = cloudAt(); if (text) onInspect?.({ name: 'GOES cloud top', readout: text }); return; }
     if (record.readout) onInspect ? onInspect(record) : null;
     else onSelect(record);
