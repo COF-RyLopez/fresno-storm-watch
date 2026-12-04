@@ -6,7 +6,7 @@ const exportsByModule = {
   "command-assets": ["createCommandAssets"],
   "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],
   "command-gust": ["loadGustForecast", "gustPointFeatures", "loadGustImage"],
-  "command-model": ["createCommandState", "routeState", "advisoryForecastMode", "geometryBounds"],
+  "command-model": ["createCommandState", "routeState", "advisoryForecastMode", "geometryBounds", "nwsBadge"],
   "command-rain": ["createCommandRainDelivery"],
   "command-private": ["createCommandPrivate", "taskRows", "buildCommandBriefing"],
   "command-private-ui": ["mountCommandPrivate"],

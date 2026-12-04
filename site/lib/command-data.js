@@ -26,7 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -460,7 +460,8 @@ export function createCommandFeeds({
     cameraCatalog = null,
     dwrCatalog,
     dwrData = null,
-    dwrChecked = null;
+    dwrChecked = null,
+    wazeSnapshot = null;
   const read = async (name) => {
     const r = await fetchImpl(new URL("data/" + name, baseUrl), {
       credentials: "omit",
@@ -590,6 +591,25 @@ export function createCommandFeeds({
         // Not published yet: say so, never zero plows.
         const next = r.status === 404 ? fleetConcerns(null) : r.ok ? fleetConcerns(await r.json()) : fleetConcerns(null, { error: `Snow fleet unavailable · HTTP ${r.status}` });
         if (alive) sources.fleet = next;
+      }),
+      job("Waze reports", async () => {
+        try {
+          const r = await fetchImpl(new URL("data/" + WAZE_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+          // 404: the county feed is not published (no partner key or WAZE_PUBLISH off). Say so; never "no reports".
+          if (r.status === 404) wazeSnapshot = null;
+          else if (!r.ok) throw Error(`Waze snapshot HTTP ${r.status}`);
+          else {
+            const next = await r.json();
+            wazeConcerns(next);
+            wazeSnapshot = next;
+          }
+          if (alive) sources.waze = wazeConcerns(wazeSnapshot);
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "Waze snapshot request timed out" : error.message || "Waze snapshot unavailable";
+          // Keep the last good snapshot, marked as retained and greyed.
+          if (alive) sources.waze = wazeConcerns(wazeSnapshot, { error: message });
+          throw Error(message);
+        }
       }),
       job("Planning questions", async () => {
         const next = planningQuestionConcerns(await read("planning/questions.json"));

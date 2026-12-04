@@ -1,5 +1,6 @@
 import {powerScope, validPoint} from "./power-geometry.js";
-import {countyGeometry} from "./model.js";
+import {countyGeometry, category} from "./model.js";
+import {phoneAlertSummary} from "./phone-alert-summary.js";
 import {METERS_PER_MILE} from "./nearby-search.js";
 /** Presentation state is memory-only. Refresh never replaces the selected place or camera. */
 export function createCommandState() {
@@ -305,4 +306,16 @@ export function advisoryContext(alert, records) {
     const rank = (r) => r.private ? kinds.length : kinds.indexOf(r.kind);
     return rank(a)-rank(b) || Number(/verification|unverified/i.test(a.quality ?? ""))-Number(/verification|unverified/i.test(b.quality ?? "")) || (b.time ?? 0)-(a.time ?? 0) || a.id.localeCompare(b.id);
   }).slice(0, 24);
+}
+
+/** Classic's phone NWS badge for Command: Fresno County alerts, warnings first, and a gap tone when the NWS check
+ * failed or is older than staleMs (Command refreshes every 5 minutes). Tapping it opens the first warning, else the first alert.
+ * @param {Array<{id:string,name:string,kind:string}>} concerns @param {{checked?:number|null,error?:string|null,now?:number,staleMs?:number}} [state] */
+export function nwsBadge(concerns, {checked = null, error = null, now = Date.now(), staleMs = 420000} = {}) {
+  const alerts = concerns.filter(c => c.kind === "alert"), warnings = alerts.filter(c => category(c.name) === "Warning");
+  const known = Number.isFinite(checked);
+  const summary = phoneAlertSummary(known ? alerts.length : error ? 0 : null,
+    {warnings: warnings.length, error: error && !known ? error : null, stale: known && (!!error || now - checked > staleMs), scope: ""});
+  return {...summary, open: (warnings[0] || alerts[0])?.id ?? null,
+    label: `${summary.text} · Fresno County${error ? " · last check failed: " + error : ""}`};
 }
