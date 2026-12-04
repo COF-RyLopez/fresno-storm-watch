@@ -233,3 +233,29 @@ test('snow fleet: overview with readiness and repair priority, units as records;
   const missing=fleetConcerns(null);
   assert.equal(missing.length,1);assert.match(missing[0].change,/not connected/);assert.doesNotMatch(missing[0].change,/\b0 available/);
 });
+
+test('county sites near a selected line: straight-line distance to every part, nearest first, private records only', async () => {
+  const {nearbySites,networkLineConcern,mileLabel,NEARBY_MILES}=await import('../site/lib/command-reference.js');
+  const site=(id,kind,lon,lat,extra={})=>({id,kind,name:id,private:true,features:lat===null?[]:[{geometry:{type:'Point',coordinates:[lon,lat]}}],...extra});
+  const sites=[site('far','pump',-119.70,36.75),site('near','pump',-119.80,36.75),site('nearer','pump',-119.809,36.75),
+    site('hall','asset',-119.81,36.80),site('nowhere','asset',0,null),site('public','pump',-119.81,36.75,{private:false}),site('queue','drainage-review',-119.81,36.75)];
+  // Two published parts: the second part is what makes "hall" near.
+  const parts=[{type:'LineString',coordinates:[[-119.81,36.74],[-119.81,36.76]]},{paths:[[[-119.82,36.80],[-119.81,36.801]]]}];
+  const r=nearbySites(parts,sites,{miles:1});
+  assert.deepEqual(r.pump.rows.map(x=>x.id),['nearer','near']);
+  assert.equal(r.pump.loaded,3);
+  assert.deepEqual(r.asset.rows.map(x=>x.id),['hall']);
+  assert.equal(r.unknown,1);
+  assert.equal(nearbySites(parts,sites,{miles:1,limit:1}).pump.total,2);
+  assert.equal(nearbySites([],sites).pump.rows.length,0);
+  assert.equal(mileLabel(50),'<0.1 mi');
+  assert.deepEqual(NEARBY_MILES,[0.5,1,2,5]);
+  const network={generatedAt:'2026-12-01T00:00:00Z',collection:{features:[
+    {geometry:{type:'MultiLineString',coordinates:[[[-119.8,36.7],[-119.7,36.7]]]},properties:{id:'pge-1',name:'PG&E circuit · X',kind:'power-line',color:'#b48ce8'}},
+    {geometry:{type:'Point',coordinates:[-119.8,36.7]},properties:{id:'sub-1',kind:'power-substation'}}]}};
+  const c=networkLineConcern(network,'pge-1');
+  assert.equal(c.id,'power-line:pge-1');
+  assert.equal(c.kind,'power-line');
+  assert.equal(c.networkGeometry.type,'MultiLineString');
+  assert.equal(networkLineConcern(network,'sub-1'),null);
+});

@@ -96,8 +96,8 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   'text-max-width':12,'text-optional':true,...(fonts?{'text-font':fonts}:{})},
   paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
  const gaugeImages=new Map();
- const records=['watch-gauges','command-gust-dots','command-gust-labels','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill'];
- const recordAt=point=>map.queryRenderedFeatures(point,{layers:records})[0]?.properties;
+ const records=['watch-power-lines','watch-power-lines-off','watch-gauges','command-gust-dots','command-gust-labels','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill'];
+ const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
  const weatherBefore=style.layers.find(l=>l.type==='line'||l.type==='symbol')?.id;

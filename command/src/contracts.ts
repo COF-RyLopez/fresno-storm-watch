@@ -42,6 +42,7 @@ export interface Concern {
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;
   powerRow?: any;
+  networkGeometry?: any;
   camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
