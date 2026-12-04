@@ -34,8 +34,10 @@ export const FIRE_TYPES=Object.freeze({
 });
 
 // Keywords read from CHP's free-text details. The text itself is never published: it can name people and vehicles.
-const KEYWORDS=[['Water rescue',/\b(water rescue|swift ?water|stranded in (the )?water)\b/i],['Flooding',/\b(flood\w*|standing water|ponding|water (over|across|in) (the )?(rd|road|ln|lns|lanes?|hwy))\b/i],
-  ['Wires & power',/\b(wires?|power ?lines?|poles? down|transformer|arcing|power out(age)?|no power)\b/i],['Trees & debris',/\b(trees?|limbs?|branch(es)?|mud ?slide|rock ?slide|rocks? in|land ?slide|wash ?out|washed out|sinkhole)\b/i]];
+const KEYWORDS=[['Water rescue',/\b(water rescue|swift ?water|stranded in (the )?water)/i],['Flooding',/\b(flood\w*|standing water|ponding|water (over|across|in) (the )?(rd|road|ln|lns|lanes?|hwy))/i],
+  ['Wires & power',/\b(wires?|power ?lines?|poles? down|transformer|arcing|power out(age)?|no power)/i],['Trees & debris',/\b(trees?|limbs?|branch(es)?|mud ?slide|rock ?slide|rocks? in|land ?slide|wash ?out|washed out|sinkhole)/i]];
+/** @param {string} text any call type or description @returns {string|null} storm category named by its words, or null. */
+export const keywordCategory=text=>KEYWORDS.find(([,re])=>re.test(String(text||'')))?.[0]??null;
 /** @param {string} type CHP LogType @param {string[]} details free text @returns {string|null} storm category, or null to drop.
  * Flooding and weather types always count. Hazards, closures, Sig Alerts and dark signals count only when their details name
  * a storm cause; collisions and everything else are dropped (rain raises them, but they are not storm damage). */
