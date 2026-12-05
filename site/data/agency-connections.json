@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "note": "Opt-in agency dispatch layers for Storm Watch Command. Each connected entry holds only an ArcGIS layer link and field names; the agency controls access by sharing the layer. Dispatch systems are from public records and unconfirmed with the agencies.",
+  "agencies": [
+    {"id": "chp-fresno", "name": "CHP Fresno", "covers": "State highways and roads CHP patrols", "dispatch": "CHP CAD", "source": "Public dispatch log, collected every 15 minutes", "state": "public", "connection": null},
+    {"id": "fresno-fire-history", "name": "Fresno Fire (posted records)", "covers": "City of Fresno, posted about a day after the call", "dispatch": "Public ArcGIS incident layer", "source": "Fresno Fire Incident Dashboard layer", "state": "public", "connection": null},
+    {"id": "fresno-pd", "name": "Fresno Police", "covers": "City of Fresno", "dispatch": "Axon Respond (cloud CAD)", "source": "Axon and City of Fresno public announcements", "state": "not-connected", "connection": null},
+    {"id": "fresno-sheriff", "name": "Fresno County Sheriff", "covers": "Unincorporated Fresno County; consortium includes Parlier and Coalinga PD", "dispatch": "Mark43 (cloud CAD/RMS)", "source": "Mark43 press releases", "state": "not-connected", "connection": null},
+    {"id": "fresno-ems-dispatch", "name": "Fresno County EMS Communications Center", "covers": "Ambulance dispatch, Fresno Fire and Clovis Fire dispatch", "dispatch": "CentralSquare", "source": "Madera County CAD-to-CAD item, Sept 2026", "state": "not-connected", "connection": null},
+    {"id": "calfire-fku", "name": "CAL FIRE Fresno-Kings / County Fire", "covers": "State responsibility areas and Fresno County Fire", "dispatch": "Peraton CommandPoint", "source": "Madera County CAD-to-CAD item, Sept 2026", "state": "not-connected", "connection": null},
+    {"id": "clovis-pd", "name": "Clovis Police", "covers": "City of Clovis", "dispatch": "Unknown (own dispatch center)", "source": "City of Clovis", "state": "not-connected", "connection": null}
+  ]
+}

@@ -12,6 +12,8 @@ export interface FeedOptions {
   fetchImpl?: typeof fetch;
   /** "sample" reads the Oct 29 Samsara export instead of the live collector file (?snowfleet=sample). */
   snowFleet?: "live" | "sample";
+  /** County ArcGIS token for agency layers shared with the signed-in account; null when signed out. */
+  getToken?: () => Promise<string | null>;
 }
 export interface TerrainOptions {
   container: string | HTMLElement;
