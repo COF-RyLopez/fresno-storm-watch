@@ -4,13 +4,19 @@ export const GAUGE_STATES=Object.freeze({
  below:{color:'#68bea5',label:'Below published threshold'},
  action:{color:'#f2d56f',label:'At/above action level'},minor:{color:'#f0a25a',label:'Minor flood level'},
  moderate:{color:'#ed7478',label:'Moderate flood level'},major:{color:'#cb96e8',label:'Major flood level'},
- unknown:{color:'#aab5bf',label:'Thresholds unknown'},stale:{color:'#aab5bf',label:'Reading stale / not current'},
+ unknown:{color:'#6cc3e6',label:'No NWS flood stages published (thresholds unknown)'},stale:{color:'#aab5bf',label:'Reading stale / not current'},
  unavailable:{color:'#aab5bf',label:'Reading unavailable'},
 });
 const labels={action:'Action',minor:'Minor flood',moderate:'Moderate flood',major:'Major flood'};
 const stamp=value=>Number.isFinite(value)?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(value):'Time unavailable';
 const known=value=>Number.isFinite(value);
 const round=(value,units)=>Number(value.toFixed(units==='kcfs'?3:2));
+/** Changes smaller than this are gauge noise, not a rise or fall worth an arrow. */
+const steadyBand=(value,units)=>units==='ft'?.05:units==='m'?.015:Math.max(units==='kcfs'?.005:5,.02*Math.abs(value));
+/** Shorter names for map labels; the full name stays in the readout. */
+export const shortGaugeName=name=>String(name||'').replace(/\s*\((?:CA|USGS)\)/g,'').replace(/^North Fork /,'NF ')
+ .replace(/^San Joaquin River/,'San Joaquin R.').replace(/ River\b/,' R.').replace(/ Creek\b/,' Cr.').trim();
+const ageText=hours=>hours<1?'<1 h old':hours<48?`${Math.round(hours)} h old`:`${Math.round(hours/24)} d old`;
 
 function metric(series,point,preferStage=false) {
  if(!series||!point)return null;
@@ -20,7 +26,7 @@ function metric(series,point,preferStage=false) {
 }
 
 /** Compare only the displayed variable in compatible units. The bar is a station scale, never capacity/depth. */
-export function gaugeDisplay(gauge,assessment,station) {
+export function gaugeDisplay(gauge,assessment,station,now=Date.now()) {
  const observed=assessment.observed;
  const m=metric(gauge?.observed,observed,true);
  const value=m&&known(m.value)?m.value:null;
@@ -32,8 +38,16 @@ export function gaugeDisplay(gauge,assessment,station) {
  if(current){
   const prior=gauge.observed.points.filter(p=>p.time<=observed.time-2.5*HOUR&&p.time>=observed.time-4*HOUR&&known(p[m.key])).at(-1);
   if(prior){const delta=round(value-prior[m.key],m.units);trend={delta,hours:(observed.time-prior.time)/HOUR,start:prior.time,
-   direction:delta>0?'rising':delta<0?'falling':'little change'};}
+   direction:Math.abs(delta)<steadyBand(value,m.units)?'little change':delta>0?'rising':'falling'};}
  }
+ // Last 24 h for the map sparkline (the published bundle keeps ~26 h): the shape of the day is useful even when
+ // NWS publishes no flood stages for a station, which is every Fresno-area NWPS gauge today.
+ let recent=null;
+ if(value!==null){
+  const window=gauge.observed.points.filter(p=>p.time<=observed.time&&p.time>=observed.time-24*HOUR&&known(p[m.key]));
+  if(window.length>1){const step=Math.ceil(window.length/32);recent=window.filter((p,i)=>i%step===0||i===window.length-1).map(p=>p[m.key]);}
+ }
+ const age=observed?.time!=null?(now-observed.time)/HOUR:null;
  if(assessment.forecastUsable&&m){
   const points=assessment.future.flatMap(p=>{
    const f=metric(gauge.forecast,p,true);
@@ -59,9 +73,10 @@ export function gaugeDisplay(gauge,assessment,station) {
   ...(scale?[`Station display scale ${riverValue(scale.min,m.units)} to ${riverValue(scale.max,m.units)}; capped at ends. Not capacity or water depth.`]:['No threshold scale available.']),
   `NWS NWPS · ${station.id}`].join('\n');
  return {id:station.id,name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,
-  current,status,color:GAUGE_STATES[status].color,label:qualifier,thresholds,trend,forecast,scale,fraction,readout,
+  current,status,color:GAUGE_STATES[status].color,label:qualifier,thresholds,trend,forecast,scale,fraction,readout,recent,
+  age:age===null?null:Math.round(age*2)/2,shortName:shortGaugeName(gauge?.name||station.name),
   hoverText:[gauge?.name||station.name,reading,qualifier,`Trend · ${trendText}`].join('\n'),
-  mapLabel:`${value===null?'Unknown':riverValue(value,m.units)}${!current?' · stale / unavailable':status==='unknown'?' · thresholds unknown':''}`};
+  mapLabel:`${value===null?'No reading':riverValue(value,m.units)}${value===null?'':!current?` · ${age===null?'stale':ageText(age)}`:trend?` · ${trend.direction==='little change'?'steady':trend.direction}`:''}`};
 }
 
 /** Age retained readings independently of source success. A failed check must not retain a live color. */
@@ -72,46 +87,65 @@ export function refreshGaugeFeatures(features,bundle,config,now=Date.now(),error
   const station=bundle.input.gauges.stations.find(s=>s.id===id);
   if(!station)return feature;
   const entry=bundle.input.entries.find(e=>e.id===id);
-  const display=gaugeDisplay(entry?.gauge,assessGauge(entry?.gauge,config,72,now,error||entry?.error),station);
+  const display=gaugeDisplay(entry?.gauge,assessGauge(entry?.gauge,config,72,now,error||entry?.error),station,now);
   return {...feature,properties:{...feature.properties,color:display.color,gaugeDisplay:display,
-   gaugeLabel:display.mapLabel,readout:display.readout,hoverText:display.hoverText}};
+   gaugeLabel:display.shortName,readout:display.readout,hoverText:display.hoverText}};
  });
 }
 
-/** Compact level column, not a thermometer or a capacity percentage. Screen-facing in 3D. */
+const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+/** Number for the face of the symbol: kcfs reads as cfs, stage keeps two decimals under 10 ft. */
+export function gaugeFace(display){
+ if(display.value===null)return {number:'No data',unit:''};
+ let {value,units}=display;if(units==='kcfs'){value*=1000;units='cfs';}
+ const digits=units==='cfs'?0:Math.abs(value)<10?2:1;
+ return {number:new Intl.NumberFormat('en-US',{maximumFractionDigits:digits,minimumFractionDigits:digits}).format(value),unit:units};
+}
+const FLOOD=new Set(['action','minor','moderate','major']);
+function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+
+/** Gauge card, screen-facing in 3D and on the 2D map: the reading, a trend arrow and the last 24 h at a glance.
+ * Border/fill colour = NWS flood category when one is published (fill turns solid at action and above); river blue
+ * when the gauge is current but NWS publishes no flood stages; grey and dashed when the reading is old or missing.
+ * Drawn at 2x (132x92), so it is 66x46 CSS px with a pointer to the station at the bottom centre. */
 export function gaugeIcon(display,createCanvas=()=>document.createElement('canvas')) {
- const canvas=createCanvas();canvas.width=100;canvas.height=100;
+ const canvas=createCanvas();canvas.width=132;canvas.height=92;
  const c=canvas.getContext('2d');if(!c)throw Error('Gauge symbol rendering unavailable');
- const x=50,top=10,bottom=78,width=32,left=x-width/2;
- c.lineWidth=2.5;c.strokeStyle=display.current?'#dce9ed':'#aab5bf';c.fillStyle='#19292f';
- c.fillRect(left,top,width,bottom-top);
- if(display.fraction===null)c.setLineDash([5,4]);
- c.strokeRect(left,top,width,bottom-top);c.setLineDash([]);
- // The short locator points to the station; the column is a flat map symbol, not 3D water.
- c.fillStyle='#19292f';c.beginPath();c.moveTo(x-6,bottom+5);c.lineTo(x,bottom+17);c.lineTo(x+6,bottom+5);c.closePath();c.fill();
- c.strokeStyle='#dce9ed';c.beginPath();c.moveTo(x-6,bottom+5);c.lineTo(x,bottom+17);c.lineTo(x+6,bottom+5);c.stroke();
- if(display.fraction!==null){
-  const y=bottom-(bottom-top)*display.fraction;
-  c.fillStyle=display.color;c.globalAlpha=display.current ? .9 : .4;
-  c.fillRect(left+3,y+1,width-6,Math.max(0,bottom-y-3));c.globalAlpha=1;
-  c.strokeStyle='#f5fcff';c.lineWidth=3;c.beginPath();c.moveTo(left-4,y);c.lineTo(left+width+4,y);c.stroke();
+ const X=4,Y=4,W=124,H=64,cx=66,live=display.current&&display.value!==null,flood=live&&FLOOD.has(display.status);
+ const edge=live?display.color:'#9aa6ae',fill=flood?display.color:live?'#13232b':'#262f35',ink=flood?'#10191e':live?'#f2fbff':'#b9c3c9';
+ // Dark halo, then the card and its pointer as one shape so it reads on imagery, terrain and the dark basemap.
+ const shape=()=>{roundRect(c,X,Y,W,H,12);c.moveTo(cx-9,Y+H-1);c.lineTo(cx,Y+H+18);c.lineTo(cx+9,Y+H-1);};
+ c.lineJoin='round';c.strokeStyle='rgba(8,14,18,.85)';c.lineWidth=7;shape();c.stroke();
+ c.fillStyle=fill;shape();c.fill();
+ c.strokeStyle=edge;c.lineWidth=3.5;if(!live)c.setLineDash([7,5]);roundRect(c,X,Y,W,H,12);c.stroke();c.setLineDash([]);
+ c.fillStyle=edge;c.beginPath();c.moveTo(cx-8,Y+H+1);c.lineTo(cx,Y+H+16);c.lineTo(cx+8,Y+H+1);c.closePath();c.fill();
+ // Left: trend arrow (live), clock (old reading) or a slashed circle (no reading).
+ const gx=26,gy=24;c.strokeStyle=ink;c.fillStyle=ink;c.lineWidth=4;c.lineCap='round';
+ if(live&&display.trend){
+  const d=display.trend.direction;c.beginPath();
+  if(d==='rising'||d==='falling'){const s=d==='rising'?-1:1;c.moveTo(gx,gy-11*s);c.lineTo(gx,gy+10*s);c.stroke();
+   c.beginPath();c.moveTo(gx-8,gy+3*s);c.lineTo(gx,gy+12*s);c.lineTo(gx+8,gy+3*s);c.closePath();c.fill();}
+  else{c.moveTo(gx-11,gy);c.lineTo(gx+8,gy);c.stroke();c.beginPath();c.moveTo(gx+3,gy-8);c.lineTo(gx+12,gy);c.lineTo(gx+3,gy+8);c.closePath();c.fill();}
+ }else if(live){c.beginPath();c.arc(gx,gy,4,0,Math.PI*2);c.fill();}
+ else if(display.value!==null){c.lineWidth=3;c.beginPath();c.arc(gx,gy,10,0,Math.PI*2);c.moveTo(gx,gy-6);c.lineTo(gx,gy);c.lineTo(gx+5,gy+3);c.stroke();}
+ else{c.lineWidth=3;c.beginPath();c.arc(gx,gy,10,0,Math.PI*2);c.moveTo(gx-7,gy+7);c.lineTo(gx+7,gy-7);c.stroke();}
+ // Right of the glyph: the reading itself.
+ const face=gaugeFace(display);c.textBaseline='alphabetic';c.textAlign='left';
+ c.font=`700 ${face.unit?25:20}px ${FONT}`;const nw=c.measureText(face.number).width;c.fillText(face.number,44,gy+9);
+ if(face.unit){c.font=`600 15px ${FONT}`;c.globalAlpha=.85;c.fillText(face.unit,48+nw,gy+9);c.globalAlpha=1;}
+ // Bottom strip: 24 h sparkline when live; age of the last reading otherwise.
+ const sx=14,sw=W-20,sy=Y+H-22,sh=16;
+ if(live&&display.recent?.length>1){
+  const v=display.recent,lo=Math.min(...v),hi=Math.max(...v),u=display.units;
+  // A minimum span keeps gauge noise flat instead of turning millimetres into a cliff.
+  const minSpan=u==='ft'?.5:u==='m'?.15:Math.max(u==='kcfs'?.02:20,.1*Math.abs(hi)),mid=(lo+hi)/2,span=Math.max(hi-lo,minSpan);
+  const yOf=val=>sy+sh-(val-(mid-span/2))/span*sh,xOf=i=>sx+i/(v.length-1)*sw;
+  for(const t of display.thresholds||[]){const y=yOf(t.value);if(y>=sy-2&&y<=sy+sh+2){c.strokeStyle=flood?'#10191e':GAUGE_STATES[t.level].color;c.lineWidth=1.5;c.setLineDash([3,3]);c.beginPath();c.moveTo(sx,y);c.lineTo(sx+sw,y);c.stroke();c.setLineDash([]);}}
+  c.strokeStyle=ink;c.globalAlpha=.9;c.lineWidth=2.5;c.lineCap='round';c.beginPath();v.forEach((val,i)=>i?c.lineTo(xOf(i),yOf(val)):c.moveTo(xOf(i),yOf(val)));c.stroke();c.globalAlpha=1;
+  c.fillStyle=flood?'#10191e':edge;c.beginPath();c.arc(xOf(v.length-1),yOf(v.at(-1)),3.5,0,Math.PI*2);c.fill();
  }else{
-  // No reference scale: an unfilled, dashed column is explicitly unknown, never zero/full.
-  c.fillStyle='#c7d2d7';c.font='bold 25px Arial';c.textAlign='center';c.fillText('?',x,top+43);
- }
- if(display.scale){
-  for(const t of display.thresholds){const y=bottom-(bottom-top)*(t.value-display.scale.min)/(display.scale.max-display.scale.min);
-   c.strokeStyle=GAUGE_STATES[t.level].color;c.lineWidth=3;c.beginPath();c.moveTo(left+width+6,y);c.lineTo(left+width+18,y);c.stroke();}
-  if(display.forecast){const f=Math.max(0,Math.min(1,(display.forecast.value-display.scale.min)/(display.scale.max-display.scale.min))),y=bottom-(bottom-top)*f;
-   c.strokeStyle='#ffedc0';c.lineWidth=2;c.beginPath();c.moveTo(left-17,y);c.lineTo(left-12,y-5);c.lineTo(left-7,y);c.lineTo(left-12,y+5);c.closePath();c.stroke();}
- }
- if(!display.current){
-  c.strokeStyle=display.color;c.lineWidth=2.5;c.beginPath();c.arc(88,top+9,7,0,Math.PI*2);c.moveTo(88,top+4);c.lineTo(88,top+9);c.lineTo(92,top+12);c.stroke();
- }else if(display.trend){
-  const rising=display.trend.direction==='rising',falling=display.trend.direction==='falling';
-  c.strokeStyle='#eef8ff';c.lineWidth=3;c.beginPath();
-  if(rising||falling){const y=rising?30:52,other=rising?52:30;c.moveTo(89,other);c.lineTo(89,y);c.moveTo(83,y+(rising?6:-6));c.lineTo(89,y);c.lineTo(95,y+(rising?6:-6));}
-  else{c.moveTo(83,41);c.lineTo(95,41);}c.stroke();
+  c.font=`600 14px ${FONT}`;c.textAlign='center';c.fillStyle=ink;
+  c.fillText(display.value===null?'Not reporting':display.age!=null?`Old · ${ageText(display.age).replace(' old','')}`:'Not current',X+W/2,sy+sh-1);
  }
  return c.getImageData(0,0,canvas.width,canvas.height);
 }
