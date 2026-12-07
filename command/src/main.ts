@@ -113,6 +113,7 @@ let advisoryRoadContext: {
   matched:string[]; unmatched:string[]; failed:string[]; limited:boolean;
 } | undefined;
 let privateSelection: Concern | undefined;
+let refreshFeeds: () => void = () => {};
 let authorizedSites: Concern[] = [], inventoryChecked: number | null = null;
 /** Traced FMFCD candidates per authorized pump; cleared when the inventory reloads (new record ids). */
 let pumpReadinessState: any = null, drainageRain: any = null, drainageRainError = "", drainageRainTimer: ReturnType<typeof setTimeout> | undefined,
@@ -1275,6 +1276,8 @@ async function initializeAuth() {
         (s: any) => {
           if (!s) clearPrivateContext();
           assets.connect(s);
+          // Signing in or out changes which shared agency layers can be read.
+          if (!!s !== !!authSession) queueMicrotask(() => refreshFeeds());
           authSession = s;
           if (pumpReadinessEnabled) readinessController?.setSession(s);
           if (s)
@@ -1760,6 +1763,7 @@ function renderFloodZoneKey() {
 const collector = data.createCommandFeeds({
   baseUrl: root,
   snowFleet: new URLSearchParams(location.search).get("snowfleet") === "sample" ? "sample" : "live",
+  getToken: async () => (authSession ? authSession.getToken() : null),
   onChange: (value: FeedState) => {
     const powerChanged = value.power !== feeds?.power;
     feeds = value;
@@ -1772,6 +1776,7 @@ const collector = data.createCommandFeeds({
     syncAdvisoryWeather();
   },
 });
+refreshFeeds = () => void collector.refresh();
 $("refresh").onclick = () => void collector.refresh();
 $("load-places").onclick = () => {
   void collector.loadPlaces();

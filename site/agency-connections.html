@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" class="calcite-mode-dark" data-theme="dark"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>F.R.O.G. · Agency connections</title>
+  <link rel="icon" href="./assets/frog-logo.png"><link id="esri-theme" rel="stylesheet" href="https://js.arcgis.com/5.1/esri/themes/dark/main.css"><link rel="stylesheet" href="./theme.css?v=e2c3a15a69"><link rel="stylesheet" href="./pump-readiness.css?v=51c1a81597">
+  <script src="./theme.js?v=8a60674390"></script><script type="importmap">
+{"imports":{
+"./agency-connections.js":"./agency-connections.js?v=786890be1a",
+"./config.js":"./config.js?v=2399405b29",
+"./lib/agency-calls-model.js":"./lib/agency-calls-model.js?v=c1a99e4494",
+"./lib/auth.js":"./lib/auth.js?v=5d9d9d3516",
+"./lib/calls-model.js":"./lib/calls-model.js?v=ff0f940a2e",
+"./lib/dom.js":"./lib/dom.js?v=46be0c1bb1",
+"./lib/sdk.js":"./lib/sdk.js?v=5fe3835cd1",
+"./lib/source-health-model.js":"./lib/source-health-model.js?v=f00f2f4063"
+}}
+</script>
+<script type="module" src="https://js.arcgis.com/5.1/"></script><script type="module" src="./agency-connections.js?v=786890be1a"></script>
+<style>
+  .agency-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-block:12px}
+  .agency-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+  #agency-config{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--calcite-font-family-code);font-size:var(--calcite-font-size-sm)}
+</style>
+</head><body>
+  <header class="pump-page-header"><a class="pump-brand" href="./command/index.html"><img src="./assets/frog-logo.png" alt="F.R.O.G." width="52" height="52"><span>Agency connections<small>Storm calls for service</small></span></a><nav aria-label="Page tools"><calcite-action id="theme-toggle" text="Light mode" text-enabled icon="brightness"></calcite-action><a href="./command/index.html">Back to Command</a></nav></header>
+  <main class="pump-page">
+    <h1>Connect agency dispatch calls</h1>
+    <p class="pump-intro">Agencies opt in by sharing an ArcGIS layer of their dispatch incidents with the county. Storm Watch stores only the layer link and which fields hold the call number, type, time and status. It reads the layer with your own ArcGIS sign-in and keeps storm calls from the last 24 hours, without names or narrative, rounded to about a city block.</p>
+    <calcite-notice open kind="info" icon="lock" width="full" scale="s"><span slot="title">The agency stays in control</span><span slot="message">Access comes from the agency's ArcGIS sharing, not from Storm Watch. Unsharing the layer disconnects it for everyone. No passwords, keys or call records are saved in this site or this browser.</span></calcite-notice>
+
+    <h2>1. Sign in (for shared, non-public layers)</h2>
+    <calcite-action id="sign-in" text="County ArcGIS sign-in" text-enabled icon="user"></calcite-action>
+    <p id="identity-status" role="status">Public layers work without signing in.</p>
+    <p id="signin-help" hidden>Use the county ArcGIS Online account the agency shared its layer with.</p>
+
+    <h2>2. Agencies</h2>
+    <calcite-list id="agency-list" label="Agencies and connection state"></calcite-list>
+    <p id="agency-list-note" role="status"></p>
+
+    <h2>3. Connect a shared layer</h2>
+    <calcite-label>Agency<calcite-select id="agency-pick" label="Agency to connect" scale="s"></calcite-select></calcite-label>
+    <calcite-label>ArcGIS layer link<calcite-input-text id="agency-layer" placeholder="https://services.arcgis.com/…/FeatureServer/0" scale="s"></calcite-input-text></calcite-label>
+    <div class="agency-actions"><calcite-button id="agency-check" scale="s" icon-start="search">Check layer</calcite-button></div>
+    <p id="agency-check-status" role="status"></p>
+    <section id="agency-mapping" hidden aria-label="Field mapping">
+      <p>Check these suggestions. Only the four fields below are ever requested from the layer.</p>
+      <div class="agency-fields">
+        <calcite-label>Call number<calcite-select id="field-id" label="Call number field" scale="s"></calcite-select></calcite-label>
+        <calcite-label>Call type<calcite-select id="field-type" label="Call type field" scale="s"></calcite-select></calcite-label>
+        <calcite-label>Received time<calcite-select id="field-time" label="Received time field" scale="s"></calcite-select></calcite-label>
+        <calcite-label>Status (optional)<calcite-select id="field-status" label="Status field" scale="s"></calcite-select></calcite-label>
+      </div>
+      <div class="agency-actions"><calcite-button id="agency-preview" scale="s" appearance="outline" icon-start="table">Preview 5 newest records</calcite-button><calcite-button id="agency-save" scale="s" icon-start="save" disabled>Save in this browser</calcite-button></div>
+      <p id="agency-preview-status" role="status"></p>
+      <div id="agency-preview-table"></div>
+      <calcite-block id="agency-share" heading="Share this connection with every Storm Watch viewer" collapsible hidden>
+        <p>Add this entry's connection to <code>site/data/agency-connections.json</code> and set its state to <code>connected</code>. It holds no data or credentials; each viewer still needs access to the layer.</p>
+        <pre id="agency-config"></pre>
+      </calcite-block>
+    </section>
+    <footer><p>Dispatch systems are listed from public records and are not confirmed with each agency. Calls are matched to storm categories by the words in their type (flooding, trees, wires, water rescue, road closed); everything else is dropped. A quiet map does not mean a quiet county.</p></footer>
+  </main>
+</body></html>

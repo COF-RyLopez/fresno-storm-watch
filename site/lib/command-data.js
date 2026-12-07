@@ -26,6 +26,7 @@ import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
+import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
 import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
@@ -434,6 +435,8 @@ export function createCommandFeeds({
   onChange = () => {},
   fetchImpl = fetch,
   snowFleet = "live",
+  getToken = async () => null,
+  readAgencyConnections = () => { try { return localStorage.getItem(AGENCY_LOCAL_KEY); } catch { return null; } },
 } = {}) {
   let alive = true,
     busy = false,
@@ -629,6 +632,26 @@ export function createCommandFeeds({
           if (alive) sources.calls = callConcerns(callsSnapshot, { error: message });
           throw Error(message);
         }
+      }),
+      job("Agency dispatch calls", async () => {
+        const registry = validateAgencyRegistry(await read(AGENCY_REGISTRY));
+        const connected = mergedAgencies(registry, localConnections(readAgencyConnections(), registry)).filter(a => a.state === "connected");
+        const token = connected.length ? await getToken().catch(() => null) : null, now = Date.now(), rows = [];
+        await Promise.all(connected.map(async a => {
+          try {
+            const url = agencyQuery(a.connection, now);
+            // An ArcGIS Online token goes only to ArcGIS Online hosts, never to another server.
+            if (token && tokenAllowed(url)) url.searchParams.set("token", token);
+            const r = await fetchImpl(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+            if (!r.ok) throw Error(`Layer HTTP ${r.status}`);
+            const { calls } = normalizeAgency(await r.json(), a.connection, { agency: a.id, now });
+            rows.push(...agencyConcerns(a, { calls, checked: now, now }));
+          } catch (error) {
+            const message = /sign-in|token|permission|HTTP 40[13]|Layer error 49[89]/i.test(error.message || "") && !token ? "Sign in to read this agency's shared layer" : error.message || "Layer unavailable";
+            rows.push(...agencyConcerns(a, { error: message, checked: now, now }));
+          }
+        }));
+        if (alive) sources.agencies = rows;
       }),
       job("Planning questions", async () => {
         const next = planningQuestionConcerns(await read("planning/questions.json"));
