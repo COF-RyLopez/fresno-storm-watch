@@ -61,9 +61,11 @@ function gridBuffers() {
 
 /**
  * @param {{frame: ReturnType<import('./frame.js').createFrame>, renderer: THREE.WebGLRenderer, dem?: Function, imagery?: Function,
- *   imageryFallback?: Function, imageryMaxZoom?: number, maxZoom?: number, outsideMaxZoom?: number, detail?: number, maxNodes?: number, decorate?: (m: THREE.MeshStandardMaterial) => void}} options
+ *   imageryFallback?: Function, imageryMaxZoom?: number, maxZoom?: number, outsideMaxZoom?: number, detail?: number, maxNodes?: number, decorate?: (m: THREE.MeshStandardMaterial) => void,
+ *   ground?: ReturnType<import('./ground.js').createGround>}} options  ground: draw each tile from Overture vector data (day colours and
+ *   night lights) instead of imagery
  */
-export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, imageryFallback = null, imageryMaxZoom = 19, maxZoom = 16, outsideMaxZoom = 10, detail = 1.25, maxNodes = 700, decorate = () => {} }) {
+export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, imageryFallback = null, imageryMaxZoom = 19, maxZoom = 16, outsideMaxZoom = 10, detail = 1.25, maxNodes = 700, decorate = () => {}, ground = null }) {
   const { k } = frame, group = new THREE.Group(), shared = gridBuffers();
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const workers = [0, 1, 2].map(() => new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }))));
@@ -96,7 +98,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
   const [bw, bs, be, bn] = frame.bounds, context = [bw - CONTEXT_DEGREES, bs - CONTEXT_DEGREES, be + CONTEXT_DEGREES, bn + CONTEXT_DEGREES];
   const roots = tilesCovering(context, ROOT_Z).map(([z, x, y]) => new Node(z, x, y, null));
   const loaded = new Set();
-  let inflight = 0, frameNo = 0, revision = 0; // revision: bumped whenever groundAt can answer differently
+  let inflight = 0, frameNo = 0, revision = 0, lights = 0; // revision: bumped whenever groundAt can answer differently
 
   async function load(node) {
     node.state = 'loading'; inflight++;
@@ -106,7 +108,8 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
       const zi = z + 1, kids = [[2 * x, 2 * y], [2 * x + 1, 2 * y], [2 * x, 2 * y + 1], [2 * x + 1, 2 * y + 1]];
       let imageJob;
       const tile = (tz, tx, ty) => imageryFallback ? [imagery(tz, tx, ty), imageryFallback(tz, tx, ty)] : imagery(tz, tx, ty);
-      if (zi <= imageryMaxZoom) imageJob = run('img', kids.map(([cx, cy]) => tile(zi, cx, cy)));
+      if (ground) imageJob = ground.tile(z, x, y);
+      else if (zi <= imageryMaxZoom) imageJob = run('img', kids.map(([cx, cy]) => tile(zi, cx, cy)));
       else { // past the source's deepest zoom: enlarge the matching part of the deepest tile
         const up = 2 ** (z - imageryMaxZoom), ax = Math.floor(x / up), ay = Math.floor(y / up);
         imageJob = run('crop', [tile(imageryMaxZoom, ax, ay)], [(x - ax * up) / up, (y - ay * up) / up, 1 / up]);
@@ -120,7 +123,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
         const top = h[y0 * 256 + x0] * (1 - fx) + h[y0 * 256 + x1] * fx, bottom = h[y1 * 256 + x0] * (1 - fx) + h[y1 * 256 + x1] * fx;
         grid[j * S + i] = Math.max(top * (1 - fy) + bottom * fy, -100) * k;
       }
-      if (node.state !== 'loading') { img.bitmap.close(); return; } // disposed while loading
+      if (node.state !== 'loading') { img.bitmap.close(); img.lights?.close(); return; } // disposed while loading
       const T = N + 3, pos = new Float32Array(T * T * 3), nor = new Float32Array(T * T * 3), step = rect.size / N;
       const cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2, skirt = Math.max(rect.size / N, 30 * k);
       const H = (i, j) => grid[Math.min(Math.max(j, 0), N) * S + Math.min(Math.max(i, 0), N)];
@@ -142,6 +145,12 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
       const map = new THREE.Texture(img.bitmap);
       Object.assign(map, { colorSpace: THREE.SRGBColorSpace, flipY: false, anisotropy, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true });
       const material = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0 });
+      if (img.lights) {
+        const emissiveMap = new THREE.Texture(img.lights);
+        Object.assign(emissiveMap, { colorSpace: THREE.SRGBColorSpace, flipY: false, anisotropy, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true });
+        Object.assign(material, { emissiveMap, emissiveIntensity: lights });
+        material.emissive.setRGB(1, 1, 1);
+      }
       decorate(material);
       const mesh = new THREE.Mesh(geom, material);
       mesh.position.set(cx, 0, cz);
@@ -158,7 +167,7 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
   }
 
   function unload(node) {
-    if (node.mesh) { group.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh.material.map.dispose(); node.mesh.material.dispose(); }
+    if (node.mesh) { group.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh.material.map.dispose(); node.mesh.material.emissiveMap?.dispose(); node.mesh.material.dispose(); }
     Object.assign(node, { mesh: null, heights: null, state: 'empty' });
     loaded.delete(node); revision++;
   }
@@ -221,11 +230,13 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
 
   return {
     group, update, groundAt,
+    /** Night lights of the drawn ground (street lamps, lit land), 0 by day. */
+    setLights(v) { lights = v; for (const n of loaded) if (n.mesh.material.emissiveMap) n.mesh.material.emissiveIntensity = v; },
     /** true when nothing is loading and nothing visible is waiting on a split */
     get idle() { return inflight === 0; },
     /** Changes whenever a terrain tile loads or unloads: things seated with groundAt should re-seat. */
     get revision() { return revision; },
     stats: () => ({ loaded: loaded.size, inflight, visible: [...loaded].filter(n => n.mesh.visible).length, maxZ: Math.max(0, ...[...loaded].filter(n => n.mesh.visible).map(n => n.z)) }),
-    dispose() { for (const n of [...loaded]) unload(n); workers.forEach(w => w.terminate()); }
+    dispose() { for (const n of [...loaded]) unload(n); workers.forEach(w => w.terminate()); ground?.dispose(); }
   };
 }

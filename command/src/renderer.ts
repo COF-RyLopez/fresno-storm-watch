@@ -36,6 +36,25 @@ export function switchLabel(current: RendererId): string {
   return current === "three" ? "Use the standard map" : "Use the 3D map";
 }
 
+/** The 3D map's ground: drawn from Overture map data (the default) or aerial photos (?ground=aerial). Mirrors groundMode
+ *  in site/lib/county-scene-map.js, which reads the same parameter. */
+export type GroundId = "map" | "aerial";
+export function chooseGround(search: string): GroundId {
+  return new URLSearchParams(search).get("ground") === "aerial" ? "aerial" : "map";
+}
+
+/** Link to the same place with the other ground. "map" is the default, so it drops the parameter. */
+export function groundSwitchHref(pathname: string, search: string, hash: string, current: GroundId): string {
+  const params = new URLSearchParams(search);
+  if (current === "map") params.set("ground", "aerial"); else params.delete("ground");
+  const query = params.toString();
+  return `${pathname}${query ? `?${query}` : ""}${hash}`;
+}
+
+export function groundSwitchLabel(current: GroundId): string {
+  return current === "map" ? "Show aerial photos on the ground" : "Show the map ground (streets, parks, water)";
+}
+
 /** One line under the map when the standard map is shown in place of the 3D default; empty when nothing to say. */
 export function fallbackNote(reason: RendererReason): string {
   if (reason === "failed") return "The 3D map could not start on this computer, so the standard map is shown.";

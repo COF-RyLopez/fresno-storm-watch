@@ -31,6 +31,11 @@ jobs:
           node-version: '22.22.3'
       - name: Build building tiles
         run: node scripts/build-county3d-buildings.mjs
+      - name: Cut Overture ground extracts (base/)
+        # go-pmtiles from source with the runner's preinstalled Go; the release comes from CONFIG.county3dGroundRelease
+        run: |
+          go install github.com/protomaps/go-pmtiles@v1.30.1
+          PMTILES="$(go env GOPATH)/bin/go-pmtiles" node scripts/build-county3d-base.mjs
       - name: Check R2 credentials
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then

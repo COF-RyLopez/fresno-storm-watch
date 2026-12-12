@@ -28,3 +28,13 @@ test('a fallback says why; a chosen or phone map says nothing',()=>{
   assert.match(fallbackNote('no-webgl'),/WebGL2/);
   for(const r of ['default','requested','phone'])assert.equal(fallbackNote(r),'');
 });
+test('the 3D ground is the Overture map by default; ?ground=aerial shows air photos, and the switch keeps the place',async()=>{
+  const {chooseGround,groundSwitchHref,groundSwitchLabel}=await import('../command/src/renderer.ts');
+  assert.equal(chooseGround(''),'map');
+  assert.equal(chooseGround('?ground=aerial'),'aerial');
+  assert.equal(chooseGround('?ground=nonsense'),'map');
+  assert.equal(groundSwitchHref('/command/','?renderer=three','#gauge-1','map'),'/command/?renderer=three&ground=aerial#gauge-1');
+  assert.equal(groundSwitchHref('/command/','?ground=aerial','','aerial'),'/command/');
+  assert.match(groundSwitchLabel('map'),/aerial/);
+  assert.match(groundSwitchLabel('aerial'),/map ground/);
+});

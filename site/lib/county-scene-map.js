@@ -9,6 +9,7 @@ import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
 import { createPowerGlow } from './county3d/power-glow.js';
+import { createGround, extractSources, overtureSources } from './county3d/ground.js';
 import { CONFIG } from '../config.js';
 import { gaugeIcon } from './command-gauge.js';
 import { createMapPreview } from './map-preview.js';
@@ -18,7 +19,16 @@ import { RADAR_BANDS } from './hanford-radar-data.js';
 import { sampleForecastWind } from './watch-wind-trails.js';
 
 const ML_TILE = 512, EARTH = 40075016.686; // MapLibre zoom: 512 px tiles
-const CREDIT = 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation · Trees illustrative, not mapped';
+const CREDIT = {
+  map: 'Terrain: Mapzen/AWS Terrarium · Ground, streets and buildings: Overture Maps Foundation, © OpenStreetMap contributors, ESA WorldCover · Window and street lights, trees illustrative · Look after Living Boston (MIT)',
+  aerial: 'Terrain: Mapzen/AWS Terrarium · Imagery: USGS The National Map (NAIP); Esri, Maxar where unavailable · Buildings: © OpenStreetMap contributors, Overture Maps Foundation · Trees illustrative, not mapped'
+};
+const SHORT_CREDIT = { map: 'Overture · OSM · Terrarium', aerial: 'USGS NAIP · Esri · Terrarium' };
+/** The ground under the 3D county: 'map' paints it from Overture vector data (the Living Boston look, the default);
+ *  ?ground=aerial drapes USGS/Esri air photos instead. */
+export function groundMode(search = globalThis.location?.search ?? '') {
+  return new URLSearchParams(search).get('ground') === 'aerial' ? 'aerial' : 'map';
+}
 const empty = { type: 'FeatureCollection', features: [] };
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const rings = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
@@ -136,14 +146,21 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const drape = createDrape({ frame, paint });
 
   let selectedName = '', selectedKind = '';
+  const mode = groundMode(), dataRoot = CONFIG.county3dBaseUrl || new URL('../data/county3d/', import.meta.url);
+  // Map ground: Overture's land cover, land use, water, streets and rail drawn per terrain tile, from county extracts in the
+  // county 3D bucket once uploaded (scripts/build-county3d-base.mjs), else Overture's own hosted tiles for the pinned release.
+  const ground = mode === 'map'
+    ? createGround({ sources: CONFIG.county3dGroundExtracts ? extractSources(new URL('base/', dataRoot)) : overtureSources(CONFIG.county3dGroundRelease) })
+    : null;
   const county = createCountyScene({ container: host, bounds: COUNTY_BOUNDS, nightFloor: 0.6,
-    // USGS National Map imagery (public domain, NAIP-based; one consistent source, where Esri's composite changes source between
-    // zoom levels and shows seams), Esri World Imagery for any tile USGS does not serve.
-    terrain: { decorate: drape.decorate, detail: 0.9, imagery: USGS_IMAGERY, imageryMaxZoom: 16, imageryFallback: IMAGERY } });
+    // Aerial ground: USGS National Map imagery (public domain, NAIP-based; one consistent source, where Esri's composite
+    // changes source between zoom levels and shows seams), Esri World Imagery for any tile USGS does not serve.
+    terrain: ground ? { decorate: drape.decorate, detail: 0.9, ground }
+      : { decorate: drape.decorate, detail: 0.9, imagery: USGS_IMAGERY, imageryMaxZoom: 16, imageryFallback: IMAGERY } });
   const { scene, camera, controls, renderer } = county;
   const clock = setInterval(() => county.setTime(new Date()), 60_000); // the sun follows real time
   // County buildings (reference context, shown within about 14 km): the R2 bucket when configured, else locally built tiles.
-  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', CONFIG.county3dBaseUrl || new URL('../data/county3d/', import.meta.url)) });
+  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', dataRoot) });
 
   // ---------- screen-sized markers ----------
   const markers = new THREE.Group(); markers.renderOrder = 10; scene.add(markers);
@@ -316,7 +333,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     if (now === size) return;
     size = now;
     if (lastFit && !userMoved && host.clientWidth && host.clientHeight) fit(lastFit.bounds, false, lastFit.padding, true);
-    credit.textContent = host.clientWidth < 600 ? 'USGS NAIP · Esri · Terrarium' : CREDIT;
+    credit.textContent = host.clientWidth < 600 ? SHORT_CREDIT[mode] : CREDIT[mode];
   });
   function fit(bounds, animate = true, padding, refit = false) {
     if (!refit) { lastFit = { bounds, padding }; userMoved = false; }
@@ -407,7 +424,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   canvas.addEventListener('pointerleave', () => { preview.remove(); canvas.style.cursor = ''; });
 
   // ---------- attribution ----------
-  const credit = Object.assign(document.createElement('div'), { className: 'county3d-credit', textContent: CREDIT });
+  const credit = Object.assign(document.createElement('div'), { className: 'county3d-credit', textContent: CREDIT[mode] });
   credit.style.cssText = 'position:absolute;right:6px;bottom:4px;max-width:calc(100% - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:11px system-ui;color:#dfe7ea;background:rgba(23,33,38,.72);padding:2px 6px;border-radius:3px;pointer-events:none';
   host.append(credit);
 
@@ -796,6 +813,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const api = {
     /** Feature flag read by the shared weather UIs: this renderer can draw true-altitude 3D surfaces. */
     volumetric: true,
+    /** The shared county scene (setTime, view, camera), for checks from DevTools. */
+    county,
     set(data) {
       if (destroyed) return;
       records = data || empty;
@@ -855,7 +874,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       for (const r of rasters.values()) r.bitmap.close?.();
       cloudTops(null); radarVolume(null); forecastClouds(null); hrrrBox.geometry.dispose(); hrrrMaterial.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();
-      county.destroy();
+      county.destroy(); ground?.dispose();
       delete host.county3dMap;
     }
   };

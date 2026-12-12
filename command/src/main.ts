@@ -8,7 +8,7 @@ import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, bindFocusInput } from "./focus";
-import { chooseRenderer, detectEnvironment, fallbackNote, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
+import { chooseGround, chooseRenderer, detectEnvironment, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
 // Existing verified collectors stay separate from this build and its rendering engine.
 const root = new URL("../", document.baseURI);
@@ -218,12 +218,19 @@ function renderRendererToggle() {
   const toggle = $<HTMLAnchorElement>("renderer-toggle");
   toggle.textContent = switchLabel(rendererChoice.id);
   toggle.href = switchHref(location.pathname, location.search, location.hash, rendererChoice.id);
+  // the ground choice only applies to the 3D map
+  const ground = $<HTMLAnchorElement>("ground-toggle"), current = chooseGround(location.search);
+  ground.hidden = rendererChoice.id !== "three";
+  ground.textContent = groundSwitchLabel(current);
+  ground.href = groundSwitchHref(location.pathname, location.search, location.hash, current);
 }
 {
   const toggle = $<HTMLAnchorElement>("renderer-toggle");
   renderRendererToggle(); addEventListener("hashchange", renderRendererToggle);
   // a new page load is needed to switch renderers; a hash-only change would not reload
   toggle.addEventListener("click", (event) => { event.preventDefault(); location.assign(toggle.href); });
+  const ground = $<HTMLAnchorElement>("ground-toggle");
+  ground.addEventListener("click", (event) => { event.preventDefault(); location.assign(ground.href); });
   document.querySelectorAll<HTMLAnchorElement>(".views-panel a").forEach((a) => a.addEventListener("click", () => $<HTMLDetailsElement>("views-menu").open = false));
 }
 privateView = privateUI.mountCommandPrivate({

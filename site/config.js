@@ -7,6 +7,12 @@ export const CONFIG = Object.freeze({
   timeZone: 'America/Los_Angeles',
   // Public base URL of the R2 bucket fsw-county-3d (prepared county 3D tiles). Empty: the scene uses locally built tiles.
   county3dBaseUrl: 'https://pub-944a953f92854bf8ac95141098d199ca.r2.dev/',
+  // The 3D map's ground is painted from Overture Maps vector tiles. true: read the county extracts in county3dBaseUrl/base/
+  // (scripts/build-county3d-base.mjs, uploaded with the other county 3D tiles); false: read Overture's hosted tiles for
+  // this release directly (tiles.overturemaps.org, open CORS; Overture keeps only recent releases, so bump it or switch
+  // to the extracts before this one is retired).
+  county3dGroundExtracts: false,
+  county3dGroundRelease: '2026-11-18.0',
   environment: {
     pollMs:300_000,
     weatherCheckMaxAgeMs:420_000,
