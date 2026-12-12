@@ -18,8 +18,12 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   const maxRatio = Math.min(devicePixelRatio, maxPixelRatio);
   let ratio = maxRatio;
   renderer.setPixelRatio(ratio);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.55;
+  // Khronos PBR Neutral keeps the map's colours (AgX greyed them and ACES pushed them to orange) while rolling off highlights
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.8;
+  // Sun shadows, fitted around the view target while buildings are in view (see the frame loop)
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
   container.append(renderer.domElement);
 
@@ -38,8 +42,13 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   let envRT = null;
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.2), hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6b5a40, 0.5);
   scene.add(sun, sun.target, hemi);
+  const SHADOW_WITHIN = 16_000; // ground metres camera-to-target: shadows are drawn while buildings are shown
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow, { bias: -0.0004, normalBias: 1.5 * k, radius: 2 });
+  /** Shared by the materials of every layer: 0 by day, 1 at night (sun 8 degrees below the horizon); hour is local solar time. */
+  const uniforms = { uNight: { value: 0 }, uHour: { value: 12 } };
   scene.fog = new THREE.FogExp2(0xb4c3ce, 1 / (700_000 * k)); // light aerial perspective: the county view spans ~250 km
-  const sunDir = new THREE.Vector3(), MOON = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
+  const sunDir = new THREE.Vector3(), keyDir = new THREE.Vector3(0, 1, 0), MOON = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
   let clock = time;
   /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
   function setTime(date) {
@@ -56,12 +65,17 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
     // With a night floor the key light swings from the sun to a dim, cool light from high in the south-west ("moonlight"),
     // so relief stays readable after dark without pretending it is day.
     const moon = nightFloor > 0 ? 1 - sunUp : 0;
-    sun.position.copy(sunDir).lerp(MOON, moon).normalize().multiplyScalar(100_000 * k); // a directional light only uses position - target
-    sun.intensity = 2.2 * Math.max(sunUp, nightFloor * 0.55 * moon);
+    keyDir.copy(sunDir).lerp(MOON, moon).normalize(); // the frame loop places the light along it from the target
+    sun.intensity = 3.2 * Math.max(sunUp, nightFloor * 0.38 * moon); // a strong key light: shaded walls and shadows read, as in Living Boston
     sun.color.setHSL(moon > 0.5 ? 0.6 : 0.09, moon > 0.5 ? 0.25 : 0.6, 0.5 + 0.4 * THREE.MathUtils.smoothstep(elevation, 2, 25));
-    hemi.intensity = 0.06 + 0.44 * day;
-    scene.environmentIntensity = 0.12 + 0.48 * day;
-    scene.fog.color.setRGB(0.04 + 0.66 * day, 0.05 + 0.71 * day, 0.07 + 0.74 * day);
+    hemi.intensity = 0.06 + 0.3 * day;
+    hemi.color.setRGB(0.78, 0.86, 1); hemi.groundColor.setRGB(0.55, 0.47, 0.36); // sky above, warm bounce from the ground
+    const night = 1 - THREE.MathUtils.smoothstep(elevation, -8, 2);
+    uniforms.uNight.value = night;
+    uniforms.uHour.value = ((date.getUTCHours() + date.getUTCMinutes() / 60 + lonC / 15) % 24 + 24) % 24;
+    terrain.setLights?.(0.6 * night);
+    scene.environmentIntensity = 0.1 + 0.18 * day; // a little sky fill; more washes the city out
+    scene.fog.color.setRGB(0.04 + 0.70 * day, 0.05 + 0.72 * day, 0.07 + 0.72 * day); // a warm valley haze by day
     return { elevation, azimuth };
   }
 
@@ -111,6 +125,18 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
     if (cg !== null && camera.position.y < cg + 25 * k) camera.position.y = cg + 25 * k;
     // aerial perspective scales with the view so wide views stay crisp and close views keep depth
     scene.fog.density = 1 / Math.max(700_000 * k, 5 * camera.position.distanceTo(controls.target));
+    // the shadow window follows the target and grows with the view; off when buildings are not drawn
+    const reach = camera.position.distanceTo(controls.target);
+    sun.castShadow = reach < SHADOW_WITHIN * k && sun.intensity > 0.05;
+    {
+      const r = Math.min(Math.max(reach * 0.75, 400 * k), 9_000 * k), c = sun.shadow.camera;
+      // snap the window to whole shadow texels so edges do not crawl as the view pans
+      const texel = (2 * r) / sun.shadow.mapSize.x, tx = Math.round(controls.target.x / texel) * texel, tz = Math.round(controls.target.z / texel) * texel;
+      sun.target.position.set(tx, controls.target.y, tz);
+      sun.position.copy(keyDir).multiplyScalar(20_000 * k).add(sun.target.position); // a directional light only uses position - target
+      sun.target.updateMatrixWorld();
+      if (sun.castShadow) { Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 10 * k, far: 40_000 * k }); c.updateProjectionMatrix(); }
+    }
     for (const hook of hooks) hook(now, dt);
     terrain.update(camera, container.clientHeight);
     renderer.render(scene, camera);
@@ -132,7 +158,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   view((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 230_000, 40);
 
   const api = {
-    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, view, sun, sunDir,
+    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, view, sun, sunDir, uniforms,
     get time() { return clock; },
     /** Register a per-frame hook (now ms, dt ms); returns an unsubscribe function. */
     onFrame(fn) { hooks.add(fn); return () => hooks.delete(fn); },

@@ -34,7 +34,7 @@ async function inflate(response) {
  */
 export function createBuildings({ county, baseUrl }) {
   const { scene, camera, controls, frame } = county, k = frame.k, base = new URL(baseUrl, location.href);
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true });
+  const material = facadeMaterial(county.uniforms);
   const group = new THREE.Group(); scene.add(group);
   const tree = treeGeometry(1), farTree = treeGeometry(0), treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
   // compile the building shader up front: its first draw otherwise stalls a frame for ~180 ms
@@ -52,7 +52,13 @@ export function createBuildings({ county, baseUrl }) {
   const worker = new Worker(URL.createObjectURL(new Blob([`
     import * as THREE from ${JSON.stringify(resolve('../../vendor/three-0.187.0/three.module.js'))};
     import { pitchedRoof } from ${JSON.stringify(resolve('../flood-three-model.js'))};
-    const WALLS = [[0.72, 0.67, 0.58], [0.66, 0.62, 0.55], [0.74, 0.70, 0.63], [0.62, 0.55, 0.46], [0.69, 0.66, 0.62]];
+    // Wall colours by kind: 0 house (stucco), 1 low commercial, 2 mid-rise, 3 tower, 4 warehouse and industrial
+    const WALLS = [
+      [[0.76, 0.71, 0.61], [0.70, 0.66, 0.58], [0.79, 0.74, 0.66], [0.68, 0.60, 0.50], [0.74, 0.71, 0.66], [0.66, 0.67, 0.63]],
+      [[0.78, 0.74, 0.66], [0.70, 0.67, 0.61], [0.64, 0.55, 0.46], [0.82, 0.79, 0.72], [0.58, 0.50, 0.44]],
+      [[0.72, 0.70, 0.66], [0.66, 0.63, 0.58], [0.76, 0.72, 0.64], [0.55, 0.47, 0.41]],
+      [[0.42, 0.49, 0.54], [0.52, 0.56, 0.58], [0.66, 0.64, 0.60], [0.36, 0.42, 0.48]],
+      [[0.74, 0.74, 0.72], [0.66, 0.67, 0.66], [0.70, 0.66, 0.60], [0.60, 0.62, 0.64]]];
     const PITCHED = [[0.36, 0.36, 0.37], [0.28, 0.28, 0.30], [0.44, 0.42, 0.40], [0.42, 0.33, 0.27], [0.56, 0.34, 0.25], [0.50, 0.44, 0.36]];
     const FLAT = [[0.58, 0.57, 0.54], [0.52, 0.52, 0.50], [0.64, 0.63, 0.59], [0.45, 0.44, 0.42]];
     // Illustrative yard trees: up to two per house, a few metres out from its walls, never inside a footprint (with the
@@ -87,7 +93,7 @@ export function createBuildings({ county, baseUrl }) {
       try {
         const view = new DataView(buffer), n = view.getUint32(8, true), nv = view.getUint32(12, true), ox = view.getFloat64(16, true), oy = view.getFloat64(24, true);
         const start = new Uint32Array(buffer, 32, n + 1), xy = new Float32Array(buffer, 32 + 4 * (n + 1), 2 * nv), height = new Float32Array(buffer, 32 + 4 * (n + 1) + 8 * nv, n);
-        const pos = [], col = [], owner = [], index = [], centre = new Float32Array(2 * n), houses = [], boxes = new Float32Array(4 * n);
+        const pos = [], col = [], owner = [], index = [], fac = [], centre = new Float32Array(2 * n), houses = [], boxes = new Float32Array(4 * n);
         for (let b = 0; b < n; b++) {
           const ring = [];
           for (let v = start[b]; v < start[b + 1]; v++) ring.push([xy[2 * v] + ox - fox, -(xy[2 * v + 1] + oy - foy)]);
@@ -96,22 +102,36 @@ export function createBuildings({ county, baseUrl }) {
           // Stucco walls; pitched roofs from the shingle and tile colours common in Fresno; flat (mostly commercial) roofs in the
           // light greys of membrane and gravel roofing. Display colours, converted to linear for the material.
           const pick = (list, u) => list[Math.floor(u * list.length) % list.length], tone = (c, u) => c.map(v => (v * (0.92 + 0.16 * u)) ** 2.2);
-          const wall = tone(pick(WALLS, hash), (hash * 3) % 1), pitched = tone(pick(PITCHED, (hash * 7) % 1), (hash * 11) % 1), flat = tone(pick(FLAT, (hash * 5) % 1), (hash * 13) % 1);
+          const area = Math.abs(ring.reduce((s, [x0, z0], j) => { const [x1, z1] = ring[(j + 1) % ring.length]; return s + x0 * z1 - x1 * z0; }, 0)) / 2 / (k * k);
+          const metres = h / k, houseLike = metres < 9 && area < 600;
+          const kind = metres >= 40 ? 3 : metres >= 12 ? 2 : area > 2500 ? 4 : houseLike ? 0 : 1;
+          const wall = tone(pick(WALLS[kind], hash), (hash * 3) % 1), pitched = tone(pick(PITCHED, (hash * 7) % 1), (hash * 11) % 1), flat = tone(pick(FLAT, (hash * 5) % 1), (hash * 13) % 1);
           // Footprints come in either direction. Walls face outward only when the ring runs clockwise in (x, z) (negative
           // shoelace sum): the material draws front faces only, so an inward wall shows as a sliver of the far side.
           let turn = 0;
           for (let j = 0; j < ring.length; j++) { const [x0, z0] = ring[j], [x1, z1] = ring[(j + 1) % ring.length]; turn += x0 * z1 - x1 * z0; }
           if (turn > 0) ring.reverse();
           boxes.set([Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))], 4 * b);
-          const first = pos.length / 3, m = ring.length;
-          for (const [x, z] of ring) { pos.push(x, -3 * k, z, x, h, z); col.push(...wall, ...wall); owner.push(b, b); }
-          for (let j = 0; j < m; j++) { const a = first + 2 * j, c = first + 2 * ((j + 1) % m); index.push(a, c, a + 1, c, c + 1, a + 1); }
+          // Walls: four vertices per edge, each carrying facade = (metres along the wall, metres above the ground, building
+          // height, kind + seed) for the window shader; the run along the wall continues round the building.
+          const m = ring.length, seed = Math.min(hash, 0.999);
+          let along = 0;
+          for (let j = 0; j < m; j++) {
+            const [x0, z0] = ring[j], [x1, z1] = ring[(j + 1) % m], len = Math.hypot(x1 - x0, z1 - z0) / k, a = pos.length / 3;
+            pos.push(x0, -3 * k, z0, x0, h, z0, x1, -3 * k, z1, x1, h, z1);
+            for (let i = 0; i < 4; i++) col.push(...wall);
+            owner.push(b, b, b, b);
+            fac.push(along, -3, metres, kind + seed, along, metres, metres, kind + seed, along + len, -3, metres, kind + seed, along + len, metres, metres, kind + seed);
+            index.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
+            along += len;
+          }
           const hip = pitchedRoof(ring, { maxArea: 600 * k * k }), r0 = pos.length / 3;
+          const roofFacade = () => fac.push(0, metres + 2, metres, kind + seed); // above the building height: a roof
           if (hip) houses.push(b, Math.abs(turn) / 2);
-          if (hip) for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...pitched); owner.push(b); index.push(r0 + i / 3); }
+          if (hip) for (let i = 0; i < hip.length; i += 3) { pos.push(hip[i], h + hip[i + 1], hip[i + 2]); col.push(...pitched); owner.push(b); roofFacade(); index.push(r0 + i / 3); }
           else {
             // flat roof: its own vertices in the roof colour (sharing the wall tops gave flat roofs the wall colour), facing up
-            for (const [x, z] of ring) { pos.push(x, h, z); col.push(...flat); owner.push(b); }
+            for (const [x, z] of ring) { pos.push(x, h, z); col.push(...flat); owner.push(b); roofFacade(); }
             for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
               const [ax, az] = ring[a], [bx, bz] = ring[b2], [cx, cz] = ring[c];
               (bz - az) * (cx - ax) - (bx - ax) * (cz - az) >= 0 ? index.push(r0 + a, r0 + b2, r0 + c) : index.push(r0 + a, r0 + c, r0 + b2);
@@ -119,8 +139,8 @@ export function createBuildings({ county, baseUrl }) {
           }
         }
         const trees = yardTrees(houses, centre, boxes, k, ox);
-        const out = { id, n, position: new Float32Array(pos), color: new Float32Array(col), owner: new Uint32Array(owner), index: new Uint32Array(index), centre, trees };
-        postMessage(out, [out.position.buffer, out.color.buffer, out.owner.buffer, out.index.buffer, out.centre.buffer, out.trees.buffer]);
+        const out = { id, n, position: new Float32Array(pos), color: new Float32Array(col), facade: new Float32Array(fac), owner: new Uint32Array(owner), index: new Uint32Array(index), centre, trees };
+        postMessage(out, [out.position.buffer, out.color.buffer, out.facade.buffer, out.owner.buffer, out.index.buffer, out.centre.buffer, out.trees.buffer]);
       } catch (error) { postMessage({ id, error: String(error) }); }
     };`], { type: 'text/javascript' })), { type: 'module' });
   const jobs = new Map(); let jobId = 0;
@@ -150,6 +170,7 @@ export function createBuildings({ county, baseUrl }) {
     if (!count) return null;
     const group = new THREE.Group(), near = new THREE.InstancedMesh(tree, treeMaterial, count), far = new THREE.InstancedMesh(farTree, treeMaterial, count);
     near.count = far.count = 0;
+    near.castShadow = far.castShadow = near.receiveShadow = true;
     group.add(near, far); group.userData = { near, far, ground: new Float32Array(count), at: null };
     return group;
   }
@@ -177,6 +198,7 @@ export function createBuildings({ county, baseUrl }) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(parts.position, 3));
     g.setAttribute('color', new THREE.BufferAttribute(parts.color, 3));
+    g.setAttribute('facade', new THREE.BufferAttribute(parts.facade, 4));
     g.setIndex(new THREE.BufferAttribute(parts.index, 1));
     const relative = new Float32Array(parts.owner.length), { position: p, owner, centre } = parts;
     let reach = 0;
@@ -184,7 +206,9 @@ export function createBuildings({ county, baseUrl }) {
       relative[v] = p[3 * v + 1];
       reach = Math.max(reach, Math.abs(p[3 * v + 1]), Math.abs(p[3 * v] - centre[2 * owner[v]]), Math.abs(p[3 * v + 2] - centre[2 * owner[v] + 1]));
     }
-    return { mesh: new THREE.Mesh(g, material), trees: parts.trees, treeMesh: treesFrom(parts.trees), parts: { relative, owner, centre, n: parts.n, reach: reach * Math.SQRT2 } };
+    const mesh = new THREE.Mesh(g, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return { mesh, trees: parts.trees, treeMesh: treesFrom(parts.trees), parts: { relative, owner, centre, n: parts.n, reach: reach * Math.SQRT2 } };
   }
 
   async function load(key) {
@@ -261,4 +285,65 @@ function treeGeometry(detail) {
   g.setAttribute('position', new THREE.BufferAttribute(position, 3)); g.setAttribute('color', new THREE.BufferAttribute(color, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Building material: three's standard lighting (sun, shadows, sky, fog) with facades drawn in the shader from the worker's
+ * facade attribute, after Living Boston's building shader (MIT, web/src/engine/buildings.ts): rows of windows by floor,
+ * floors that merge into bands of glazing where windows get too small to resolve, darker wall feet (ambient occlusion),
+ * glass that reflects the sky on towers, and windows lit at night by a typical day for homes and offices. Windows and their
+ * lights are illustrative: they follow the building's height and kind, not its real openings or occupancy.
+ * @param {{uNight: {value: number}, uHour: {value: number}}} [shared]
+ */
+export function facadeMaterial(shared = { uNight: { value: 0 }, uHour: { value: 12 } }) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, flatShading: true });
+  material.customProgramCacheKey = () => 'county-facade';
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, shared);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 facade; varying vec4 vFacade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec4 vFacade; uniform float uNight, uHour;
+        float fHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        float fGlass = 0.; vec3 fLight = vec3(0.);`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float H = vFacade.z, v = vFacade.y, u = vFacade.x, kind = floor(vFacade.w + 1e-3), seed = fract(vFacade.w + 1e-3);
+          if (v <= H + .5) {
+            // floor height, window pitch, window width and height as fractions of the bay, by kind
+            float fh = kind < .5 ? 3. : kind < 1.5 ? 3.6 : kind < 2.5 ? 3.5 : kind < 3.5 ? 3.8 : 6.;
+            float ww = kind < .5 ? 3.4 : kind < 1.5 ? 3.2 : kind < 2.5 ? 2.6 : kind < 3.5 ? 1.6 : 7.;
+            float wf = kind < .5 ? .30 : kind < 1.5 ? .62 : kind < 2.5 ? .55 : kind < 3.5 ? .9 : .28;
+            float wh = kind < .5 ? .40 : kind < 1.5 ? .55 : kind < 2.5 ? .55 : kind < 3.5 ? .84 : .22;
+            vec2 c = vec2(u / ww, v / fh), fr = fract(c) - .5, id = floor(c), aa = max(fwidth(c), vec2(1e-4));
+            float wx = 1. - smoothstep(wf * .5 - aa.x, wf * .5 + aa.x, abs(fr.x));
+            float wy = 1. - smoothstep(wh * .5 - aa.y, wh * .5 + aa.y, abs(fr.y + .05));
+            // shop fronts: the ground floor of commercial blocks is mostly glass
+            if (kind > .5 && kind < 2.5 && v < fh) { wx = 1. - smoothstep(.46 - aa.x, .46 + aa.x, abs(fr.x)); wy = 1. - smoothstep(.36 - aa.y, .36 + aa.y, abs(fr.y + .08)); }
+            float inWall = step(.3, v) * step(v, H - .7);
+            float lod = 1. - smoothstep(.22, .55, max(aa.x, aa.y)); // too small to draw: average them into bands
+            float win = mix(wf * wh, wx * wy, lod) * inWall;
+            vec3 glass = kind > 2.5 ? mix(vec3(.12, .17, .22), vec3(.25, .31, .36), seed) : mix(vec3(.09, .10, .11), vec3(.20, .23, .25), seed);
+            diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * .9);
+            diffuseColor.rgb *= mix(.55, 1., smoothstep(-1., 5., v)); // wall feet darken toward the ground
+            diffuseColor.rgb *= 1. + .05 * (fHash(vec2(id.y, seed * 91.)) - .5) * lod; // floors differ slightly
+            fGlass = win * (kind > 2.5 ? 1. : .45);
+            // who is in at this hour: homes in the evening, offices by day with a few late floors
+            float home = smoothstep(16.5, 19., uHour) * (1. - smoothstep(22., 24.5, uHour)) + smoothstep(5.5, 7., uHour) * (1. - smoothstep(7.5, 9., uHour)) * .6 + (1. - smoothstep(0., 1.5, uHour)) * .25;
+            float office = smoothstep(6.5, 8.5, uHour) * (1. - smoothstep(17.5, 21., uHour)) + .12;
+            float occ = kind < .5 ? home * .5 + .05 : office * .55 + .05;
+            occ *= mix(.15, 1.2, smoothstep(.15, .6, fract(seed * 29.3))); // some buildings are simply dark
+            float on = step(fHash(id + seed * 311.), occ);
+            vec3 lamp = kind < .5 ? mix(vec3(1., .58, .26), vec3(1., .77, .5), fHash(id + 7.)) : mix(vec3(1., .84, .6), vec3(.82, .9, 1.), step(.6, fHash(vec2(id.y, seed))));
+            fLight = lamp * mix(occ * .7, on, lod) * win * uNight * 1.8;
+            // shops glow at street level
+            if (kind > .5 && kind < 2.5 && v < 3.6) fLight += vec3(1., .78, .5) * win * uNight * step(.4, fHash(vec2(floor(u / 7.), seed))) * .9;
+          } else diffuseColor.rgb *= .94 + .1 * fHash(floor(vFacade.xy) + seed); // roofs: a little texture
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .12, fGlass);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fLight;');
+  };
+  return material;
 }
