@@ -34,6 +34,8 @@ import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-tr
 import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
+/** How old the published source bundle may be before the browser re-checks NWPS gauges and WPC rainfall itself. */
+export const BROWSER_RECHECK_AFTER_MS = 15 * 60000;
 const num = (n) => (Number.isFinite(n) ? n : null);
 const point = (id, name, p, color = "#7dc6d6", kind = "gauge") => ({
   type: "Feature",
@@ -466,10 +468,19 @@ export function createCommandFeeds({
     dwrChecked = null,
     wazeSnapshot = null,
     callsSnapshot = null;
-  const read = async (name) => {
+  // Several sources need the county outline and start together: share one request instead of one per source.
+  let countiesRequest;
+  const countyOutlines = async () => {
+    countiesRequest ??= loadCounties(new URL("data/counties.geojson", baseUrl), fetchImpl).catch(error => { countiesRequest = undefined; throw error; });
+    return countiesRequest;
+  };
+  // The river bundle draws the first cards; large reference files (planning questions, burn scars and city outlines,
+  // watershed shapes) ask for low priority so they do not take bandwidth from it on a phone connection.
+  const read = async (name, priority = name === "map-pilot-latest.json" ? "high" : "auto") => {
     const r = await fetchImpl(new URL("data/" + name, baseUrl), {
       credentials: "omit",
       cache: "no-store",
+      priority,
       signal: AbortSignal.timeout(25000),
     });
     if (!r.ok) throw Error("Source unavailable");
@@ -536,6 +547,10 @@ export function createCommandFeeds({
           errors["Published source bundle"] = "Scheduled collection overdue";
         else delete errors["Published source bundle"];
         publish();
+        // The scheduled collector publishes this bundle every 15 minutes. While it is that fresh, a browser re-check of
+        // every NWPS gauge (about 400 KB each, ~4 MB per load and per 5-minute refresh) adds little but cellular data
+        // and main-thread JSON parsing, so only re-check once the published copy is older than that.
+        if (Date.now() - Date.parse(next.generatedAt) < BROWSER_RECHECK_AFTER_MS) return;
         const refreshed = await refreshPilotSnapshot(next, { fetchImpl });
         if (alive) {
           bundle = refreshed;
@@ -560,18 +575,15 @@ export function createCommandFeeds({
           .filter((r) => r.id);
       }),
       job("NWS alerts", async () => {
-        counties ??= await loadCounties(
-          new URL("data/counties.geojson", baseUrl),
-          fetchImpl,
-        );
+        counties ??= await countyOutlines();
         const alerts = await fetchFresnoAlerts(counties.find(c => c.properties.GEOID === '06019'), CONFIG, fetchImpl);
         if (alive) sources.alerts = alertConcerns(alerts);
       }),
       job("Watershed timing", async () => {
         try {
           const [w, t] = await Promise.all([
-            read("reservoir-watersheds.geojson"),
-            read("watershed-timeline.json"),
+            read("reservoir-watersheds.geojson", "low"),
+            read("watershed-timeline.json", "low"),
           ]);
           if (alive) {
             watersheds = w;
@@ -654,13 +666,13 @@ export function createCommandFeeds({
         if (alive) sources.agencies = rows;
       }),
       job("Planning questions", async () => {
-        const next = planningQuestionConcerns(await read("planning/questions.json"));
+        const next = planningQuestionConcerns(await read("planning/questions.json", "low"));
         if (alive) sources.questions = next;
       }),
       job("Caltrans cameras", async () => {
         cameraWatchlist ??= await read("camera-watchlist.json");
         try {
-          const r = await fetchImpl(CAMERA_FEED, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(25000) });
+          const r = await fetchImpl(CAMERA_FEED, { credentials: "omit", cache: "no-store", priority: "low", signal: AbortSignal.timeout(25000) });
           if (!r.ok) throw Error(`Caltrans HTTP ${r.status}`);
           cameraCatalog = { ...(await r.json()), checkedAt: Date.now() };
           if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, null);
@@ -672,9 +684,9 @@ export function createCommandFeeds({
         }
       }),
       job("DWR flood-fight supplies", async () => {
-        dwrCatalog ??= await read("dwr-flood-fight.json");
+        dwrCatalog ??= await read("dwr-flood-fight.json", "low");
         try {
-          counties ??= await loadCounties(new URL("data/counties.geojson", baseUrl), fetchImpl);
+          counties ??= await countyOutlines();
           dwrData = await loadDwrFloodFight({ catalog: dwrCatalog, county: counties.find(c => c.properties.GEOID === "06019"), fetchImpl });
           dwrChecked = Date.now();
           if (alive) sources.dwr = dwrConcerns(dwrData, { catalog: dwrCatalog, checked: dwrChecked });
@@ -686,7 +698,7 @@ export function createCommandFeeds({
         }
       }),
       job("Burn scars & city boundaries", async () => {
-        const context = await read("command-context.json");
+        const context = await read("command-context.json", "low");
         const rows = contextRecords(context);
         if (alive) { mapContext = context; sources.context = rows; }
       }),
@@ -709,10 +721,7 @@ export function createCommandFeeds({
   }
   async function loadPlaces() {
     await job("Care & evacuation context", async () => {
-      counties ??= await loadCounties(
-        new URL("data/counties.geojson", baseUrl),
-        fetchImpl,
-      );
+      counties ??= await countyOutlines();
       const county = counties.find((c) => c.properties.GEOID === "06019");
       const result = await Promise.all([
         readCareCollection("facilities", { county, fetcher: fetchImpl }),
