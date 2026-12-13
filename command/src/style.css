@@ -370,6 +370,10 @@ small {
   max-width: 115px;
   padding: 6px;
 }
+/* Room for five one-line concern cards (133 px each on a phone) while the first source check runs: see renderList. */
+#attention-list.reserve {
+  min-height: 665px;
+}
 .concern {
   width: 100%;
   display: block;
