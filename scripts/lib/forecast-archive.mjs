@@ -1,5 +1,5 @@
 /** Forecast archive records: compact, line-per-record JSON kept so past forecasts can be scored later.
- * One file per kind and UTC issue day: rivers/YYYY/YYYY-MM-DD.jsonl and rain/YYYY/YYYY-MM-DD.jsonl.
+ * One file per kind and UTC issue day: rivers/, rain/ and cnrfc-qpf/ (scripts/lib/cnrfc-qpf.mjs), each YYYY/YYYY-MM-DD.jsonl.
  * A record's key includes its issue time, so a repeat always lands in the same file and is skipped there. */
 import {readFile,appendFile,mkdir} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
@@ -46,12 +46,12 @@ export function rainRecords(snapshot,archivedAt){
 }
 
 /** @param {object} record @returns {string} */
-export const recordKey=r=>r.kind==='river'?`river|${r.gauge}|${r.issued}`:`rain|${r.point}|${r.source}|${r.issued}`;
+export const recordKey=r=>r.kind==='river'?`river|${r.gauge}|${r.issued}`:r.kind==='cnrfc-qpf'?`cnrfc-qpf|${r.product}|${r.id}|${r.issued}`:`rain|${r.point}|${r.source}|${r.issued}`;
 
 /** @param {object} record @returns {string} Path relative to the archive root. */
 export function recordPath(r){
   const day=r.issued.slice(0,10);
-  return join(r.kind==='river'?'rivers':'rain',day.slice(0,4),`${day}.jsonl`);
+  return join(r.kind==='river'?'rivers':r.kind==='cnrfc-qpf'?'cnrfc-qpf':'rain',day.slice(0,4),`${day}.jsonl`);
 }
 
 /** @param {string} root @param {object[]} records @returns {Promise<{added:number,skipped:number,files:string[]}>} Append only records whose key is new. */

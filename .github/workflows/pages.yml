@@ -201,7 +201,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -222,6 +222,14 @@ jobs:
       - name: Save new forecast issues and check finished river issues
         # Node built-ins only, so no npm install. The rain records come from the comparison snapshot this run published.
         run: node --use-system-ca scripts/archive-forecasts.mjs --archive work/forecast-archive --comparison https://cof-rylopez.github.io/fresno-storm-watch/data/comparison-latest.json
+      - name: Save CNRFC rain forecasts (and backfill a few past wet-season months per run)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: node --use-system-ca scripts/archive-cnrfc-qpf.mjs --archive work/forecast-archive
+      - name: Score the Fresno airport rain forecast (about once a day)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: node --use-system-ca scripts/score-rain-forecasts.mjs --archive work/forecast-archive --if-older-than-hours 20
       - name: Commit and push only when something new was saved
         working-directory: work/forecast-archive
         run: |
