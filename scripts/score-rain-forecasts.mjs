@@ -2,14 +2,24 @@
  * Score CNRFC's Fresno airport point rain forecast (QPSRSA, FAT) against the airport's own hourly rain reports.
  * Forecast: the first CNRFC issue each day made between 12Z and 18Z; days 1-3 are the 12Z-12Z windows it covers.
  * Observed: FAT routine hourly METAR precipitation from the Iowa Environmental Mesonet (trace = 0; 20+ reports a day).
- * Writes scores/fat-qpf.json and scores/fat-qpf.md under the archive folder.
+ * Reads cnrfc-qpf/ from the forecast archive (scripts/archive-cnrfc-qpf.mjs); writes scores/fat-qpf.json and scores/fat-qpf.md there.
  *
  * Usage: node --use-system-ca scripts/score-rain-forecasts.mjs [--archive DIR] [--if-older-than-hours N]
  */
-import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {readArchive,argValue} from './lib/forecast-archive-io.mjs';
-import {dailyQpf,parseAsosHourly,observedTotal,scoreDaily} from './lib/forecast-archive.mjs';
+import {dailyQpf,parseAsosHourly,observedTotal,scoreDaily} from './lib/cnrfc-qpf.mjs';
+
+const argValue=(name,fallback)=>{const i=process.argv.indexOf(name);return i>0&&process.argv[i+1]?process.argv[i+1]:fallback;};
+async function readFatForecasts(root){
+  const out=[],base=join(root,'cnrfc-qpf');
+  for(const year of await readdir(base).catch(()=>[]))for(const file of (await readdir(join(base,year))).filter(f=>f.endsWith('.jsonl')))
+    for(const line of (await readFile(join(base,year,file),'utf8')).split('\n')){
+      if(!line.includes('"FAT"'))continue;
+      const r=JSON.parse(line);if(r.product==='QPSRSA'&&r.id==='FAT')out.push({...r,issuedMs:Date.parse(r.issued),start:Date.parse(r.t0)});
+    }
+  return out;
+}
 
 const archive=argValue('--archive','archive'),HOUR=3_600_000,DAY=24*HOUR,sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const maxAge=Number(argValue('--if-older-than-hours','0'));
@@ -17,12 +27,12 @@ if(maxAge>0){
   const previous=await readFile(join(archive,'scores','fat-qpf.json'),'utf8').then(JSON.parse,()=>null);
   if(previous&&Date.now()-Date.parse(previous.generatedAt)<maxAge*HOUR){console.log(JSON.stringify({event:'rain-forecast-score',skipped:'recent scores',generatedAt:previous.generatedAt}));process.exit(0);}
 }
-const records=(await readArchive(archive,r=>r.kind==='cnrfc-qpf'&&r.product==='QPSRSA'&&r.id==='FAT')).sort((a,b)=>a.issued-b.issued);
-if(!records.length)throw new Error('No FAT QPSRSA forecasts in the archive.');
+const records=(await readFatForecasts(archive)).sort((a,b)=>a.issuedMs-b.issuedMs);
+if(!records.length){console.log(JSON.stringify({event:'rain-forecast-score',skipped:'no FAT forecasts in the archive yet'}));process.exit(0);}
 
 // One morning issue per UTC day.
 const daily=new Map();
-for(const r of records){const d=new Date(r.issued),h=d.getUTCHours(),day=d.toISOString().slice(0,10);if(h>=12&&h<18&&!daily.has(day))daily.set(day,r);}
+for(const r of records){const d=new Date(r.issuedMs),h=d.getUTCHours(),day=d.toISOString().slice(0,10);if(h>=12&&h<18&&!daily.has(day))daily.set(day,r);}
 
 // Observations, one request per wet season (or partial range) covering all forecast windows.
 const first=Math.min(...[...daily.values()].map(r=>r.start)),last=Math.max(...[...daily.values()].map(r=>r.start+3*DAY));
@@ -45,7 +55,7 @@ const seasonOf=t=>{const d=new Date(t),y=d.getUTCFullYear(),m=d.getUTCMonth()+1;
 const pairs=[];
 for(const r of daily.values())for(const f of dailyQpf(r,3)){
   const o=observedTotal(obs,f.start,f.end);if(o===null)continue;
-  pairs.push({lead:f.lead,day:new Date(f.start).toISOString().slice(0,10),season:seasonOf(f.start),forecast:f.inches,observed:o,issued:r.issued});
+  pairs.push({lead:f.lead,day:new Date(f.start).toISOString().slice(0,10),season:seasonOf(f.start),forecast:f.inches,observed:o});
 }
 const leads=[1,2,3],seasons=[...new Set(pairs.map(p=>p.season))].sort();
 const byLead=(list,wet)=>Object.fromEntries(leads.map(l=>[`day${l}`,scoreDaily(list.filter(p=>p.lead===l),wet)]));

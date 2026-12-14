@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCommandFeeds,riverConcerns} from '../site/lib/command-data.js';
+import {BROWSER_RECHECK_AFTER_MS,createCommandFeeds,riverConcerns} from '../site/lib/command-data.js';
 import {planningExercise} from '../site/lib/planning-exercise.js';
 import {planningPoints} from '../site/lib/planning-model.js';
 import {siteJson} from '../scripts/lib/snapshot-io.mjs';
@@ -18,7 +18,7 @@ function sourceGauge(g,part){
  return {observed:series(g.observed),forecast:series(g.forecast)};
 }
 function harness(t){
- let now=Date.parse('2026-11-15T08:00:00Z'),fail=false,latest,counter=0;
+ let now=Date.parse('2026-11-15T08:00:00Z'),fail=false,latest,counter=0,gaugeCalls=0;
  const original=now,power={key:'exercise-outage',utility:'PG&E',feedId:'pge-outages',name:'Exercise outage',status:'outage',updated:{time:now-1000},start:{time:null},end:{time:null},restoration:{time:now+2*HOUR},issues:[],geometries:[{x:-119.7,y:36.8}],official:'https://example.org',revision:'test'};
  let bundle=fixture(now,power);const timers=new Map();
  const restore=stubGlobals({setTimeout:(fn,delay)=>{const id=++counter;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id)});
@@ -27,14 +27,14 @@ function harness(t){
   const url=new URL(input);
   if(url.pathname==='/data/map-pilot-latest.json')return fail?new Response('',{status:503}):Response.json(bundle);
   const gauge=/\/gauges\/([^/]+)(\/stageflow)?$/.exec(url.pathname);
-  if(gauge){const g=bundle.input.entries.find(e=>e.id.toLowerCase()===gauge[1])?.gauge;return g?Response.json(sourceGauge(g,gauge[2])):new Response('',{status:404});}
+  if(gauge){gaugeCalls++;const g=bundle.input.entries.find(e=>e.id.toLowerCase()===gauge[1])?.gauge;return g?Response.json(sourceGauge(g,gauge[2])):new Response('',{status:404});}
   if(url.pathname.endsWith('/9/query')){
    const c=bundle.input.rain.cycle;return Response.json({features:[{attributes:{qpf:1.25,units:'Inches',product:c.product,issue_time:new Date(c.issue).toISOString(),start_time:new Date(c.start).toISOString(),end_time:new Date(c.end).toISOString()}}]});
   }
   return new Response('',{status:404});
  }});
  t.after(()=>{feeds.destroy();restore();});
- return {feeds,power,original,get latest(){return latest;},get now(){return now;},set now(value){now=value;},set fail(value){fail=value;},set bundle(value){bundle=value;},minute(){const [id,timer]=[...timers].find(([,v])=>v.delay===60000);timers.delete(id);timer.fn();}};
+ return {feeds,power,original,get gaugeCalls(){return gaugeCalls;},get latest(){return latest;},get now(){return now;},set now(value){now=value;},set fail(value){fail=value;},set bundle(value){bundle=value;},minute(){const [id,timer]=[...timers].find(([,v])=>v.delay===60000);timers.delete(id);timer.fn();}};
 }
 const utility=s=>s.reference.find(r=>r.kind==='power').utilityUpdate;
 function assertCurrentAssessment(state,now){
@@ -74,4 +74,16 @@ test('a failed bundle check qualifies still-recent evidence instead of leaving O
   assert(rows.length);assert(rows.every(e=>e.quality!=='Observed'&&/check failed/i.test(e.quality)));
  }
  assert.deepEqual(h.latest.bundle,before);
+});
+
+test('a bundle published within 15 minutes is used as is; an older one is re-checked against NWPS from the browser',async t=>{
+ const h=harness(t);
+ h.bundle={...fixture(h.now,h.power),generatedAt:new Date(h.now-BROWSER_RECHECK_AFTER_MS+60000).toISOString()};
+ await h.feeds.refresh();
+ assert.equal(h.gaugeCalls,0,'a fresh published bundle must not refetch every gauge');
+ assert(h.latest.features.some(f=>f.properties.gaugeDisplay?.current));
+ h.bundle={...fixture(h.now,h.power),generatedAt:new Date(h.now-BROWSER_RECHECK_AFTER_MS-60000).toISOString()};
+ await h.feeds.refresh();
+ assert(h.gaugeCalls>0,'an older bundle must be re-checked');
+ assert.match(h.latest.bundle.collectionMode,/browser check/i);
 });

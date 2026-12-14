@@ -74,6 +74,8 @@ let feeds: FeedState = {
   checked: {},
   loading: true,
 };
+// Set once the first check of every source has finished (renderList); one pending feed redraw (collector onChange).
+let firstCheckDone = false, feedFrame = 0;
 let map: TerrainMap | undefined,
   mapLoading: Promise<void> | undefined,
   privateView: any,
@@ -516,6 +518,10 @@ function renderList() {
     );
   const target = $("attention-list");
   target.replaceChildren();
+  // Until the first check of every source finishes, hold room for the five cards the list shows, so concerns arriving
+  // one source at a time fill the space instead of pushing the page down under the reader (layout shift).
+  if (!feeds.loading && feeds.reference.length) firstCheckDone = true;
+  target.classList.toggle("reserve", !firstCheckDone && !q && !showAll && filter !== "private");
   if (filter === "private") {
     const s = privateController.state;
     if (!s.username)
@@ -1775,12 +1781,18 @@ const collector = data.createCommandFeeds({
     const powerChanged = value.power !== feeds?.power;
     feeds = value;
     if (powerChanged && assets.pumps().length) refreshDrainageQueue();
-    weather.syncSources();
-    renderList();
-    renderCoverage();
-    renderEvidence();
-    updateMap();
-    syncAdvisoryWeather();
+    // About twenty sources report in one by one while the page loads, often several in the same frame. Draw once per
+    // frame with the latest state instead of rebuilding the list, evidence and map for every source.
+    if (feedFrame) return;
+    feedFrame = requestAnimationFrame(() => {
+      feedFrame = 0;
+      weather.syncSources();
+      renderList();
+      renderCoverage();
+      renderEvidence();
+      updateMap();
+      syncAdvisoryWeather();
+    });
   },
 });
 refreshFeeds = () => void collector.refresh();

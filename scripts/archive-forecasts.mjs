@@ -1,54 +1,40 @@
-/**
- * Keep forecasts so they can be scored later. Public sources only, no credentials.
- * Appends new forecast issues (repeats skipped) as NDJSON under the archive folder, by kind and UTC month:
- *   river/      CNRFC stage/flow forecasts from NWPS, for every watch gauge that publishes one
- *   rain-point/ NWS Hanford grid, HRRR and GFS 6-hour rain at the seven comparison points (Pages snapshot)
- *   cnrfc-qpf/  CNRFC 6-hour QPF: Fresno airport point (QPSRSA) and Tulare/San Joaquin basins (HD0RSA)
- * Each source fails on its own; the run exits non-zero only if every source failed.
- *
- * Usage: node --use-system-ca scripts/archive-forecasts.mjs [--archive DIR] [--comparison PATH_OR_URL]
- */
-import {siteJson} from './lib/snapshot-io.mjs';
-import {readArchiveKeys,appendRecords,argValue} from './lib/forecast-archive-io.mjs';
-import {riverForecastRecord,comparisonRainRecords,parseCnrfcQpf,splitProducts,newRecordsByPath,CNRFC_PRODUCTS} from './lib/forecast-archive.mjs';
+/** Save each new public forecast issue so it can be scored later; nothing here touches county credentials.
+ * node --use-system-ca scripts/archive-forecasts.mjs --archive <dir> [--comparison <file or https URL>]
+ * Rivers: CNRFC stage/flow forecasts for the river watchlist from NWPS (gauges without a forecast are skipped).
+ * Rain: every point and source in the forecast comparison snapshot. Repeats of an issue already saved are skipped.
+ * Then river issues whose forecast period the gauge has now reported are checked and scores/rivers.json is rebuilt. */
+import {readFile} from 'node:fs/promises';
+import {siteJson,bounded} from './lib/snapshot-io.mjs';
+import {riverRecord,rainRecords,appendNew} from './lib/forecast-archive.mjs';
+import {observedStage,scoreArchive} from './lib/forecast-scores.mjs';
 
-const archive=argValue('--archive','archive');
-const comparison=argValue('--comparison','https://cof-rylopez.github.io/fresno-storm-watch/data/comparison-latest.json');
-const started=Date.now(),timeout=AbortSignal.timeout.bind(AbortSignal);
-const getJson=async url=>{const r=await fetch(url,{signal:timeout(30_000)});if(!r.ok)throw new Error(`HTTP ${r.status} for ${url}`);return r.json();};
-const getText=async url=>{const r=await fetch(url,{signal:timeout(60_000)});if(!r.ok)throw new Error(`HTTP ${r.status} for ${url}`);return r.text();};
+const arg=name=>{const i=process.argv.indexOf(name);return i>0?process.argv[i+1]:undefined;};
+const root=arg('--archive'),comparison=arg('--comparison')||new URL('../site/data/comparison-latest.json',import.meta.url).pathname;
+if(!root)throw new Error('Pass --archive <directory>.');
+const NWPS='https://api.water.noaa.gov/nwps/v1',now=Date.now(),started=now,failures=[];
 
-const sources={
-  async river(){
-    const {stations}=await siteJson('river-watchlist.json'),out=[],errors=[];
-    for(const s of stations){
-      try{const rec=riverForecastRecord(await getJson(`https://api.water.noaa.gov/nwps/v1/gauges/${s.id.toLowerCase()}/stageflow`),s.id,Date.now());if(rec)out.push(rec);}
-      catch(error){errors.push(`${s.id}: ${error.message}`);}
-    }
-    if(errors.length===stations.length)throw new Error(errors.join('; '));
-    return {records:out,warnings:errors};
-  },
-  async rainPoints(){
-    const snapshot=/^https?:/.test(comparison)?await getJson(`${comparison}?check=${Date.now()}`):JSON.parse(await (await import('node:fs/promises')).readFile(comparison,'utf8'));
-    return {records:comparisonRainRecords(snapshot),warnings:[]};
-  },
-  async cnrfcQpf(){
-    const out=[];
-    for(const {product,keep} of CNRFC_PRODUCTS){
-      const text=await getText(`https://mesonet.agron.iastate.edu/cgi-bin/afos/retrieve.py?pil=${product}&limit=6&fmt=text`);
-      for(const p of splitProducts(text))out.push(...parseCnrfcQpf(p,product,keep));
-    }
-    return {records:out,warnings:[]};
-  }
-};
-
-const seen=await readArchiveKeys(archive),summary={};let failures=0;
-for(const [name,run] of Object.entries(sources)){
-  try{
-    const {records,warnings}=await run();
-    const added=await appendRecords(archive,newRecordsByPath(seen,records));
-    summary[name]={fetched:records.length,added,...(warnings.length?{warnings}:{})};
-  }catch(error){failures++;summary[name]={error:error.message};}
+async function getJson(url){
+  const response=await fetch(url,{signal:AbortSignal.timeout(20_000),headers:{accept:'application/json'}});
+  return JSON.parse((await bounded(response,8_000_000,url,`${url} exceeded 8 MB`)).toString('utf8'));
 }
-console.log(JSON.stringify({event:'forecast-archive',durationMs:Date.now()-started,archive,summary}));
-if(failures===Object.keys(sources).length)process.exit(1);
+
+const {stations}=await siteJson('river-watchlist.json');
+const rivers=[],observed=new Map();
+for(const {id} of stations){
+  try{const h=await getJson(`${NWPS}/gauges/${id.toLowerCase()}/stageflow`),r=riverRecord(id,h,now);if(r)rivers.push(r);observed.set(id,observedStage(h));}
+  catch(error){failures.push({source:'nwps',gauge:id,error:error.message});}
+}
+
+let rain=[];
+try{
+  const snapshot=/^https:\/\//.test(comparison)?await getJson(`${comparison}?check=${now}`):JSON.parse(await readFile(comparison,'utf8'));
+  if(Date.parse(snapshot.generatedAt)>now+120_000)throw new Error('Comparison snapshot is dated in the future.');
+  rain=rainRecords(snapshot,now);
+}catch(error){failures.push({source:'comparison',error:error.message});}
+
+const result=await appendNew(root,[...rivers,...rain]);
+let scoring=null;
+try{scoring=await scoreArchive(root,observed,now);}catch(error){failures.push({source:'scoring',error:error.message});}
+console.log(JSON.stringify({event:'forecast-archive',durationMs:Date.now()-started,riverIssues:rivers.length,rainIssues:rain.length,...result,scoring,failures}));
+// Fail only when nothing at all could be read, so one bad gauge never stops the rest from being saved.
+if(!rivers.length&&!rain.length&&failures.length)process.exitCode=1;

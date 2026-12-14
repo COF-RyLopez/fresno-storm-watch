@@ -194,3 +194,47 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  archive-forecasts:
+    # Saves each new CNRFC river issue and comparison rain issue to the forecast-archive branch so they can be
+    # scored later. Runs after deploy, and also when verify or deploy failed, so forecasts are never lost to an
+    # unrelated test failure. Only this job can write to the repository, and it pushes only forecast-archive.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.3'
+      - name: Open the forecast-archive branch (created empty on first run)
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git fetch --depth=1 origin forecast-archive; then
+            git worktree add -B forecast-archive work/forecast-archive FETCH_HEAD
+          else
+            git worktree add --orphan -b forecast-archive work/forecast-archive
+            printf '%s\n' 'Saved public forecast issues for Storm Watch scoring. Written by the archive-forecasts job in pages.yml; see scripts/lib/forecast-archive.mjs for the record format.' > work/forecast-archive/README.txt
+          fi
+      - name: Save new forecast issues and check finished river issues
+        # Node built-ins only, so no npm install. The rain records come from the comparison snapshot this run published.
+        run: node --use-system-ca scripts/archive-forecasts.mjs --archive work/forecast-archive --comparison https://cof-rylopez.github.io/fresno-storm-watch/data/comparison-latest.json
+      - name: Save CNRFC rain forecasts (and backfill a few past wet-season months per run)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: node --use-system-ca scripts/archive-cnrfc-qpf.mjs --archive work/forecast-archive
+      - name: Score the Fresno airport rain forecast (about once a day)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: node --use-system-ca scripts/score-rain-forecasts.mjs --archive work/forecast-archive --if-older-than-hours 20
+      - name: Commit and push only when something new was saved
+        working-directory: work/forecast-archive
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo 'No new forecast issues.'; exit 0; fi
+          git commit -q -m "Save forecast issues $(date -u +%Y-%m-%dT%H:%MZ)"
+          # GITHUB_TOKEN pushes do not start workflows, and Pages runs only on main, so this cannot loop.
+          git push origin forecast-archive || { git pull --rebase origin forecast-archive && git push origin forecast-archive; }

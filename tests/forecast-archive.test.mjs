@@ -1,88 +1,97 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {riverForecastRecord,comparisonRainRecords,parseCnrfcQpf,splitProducts,newRecordsByPath,recordKey,dailyQpf,parseAsosHourly,observedTotal,scoreDaily,compactPeriods,expandPeriods,CNRFC_PRODUCTS} from '../scripts/lib/forecast-archive.mjs';
+import {readFileSync} from 'node:fs';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {riverRecord,rainRecords,recordPath,appendNew,riverPoints,rainBlocks} from '../scripts/lib/forecast-archive.mjs';
+import {observedStage,verifyRiverIssue,summarizeRivers,scoreArchive} from '../scripts/lib/forecast-scores.mjs';
 
-const H=3_600_000;
-const QPS=`857
-FSUS46 KRSA 111419
-QPSRSA
+const HOUR=3600000,iso=ms=>new Date(ms).toISOString();
+const gvac1=JSON.parse(readFileSync(new URL('./fixtures/gvac1.json',import.meta.url),'utf8'));
+const comparison=JSON.parse(readFileSync(new URL('../site/data/comparison-latest.json',import.meta.url),'utf8'));
+const lines=async file=>(await readFile(file,'utf8')).trim().split('\n').map(l=>JSON.parse(l));
 
-.BR RSA 20261211 Z /DC12111400
-.BR1  /DH18/PPQFE/DRH+06/PPQFE/DRH+12/PPQFE/DRH+18/PPQFE
-.BR2 /DRH+24/PPQFE/DRH+30/PPQFE/DRH+36/PPQFE/DRH+42/PPQFE
-.BR3 /DRH+48/PPQFE/DRH+54/PPQFE/DRH+60/PPQFE/DRH+66/PPQFE
-:
-:     ==== ==== ==== ====
-LMT   0.05/0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00
-FAT   0.10/0.20/0.00/0.05/0.00/0.00/0.00/0.00/0.30/0.30/0.30/0.10
-.END
-.BR RSA 20261211 Z /DC12111400
-.BR1   /DH12/HZIFE/DRH+06/HZIFE
-FAT    9.4/ 9.8`;
-
-test('CNRFC point QPF parses the 6-hour block and ignores the freezing-level block', () => {
-  const [fat,...rest]=parseCnrfcQpf(QPS,'QPSRSA',CNRFC_PRODUCTS[0].keep);
-  assert.equal(rest.length,0);
-  assert.equal(fat.issued,Date.UTC(2026,11,11,14));
-  assert.equal(fat.start,Date.UTC(2026,11,11,12));
-  assert.equal(fat.values.length,12);
-  assert.deepEqual(dailyQpf(fat,3).map(d=>[d.lead,d.inches]),[[1,0.35],[2,0],[3,1]]);
+test('a CNRFC issue keeps its issue time, units and every forecast value',()=>{
+  const now=Date.parse('2026-10-17T20:00:00Z'),r=riverRecord('GVAC1',gvac1.hydrograph,now),f=gvac1.hydrograph.forecast;
+  assert.equal(r.issued,new Date(f.issuedTime).toISOString());
+  assert.equal(r.stageUnits,'ft');
+  assert.equal(r.points.length,f.data.length);
+  const back=riverPoints(r);
+  assert.equal(back[0].time,Date.parse(f.data[0].validTime));
+  assert.equal(back.at(-1).stage,f.data.at(-1).primary);
+  assert.equal(recordPath(r),join('rivers','2026','2026-10-17.jsonl'));
 });
 
-test('basin QPF keeps rows by section heading, and the year rolls over at New Year', () => {
-  const text=`.BR RSA 20261231 Z /DC01010100
-.BR1  /DH18/PPQFE/DRH+06/PPQFE
-:----  Tulare ---------
-PFTC1 0.10/0.20: 0.30
-:----  Klamath --------
-GERO3 0.00/0.00: 0.00
-.END`;
-  const rows=parseCnrfcQpf(text,'HD0RSA',{sections:new Set(['Tulare'])});
-  assert.deepEqual(rows.map(r=>[r.id,r.section]),[['PFTC1','Tulare']]);
-  assert.equal(rows[0].issued,Date.UTC(2027,0,1,1));
+test('gauges without a forecast, placeholder issue times and future issues are not saved',()=>{
+  const now=Date.parse('2026-10-17T20:00:00Z'),h=structuredClone(gvac1.hydrograph);
+  h.forecast.issuedTime='0001-01-01T00:00:00Z';assert.equal(riverRecord('GVAC1',h,now),null);
+  h.forecast.issuedTime=iso(now+HOUR);assert.equal(riverRecord('GVAC1',h,now),null);
+  assert.equal(riverRecord('GVAC1',{forecast:{issuedTime:iso(now),data:[]}},now),null);
+  assert.equal(riverRecord('../x',gvac1.hydrograph,now),null);
 });
 
-test('IEM multi-product text splits on start-of-product markers', () => {
-  assert.equal(splitProducts(`\u0001\n${QPS}\n\u0003\u0001\n${QPS}\n\u0003`).length,2);
+test('rain records round-trip the comparison blocks and skip failed sources',()=>{
+  const now=Date.parse(comparison.generatedAt)+HOUR,records=rainRecords(comparison,now);
+  const sources=comparison.points.flatMap(p=>p.rows.filter(r=>!r.error&&r.rain?.length));
+  assert.equal(records.length,sources.length);
+  const row=comparison.points[0].rows[0],rec=records.find(r=>r.point===comparison.points[0].point.id&&r.source===row.id);
+  assert.deepEqual(rainBlocks(rec).map(b=>[b.start,b.end]),row.rain.map(b=>[b.start,b.end]));
+  assert.ok(rainBlocks(rec).every((b,i)=>Math.abs(b.value-row.rain[i].value)<0.0005));
+  const broken=structuredClone(comparison);broken.points[0].rows[0].error='HTTP 500';
+  assert.equal(rainRecords(broken,now).length,records.length-1);
+  assert.throws(()=>rainRecords({schemaVersion:2,points:[]},now));
 });
 
-test('river records need a real forecast issue', () => {
-  const sf={forecast:{issuedTime:'2026-12-13T15:39:00Z',primaryName:'Stage',primaryUnits:'ft',secondaryName:'Flow',secondaryUnits:'kcfs',
-    data:[{validTime:'2026-12-13T16:00:00Z',primary:4.6,secondary:0.017},{validTime:'2026-12-13T17:00:00Z',primary:-999,secondary:0.02}]}};
-  const r=riverForecastRecord(sf,'LTDC1',1);
-  assert.deepEqual(r.points[1],[Date.parse('2026-12-13T17:00:00Z'),null,0.02]);
-  assert.equal(riverForecastRecord({forecast:{issuedTime:'0001-01-01T00:00:00Z',data:[]}},'SJXC1',1),null);
+test('a repeat of a saved issue is skipped, a new issue is appended',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'forecast-archive-'));
+  try{
+    const now=Date.parse('2026-10-17T20:00:00Z'),r=riverRecord('GVAC1',gvac1.hydrograph,now);
+    assert.deepEqual(await appendNew(root,[r]),{added:1,skipped:0,files:[join('rivers','2026','2026-10-17.jsonl')]});
+    assert.equal((await appendNew(root,[{...r,archived:iso(now+15*60000)}])).skipped,1);
+    const later={...r,issued:iso(Date.parse(r.issued)+6*HOUR)};
+    assert.equal((await appendNew(root,[later,later])).added,1);
+    assert.equal((await lines(join(root,recordPath(r)))).length,2);
+  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('comparison rain rows keep 72 hours, skip failures, and round-trip their periods', () => {
-  const issued=Date.UTC(2026,11,13,12);
-  const rain=[0,1,80].map(h=>({start:issued+h*H,end:issued+(h+1)*H,value:0.1234}));
-  const snap={schemaVersion:1,points:[{point:{id:'SJ41',latitude:36.8,longitude:-119.8},checked:5,rows:[{id:'nws',issued,rain},{id:'gfs',error:'down'}]}]};
-  const [r,...rest]=comparisonRainRecords(snap);
-  assert.equal(rest.length,0);
-  assert.equal(r.periods.length,2);
-  assert.deepEqual(expandPeriods(r)[1],{start:issued+H,end:issued+2*H,value:0.123});
-  assert.deepEqual(compactPeriods([]),{base:null,periods:[]});
+// A synthetic issue: forecast rises 1 ft over 48 h; the river rises 1.5 ft.
+const issued=Date.parse('2026-12-01T12:00:00Z');
+const hydro=(rise=1.5)=>({
+  forecast:{issuedTime:iso(issued),primaryUnits:'ft',secondaryUnits:'kcfs',data:Array.from({length:121},(_,h)=>({validTime:iso(issued+h*HOUR),primary:5+Math.min(h,48)/48,secondary:1}))},
+  observed:{primaryUnits:'ft',data:Array.from({length:150},(_,h)=>({validTime:iso(issued+(h-10)*HOUR),primary:5+Math.min(Math.max(h-10,0),48)/48*rise}))}});
+
+test('an issue is verified only after the gauge reports past its forecast period',()=>{
+  const r=riverRecord('LTDC1',hydro(),issued+HOUR),obs=observedStage(hydro());
+  assert.equal(verifyRiverIssue(r,{...obs,points:obs.points.filter(p=>p.time<issued+60*HOUR)}),null);
+  const v=verifyRiverIssue(r,obs);
+  assert.equal(v.pairs[0][3],5);
+  assert.equal(v.peak72h.error,-0.5);
+  assert.equal(v.peak72h.timingHours,0);
+  assert.equal(verifyRiverIssue({...r,stageUnits:'m'},obs),null);
 });
 
-test('repeats are skipped; rain points keep one issue per 6-hour block', () => {
-  const seen=new Set(),a={kind:'rain-point',point:'P',source:'hrrr',issued:Date.UTC(2026,11,13,13)},b={...a,issued:Date.UTC(2026,11,13,14)};
-  const first=newRecordsByPath(seen,[a,b]);
-  assert.deepEqual([...first.keys()],['rain-point/2026-12.ndjson']);
-  assert.equal(first.get('rain-point/2026-12.ndjson').length,1);
-  assert.equal(newRecordsByPath(seen,[a]).size,0);
-  assert.throws(()=>recordKey({kind:'other'}));
+test('scores group by lead time and compare with holding the stage flat',()=>{
+  const v=verifyRiverIssue(riverRecord('LTDC1',hydro(),issued+HOUR),observedStage(hydro()));
+  const s=summarizeRivers([v],issued+10*24*HOUR),g=s.gauges.LTDC1;
+  assert.equal(g.issues,1);
+  assert.deepEqual(g.buckets.map(b=>b.fromHours),[0,24,48,72,96]);
+  const day1=g.buckets[0];
+  assert.ok(day1.meanError<0,'forecast ran low');
+  assert.ok(day1.beatBaselineShare>0.9,'a rising forecast beats a flat one when the river rises');
+  assert.equal(day1.enough,false);
+  assert.equal(g.peak72h.ranHigh,0);
 });
 
-test('airport hourly rain sums a 12Z day and needs 20 reports', () => {
-  const lines=['station,valid,p01i'];
-  for(let h=0;h<24;h++)lines.push(`FAT,2026-12-01 ${String((12+h)%24).padStart(2,'0')}:53,${h===3?'0.25':h===4?'T':'0.00'}`.replace('2026-12-01',h>=12?'2026-12-02':'2026-12-01'));
-  const obs=parseAsosHourly(lines.join('\n'));
-  assert.equal(observedTotal(obs,Date.UTC(2026,11,1,12),Date.UTC(2026,11,2,12)),0.25);
-  assert.equal(observedTotal(parseAsosHourly(lines.slice(0,10).join('\n')),Date.UTC(2026,11,1,12),Date.UTC(2026,11,2,12)),null);
-});
-
-test('daily scores count hits, misses and false alarms at the threshold', () => {
-  const s=scoreDaily([{forecast:0.2,observed:0.3},{forecast:0,observed:0.15},{forecast:0.12,observed:0},{forecast:0,observed:0}],0.1);
-  assert.deepEqual([s.hits,s.misses,s.falseAlarms,s.correctDry,s.hitRate,s.falseAlarmRatio,s.totalBias],[1,1,1,1,0.5,0.5,0.71]);
+test('scoring saves each verified issue once and rebuilds the summary',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'forecast-scores-'));
+  try{
+    const now=issued+6*24*HOUR,r=riverRecord('LTDC1',hydro(),issued+HOUR);
+    await appendNew(root,[r]);
+    const observed=new Map([['LTDC1',observedStage(hydro())]]);
+    assert.deepEqual(await scoreArchive(root,observed,now),{verified:1,totalVerified:1});
+    assert.deepEqual(await scoreArchive(root,observed,now),{verified:0,totalVerified:1});
+    const summary=JSON.parse(await readFile(join(root,'scores','rivers.json'),'utf8'));
+    assert.equal(summary.gauges.LTDC1.issues,1);
+  }finally{await rm(root,{recursive:true,force:true});}
 });
