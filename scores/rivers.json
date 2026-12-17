@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-17T11:56:12.982Z",
+ "generatedAt": "2026-12-17T12:11:25.739Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
  "gauges": {}
