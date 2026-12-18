@@ -1,7 +1,76 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-18T12:11:25.549Z",
+ "generatedAt": "2026-12-18T12:26:17.084Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
- "gauges": {}
+ "gauges": {
+  "JAMC1": {
+   "units": "ft",
+   "issues": 1,
+   "peak72h": {
+    "issues": 1,
+    "meanError": 1.83,
+    "meanAbsError": 1.83,
+    "meanTimingHours": 0,
+    "ranHigh": 1
+   },
+   "buckets": [
+    {
+     "fromHours": 0,
+     "toHours": 24,
+     "issues": 1,
+     "pairs": 24,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": false
+    },
+    {
+     "fromHours": 24,
+     "toHours": 48,
+     "issues": 1,
+     "pairs": 24,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": false
+    },
+    {
+     "fromHours": 48,
+     "toHours": 72,
+     "issues": 1,
+     "pairs": 24,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": false
+    },
+    {
+     "fromHours": 72,
+     "toHours": 96,
+     "issues": 1,
+     "pairs": 24,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": false
+    },
+    {
+     "fromHours": 96,
+     "toHours": 120,
+     "issues": 1,
+     "pairs": 21,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": false
+    }
+   ]
+  }
+ }
 }
