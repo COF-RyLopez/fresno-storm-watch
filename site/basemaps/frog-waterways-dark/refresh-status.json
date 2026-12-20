@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "state": "current",
-  "lastAttemptAt": "2026-12-14T03:58:27.511643+00:00",
-  "lastSuccessAt": "2026-12-14T03:58:27.511671+00:00",
+  "lastAttemptAt": "2026-12-20T17:31:38.619544+00:00",
+  "lastSuccessAt": "2026-12-20T17:31:38.619571+00:00",
   "schedule": "Weekly, Sunday 12:30 UTC",
   "coverage": "Fresno County and the Millerton and Pine Flat upstream drainage areas",
   "message": "Both USGS sources freshly retrieved, geometry and tiles validated. Retrieval is not a new survey date.",

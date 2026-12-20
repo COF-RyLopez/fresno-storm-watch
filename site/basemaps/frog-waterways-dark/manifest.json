@@ -1,8 +1,8 @@
 {
   "source": "https://3dhp.nationalmap.gov/arcgis/rest/services/usgs_3dhp_all/MapServer/50",
   "publisher": "USGS 3D Hydrography Program",
-  "retrievalStartedAt": "2026-12-14T03:55:19.681470+00:00",
-  "retrievedAt": "2026-12-14T03:57:36.698391+00:00",
+  "retrievalStartedAt": "2026-12-20T17:27:49.125071+00:00",
+  "retrievedAt": "2026-12-20T17:30:36.405207+00:00",
   "crs": "OGC:CRS84",
   "bounds": [
     -120.91873100010041,
