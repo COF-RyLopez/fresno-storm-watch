@@ -90,8 +90,8 @@ export function installForecastClouds({session,info,items,source,visible}){
    info.textContent=fade?`Forecast clouds · ${time.formatRange(previous.valid,frame.valid)}`:label(frame);
    warm(index);
    items.replaceChildren(
-    document.createTextNode(`HRRR run ${time.format(catalog.run)}. Cloud shading uses modeled water and ice. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
-    document.createElement('br'),source('NOAA HRRR source fields','https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z.wrfprsf02.grib2.shtml')
+    document.createTextNode(`HRRR run ${time.format(catalog.run)}. Cloud, rain and snow come from the model's own levels, finest near the ground. Blue-gray shafts are modeled rain and pale ones snow, down to the ground. Brightness, opacity and fine wisps are illustrative. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
+    document.createElement('br'),source('NOAA HRRR source fields','https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z.wrfnatf02.grib2.shtml')
    );
    return true;
   }catch{

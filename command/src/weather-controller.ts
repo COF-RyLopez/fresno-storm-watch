@@ -609,7 +609,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       });
     }
     $("weather-controls").append(cloudView.controls);
-    colors([{ label: "Thicker modeled cloud", color: "#f4f8fb" }, { label: "Thinner, shaded", color: "#8fa8c7" }],
+    colors([{ label: "Thicker modeled cloud", color: "#f4f8fb" }, { label: "Shaded cloud", color: "#8f9db0" },
+      { label: "Rain falling", color: "#4d6180" }, { label: "Snow falling", color: "#c2d4eb" }],
       "HRRR forecast clouds", "Lines: 10 m wind direction for the same hour; their speed is illustrative.");
     cloudView.open();
     if (weatherSuspended) cloudView.suspend();

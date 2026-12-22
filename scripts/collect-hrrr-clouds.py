@@ -15,23 +15,32 @@ from urllib.request import Request, urlopen
 import gribberish
 import numpy as np
 from pyproj import Transformer
-from scipy.interpolate import RegularGridInterpolator
 
 SOURCE = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
 OUTPUT = Path(__file__).resolve().parents[1] / "site/data/hrrr-clouds"
-LEVELS = (1000, 975, 950, 925, 900, 875, 850, 800, 750, 700, 650, 600,
-          550, 500, 450, 400, 350, 300, 250, 200, 150)
-LEVEL_NAMES = {f"{pressure} mb": pressure for pressure in LEVELS}
-SHAPE = (32, 96, 104)
+# HRRR's own terrain-following levels, finest near the ground, so shallow valley fog survives. Level 40 is above
+# 16 km everywhere here, so the top 10 are skipped. The approach (native levels, 23% weight for cloud ice, separate rain and snow) follows
+# Local Weather View by Neil Gordon (MIT, https://github.com/tehoro/local-weather-view).
+NATIVE = range(1, 41)
+LEVEL_NAMES = {f"{level} hybrid level": level for level in NATIVE}
+NAMES = {"CLWMR": "CLMR"}  # the inventory and the decoder name cloud water differently
+WATER = ("CLMR", "CIMIXR", "RWMR", "SNMR", "GRLE")
+CLOUD_ICE_WEIGHT = .23
+# Output layers above sea level, thin where fog and stratus sit: (base m, top m, layers).
+# site/lib/forecast-cloud-volume.js holds the same table.
+BANDS = ((0, 2_000, 40), (2_000, 8_000, 40), (8_000, 16_000, 20))
+CENTERS = np.concatenate([base + (np.arange(count) + .5) * (top - base) / count for base, top, count in BANDS])
+CHANNELS = ("cloud", "rain", "snow")
+SHAPE = (len(CENTERS), 96, 104)
 HEIGHT = 16_000
 RADIUS = 6378137
 BOUNDS = (-121.5, 35.5, -117.7, 38.65)
 HOURS = range(1, 13)
-MAX_MESSAGE = 4_000_000
+MAX_MESSAGE = 6_000_000
 WIND_LEVEL = "10 m above ground"
 WIND_FIELDS = (("UGRD", WIND_LEVEL), ("VGRD", WIND_LEVEL))
-OUTPUT_VERSION = 2
-MAX_FRAME = 440_000
+OUTPUT_VERSION = 3
+MAX_FRAME = 1_000_000
 LOG = logging.getLogger(__name__)
 
 
@@ -50,19 +59,18 @@ def read(url: str, limit: int, byte_range: tuple[int, int] | None = None) -> byt
 
 def download(cycle: datetime, hour: int) -> tuple[str, dict]:
     date, clock = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
-    url = f"{SOURCE}/hrrr.{date}/conus/hrrr.t{clock}z.wrfprsf{hour:02d}.grib2"
-    records = [line.split(":") for line in read(url + ".idx", 160_000).decode().splitlines()]
+    url = f"{SOURCE}/hrrr.{date}/conus/hrrr.t{clock}z.wrfnatf{hour:02d}.grib2"
+    records = [line.split(":") for line in read(url + ".idx", 200_000).decode().splitlines()]
     ranges = {}
     for row, next_row in zip(records, records[1:]):
         variable, level = row[3:5]
-        if variable == "CLMR":
-            variable = "CLWMR"
-        if ((level in LEVEL_NAMES and variable in ("HGT", "CLWMR", "CIMIXR"))
-                or (level == "surface" and variable in ("HGT", "PRES"))
+        variable = NAMES.get(variable, variable)
+        if ((level in LEVEL_NAMES and variable in ("HGT", *WATER))
+                or (variable, level) == ("HGT", "surface")
                 or (variable, level) in WIND_FIELDS):
             ranges[variable, level] = (int(row[1]), int(next_row[1]) - 1)
-    expected = {(variable, level) for variable in ("HGT", "CLWMR", "CIMIXR") for level in LEVEL_NAMES}
-    if not (expected | {("HGT", "surface"), ("PRES", "surface")}).issubset(ranges):
+    expected = {(variable, level) for variable in ("HGT", *WATER) for level in LEVEL_NAMES}
+    if not (expected | {("HGT", "surface")}).issubset(ranges):
         raise ValueError("HRRR cloud field inventory is incomplete")
     return url, ranges
 
@@ -79,25 +87,53 @@ def region_grid() -> tuple[list[float], tuple[np.ndarray, np.ndarray]]:
     return [xmin, ymin, xmax, ymax], (grid_x, grid_y)
 
 
-def density(fields: dict) -> np.ndarray:
-    """Resample supported above-ground pairs to evenly spaced altitude cell centers."""
-    terrain, pressure = fields["HGT", "surface"], fields["PRES", "surface"]
-    if not np.isfinite(terrain).all() or not np.isfinite(pressure).all():
-        raise ValueError("Regional model surface data missing")
-    target = (np.arange(SHAPE[0]) + .5) * HEIGHT / SHAPE[0]
-    z = target[:, None, None]
-    cloud = np.zeros((SHAPE[0], *terrain.shape), dtype=np.float32)
-    for lo, hi in zip(LEVEL_NAMES, tuple(LEVEL_NAMES)[1:]):
-        lower, upper = fields["HGT", lo], fields["HGT", hi]
-        low_mass = np.maximum(fields["CLWMR", lo], 0) + np.maximum(fields["CIMIXR", lo], 0)
-        high_mass = np.maximum(fields["CLWMR", hi], 0) + np.maximum(fields["CIMIXR", hi], 0)
-        valid = ((pressure >= LEVEL_NAMES[lo] * 100) & (lower >= terrain - 20)
-                 & (upper > lower) & np.isfinite(low_mass) & np.isfinite(high_mass))
-        mask = valid & (z >= terrain) & (z >= lower) & (z < upper)
-        fraction = (z - lower) / np.where(valid, upper - lower, 1)
-        cloud = np.where(mask, low_mass + fraction * (high_mass - low_mass), cloud)
-    # Log-like display tone curve for condensate (kg/kg); opacity is illustrative.
-    return np.rint(255 * np.clip(np.log1p(cloud * 20_000) / np.log1p(20), 0, 1)).astype("uint8")
+def air_density(height: np.ndarray) -> np.ndarray:
+    """U.S. Standard Atmosphere density (kg/m3) by altitude: within a few percent of the model, far fewer downloads."""
+    troposphere = 1.225 * np.maximum(1 - 2.25577e-5 * np.minimum(height, 11_000), 0) ** 4.2559
+    return troposphere * np.exp(-np.maximum(height - 11_000, 0) / 6_341.6)
+
+
+def encode(mass: np.ndarray) -> np.ndarray:
+    """Pack g/m3 on a log scale: 255 is about 34 g/m3, 1 is about 0.000005; under 0.0005 g/m3 becomes zero."""
+    packed = np.rint(20 * np.log1p(1e4 * np.maximum(mass, 0))).clip(0, 255)
+    return np.where(mass < 5e-4, 0, packed).astype("uint8")
+
+
+def pack(cells: np.ndarray) -> bytes:
+    """Store each layer as the change from the layer below (modulo 256), which gzips about 30% smaller."""
+    return np.diff(cells, axis=1, prepend=np.uint8(0)).astype("uint8").tobytes()
+
+
+def water_volumes(fields: dict) -> np.ndarray:
+    """Cloud, rain and snow (g/m3, packed) at the output layers, from native levels, as [channel, z, y, x].
+
+    Values between two native levels are linear in height. The lowest level continues down to and below the model ground,
+    because the map's finer terrain dips under it. Nothing is drawn above the top native level.
+    """
+    terrain = fields["HGT", "surface"]
+    heights = np.stack([fields["HGT", level] for level in LEVEL_NAMES])
+    if not np.isfinite(terrain).all() or not np.isfinite(heights).all() or not (np.diff(heights, axis=0) > 0).all():
+        raise ValueError("Regional model heights missing or out of order")
+    if np.abs(heights[0] - terrain).max() > 100:
+        raise ValueError("Lowest model level is not at the ground")
+    water = {name: np.stack([fields[name, level] for level in LEVEL_NAMES]) for name in WATER}
+    if not all(np.isfinite(values).all() for values in water.values()):
+        raise ValueError("Regional model water fields missing")
+    ratios = (water["CLMR"] + CLOUD_ICE_WEIGHT * water["CIMIXR"], water["RWMR"], water["SNMR"] + water["GRLE"])
+    mass = np.stack([1000 * air_density(heights) * np.maximum(ratio, 0) for ratio in ratios])
+    out = np.zeros((len(CHANNELS), *SHAPE[:1], *terrain.shape), dtype=np.float32)
+    for index, z in enumerate(CENTERS):
+        upper = (heights < z).sum(axis=0)  # first native level at or above z
+        low, high = np.maximum(upper - 1, 0)[None], np.minimum(upper, len(heights) - 1)[None]
+        bottom, top = np.take_along_axis(heights, low, 0)[0], np.take_along_axis(heights, high, 0)[0]
+        fraction = np.where(top > bottom, (z - bottom) / np.where(top > bottom, top - bottom, 1), 0)
+        for channel, values in enumerate(mass):
+            a, b = np.take_along_axis(values, low, 0)[0], np.take_along_axis(values, high, 0)[0]
+            out[channel, index] = np.where(upper == len(heights), 0, a + fraction * (b - a))
+    cells = encode(out).astype("uint16")
+    # Steps of about 5% for cloud and 20% for rain and snow keep a storm hour near 450 KB.
+    cells[0], cells[1:] = (cells[0] + 1) // 2 * 2, (cells[1:] + 2) // 4 * 4
+    return np.minimum(cells, 252).astype("uint8")
 
 
 def grid_relative_wind(data: bytes) -> bool:
@@ -140,34 +176,55 @@ def projected_wind(u: np.ndarray, v: np.ndarray, native_crs: str,
     return np.rint(vectors * 100).astype("<i2").tobytes()
 
 
+class Sampler:
+    """Bilinear sampling of HRRR's Lambert grid at the output cells; the weights are shared by every field."""
+
+    def __init__(self, meta, grid: tuple[np.ndarray, np.ndarray]):
+        self.proj = meta.proj
+        tx, ty = Transformer.from_crs(3857, meta.proj, always_xy=True).transform(*grid)
+        x, y = (np.asarray(axis) for axis in meta.xy())
+        column, row = np.interp(tx, x, np.arange(len(x))), np.interp(ty, y, np.arange(len(y)))
+        if tx.min() < x[0] or tx.max() > x[-1] or ty.min() < y[0] or ty.max() > y[-1]:
+            raise ValueError("Region falls outside the HRRR grid")
+        self.x = np.minimum(column.astype(int), len(x) - 2)
+        self.y = np.minimum(row.astype(int), len(y) - 2)
+        self.fx, self.fy = column - self.x, row - self.y
+
+    def __call__(self, values: np.ndarray) -> np.ndarray:
+        x, y, fx, fy = self.x, self.y, self.fx, self.fy
+        return ((values[y, x] * (1 - fx) + values[y, x + 1] * fx) * (1 - fy)
+                + (values[y + 1, x] * (1 - fx) + values[y + 1, x + 1] * fx) * fy)
+
+
 def collect_frame(cycle: datetime, hour: int,
                   grid: tuple[np.ndarray, np.ndarray], pool: ThreadPoolExecutor) -> dict:
     url, ranges = download(cycle, hour)
     valid = cycle + timedelta(hours=hour)
+    first = read(url, MAX_MESSAGE, ranges["HGT", "surface"])
+    sample = Sampler(gribberish.parse_grib_message_metadata(first, 0), grid)
 
     def field(key: tuple[str, str]) -> tuple[np.ndarray, str, bool | None]:
         variable, level = key
         data = read(url, MAX_MESSAGE, ranges[key])
         meta = gribberish.parse_grib_message_metadata(data, 0)
-        expected_units = {"HGT": "gpm", "PRES": "pa", "CLWMR": "kgkg-1", "CIMIXR": "kgkg-1",
-                          "UGRD": "ms-1", "VGRD": "ms-1"}
+        units = {"HGT": "gpm", "UGRD": "ms-1", "VGRD": "ms-1"}.get(variable, "kgkg-1")
         level_type = {"surface": "ground or water surface", WIND_LEVEL: "specific height level above ground"}
-        level_value = 10 if level == WIND_LEVEL else LEVEL_NAMES.get(level, 0) * 100
+        level_value = 10 if level == WIND_LEVEL else LEVEL_NAMES.get(level, 0)
         if (meta.reference_date != cycle or meta.forecast_date != valid
-                or meta.var_abbrev != variable or meta.units != expected_units[variable]
+                or NAMES.get(meta.var_abbrev, meta.var_abbrev) != variable or meta.units != units
                 or meta.grid_shape != (1059, 1799)
                 or meta.level_value != level_value
-                or meta.level_type != level_type.get(level, "isobaric surface")):
+                or meta.level_type != level_type.get(level, "hybrid level")
+                or meta.proj != sample.proj):
             raise ValueError(f"HRRR field metadata changed for {key}")
-        transform = Transformer.from_crs(3857, meta.proj, always_xy=True)
-        tx, ty = transform.transform(*grid)
-        x, y = meta.xy()
         values = gribberish.parse_grib_array(data, 0).reshape(meta.grid_shape)
         relative = grid_relative_wind(data) if level == WIND_LEVEL else None
-        return RegularGridInterpolator((y, x), values)((ty, tx)), meta.proj, relative
+        return sample(values), meta.proj, relative
 
     cloud_keys = [key for key in ranges if key not in WIND_FIELDS]
-    cells = density({key: result[0] for key, result in zip(cloud_keys, pool.map(field, cloud_keys))})
+    fields = {key: result[0] for key, result in zip(cloud_keys, pool.map(field, cloud_keys))}
+    cells = water_volumes(fields)
+    terrain = np.rint(fields["HGT", "surface"]).astype("<i2")
     wind = b""
     try:
         if not all(key in ranges for key in WIND_FIELDS):
@@ -178,7 +235,7 @@ def collect_frame(cycle: datetime, hour: int,
         wind = projected_wind(u, v, crs, grid, bool(relative))
     except (OSError, ValueError) as error:
         LOG.warning("HRRR %s +%dh wind unavailable: %s", cycle, hour, error)
-    body = gzip.compress(cells.tobytes() + wind, mtime=0)
+    body = gzip.compress(pack(cells) + terrain.tobytes() + wind, mtime=0)
     checksum = sha256(body).hexdigest()
     name = f"{cycle:%Y%m%d%H}-f{hour:02d}-{checksum[:12]}.gz"
     (OUTPUT / name).write_bytes(body)
@@ -195,7 +252,7 @@ def save_manifest(manifest: dict) -> None:
 
 def reuse_snapshot(url: str, manifest: dict, cycle: datetime, bounds: list[float]) -> None:
     prior_bounds = manifest["bounds3857"]
-    if (manifest["version"] not in (1, OUTPUT_VERSION) or manifest["run"] != cycle.isoformat()
+    if (manifest["version"] != OUTPUT_VERSION or manifest["run"] != cycle.isoformat()
             or manifest["shape"] != list(SHAPE) or manifest["heightRange"] != [0, HEIGHT]
             or len(prior_bounds) != len(bounds)
             or not all(abs(a - b) < .1 for a, b in zip(prior_bounds, bounds))
@@ -245,13 +302,14 @@ def collect(reuse_url: str | None) -> None:
             except (OSError, ValueError) as error:
                 LOG.info("HRRR run %s unavailable; checking the earlier run: %s", candidate, error)
         else:
-            if (reuse_url and isinstance(previous, dict)
+            if (reuse_url and isinstance(previous, dict) and previous.get("version") == OUTPUT_VERSION
                     and previous.get("run") in {cycle.isoformat(), (cycle - timedelta(hours=3)).isoformat()}):
                 reuse_snapshot(reuse_url, previous, datetime.fromisoformat(previous["run"]), bounds)
                 return
             raise ValueError("No complete recent HRRR cloud forecast")
     manifest = {"version": OUTPUT_VERSION, "run": candidate.isoformat(), "shape": SHAPE,
-                "bounds3857": bounds, "heightRange": [0, HEIGHT], "frames": frames}
+                "channels": CHANNELS, "bands": BANDS, "bounds3857": bounds, "heightRange": [0, HEIGHT],
+                "frames": frames}
     save_manifest(manifest)
 
 

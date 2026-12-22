@@ -142,21 +142,21 @@ test('empty and cleared volumes never draw or start a repaint loop',()=>{
  assert.equal(calls.filter(row=>row[0]==='draw').length,0);assert.equal(repaints,2);
 });
 
-test('forecast clouds blend two R8 textures in one raymarch and restore both texture units',t=>{
+test('forecast clouds blend two RGBA8 textures in one raymarch and restore both texture units',t=>{
  let now=100;t.mock.method(performance,'now',()=>now);
  const {gl,calls,snapshot,uniforms,allocated}=context(),before=snapshot();
  const layer=createHanfordVolumeLayer(coordinates,{cloud:true});
  const base={...fixture(),shape:[2,2,2],heightRange:[0,16000]};
  const draw=()=>layer.render(gl,{defaultProjectionData:{mainMatrix:identity}});
  layer.onAdd({triggerRepaint(){}},gl);
- layer.setVolume({...base,values:new Uint8Array(8).fill(22)});draw();
- layer.setVolume({...base,values:new Uint8Array(8)},undefined,{durationMs:700});draw();
+ layer.setVolume({...base,values:new Uint8Array(32).fill(22)});draw();
+ layer.setVolume({...base,values:new Uint8Array(32)},undefined,{durationMs:700});draw();
  now=450;const callsBefore=calls.filter(row=>row[0]==='draw').length;draw();
  assert.equal(calls.filter(row=>row[0]==='draw').length,callsBefore+1);
  assert.deepEqual(uniforms.get('cloudBlend'),[.5]);assert.deepEqual(snapshot(),before);
  assert.equal(allocated.size,2);
  const upload=calls.find(row=>row[0]==='upload');
- assert.deepEqual(upload.slice(1,10),[gl.TEXTURE_3D,0,gl.R8,2,2,2,0,gl.RED,gl.UNSIGNED_BYTE]);
+ assert.deepEqual(upload.slice(1,10),[gl.TEXTURE_3D,0,gl.RGBA8,2,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE]);
  now=800;draw();assert.equal(allocated.size,1);
  layer.onRemove(null,gl);assert.equal(allocated.size,0);
 });
