@@ -16,6 +16,7 @@ const exportsByModule = {
   "command-reference": ["loadFloodZones", "floodZoneSummary", "cameraImageFreshness", "createCameraVideo", "loadPowerNetwork", "powerAreaReview", "nearbySites", "networkLineConcern", "mileLabel"],
   "command-search": ["createCommandSearch"],
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
+  "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
   "command-weather-player": ["createForecastPlayback"],
   "eoc-model": ["current"],
   "forecast-timeline": ["createForecastTimeline"],
