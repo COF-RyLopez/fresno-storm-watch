@@ -1,25 +1,25 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-22T12:26:32.663Z",
+ "generatedAt": "2026-12-22T12:42:04.332Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
  "gauges": {
   "JAMC1": {
    "units": "ft",
-   "issues": 5,
+   "issues": 7,
    "peak72h": {
-    "issues": 5,
+    "issues": 7,
     "meanError": 1.83,
     "meanAbsError": 1.83,
     "meanTimingHours": 0,
-    "ranHigh": 5
+    "ranHigh": 7
    },
    "buckets": [
     {
      "fromHours": 0,
      "toHours": 24,
-     "issues": 5,
-     "pairs": 120,
+     "issues": 7,
+     "pairs": 168,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -29,8 +29,8 @@
     {
      "fromHours": 24,
      "toHours": 48,
-     "issues": 5,
-     "pairs": 120,
+     "issues": 7,
+     "pairs": 168,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -40,8 +40,8 @@
     {
      "fromHours": 48,
      "toHours": 72,
-     "issues": 5,
-     "pairs": 120,
+     "issues": 7,
+     "pairs": 168,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -51,22 +51,22 @@
     {
      "fromHours": 72,
      "toHours": 96,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 1.83,
-     "meanAbsError": 1.83,
-     "baselineMeanAbsError": 0,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 1.831,
+     "meanAbsError": 1.831,
+     "baselineMeanAbsError": 0.001,
      "beatBaselineShare": 0,
      "enough": false
     },
     {
      "fromHours": 96,
      "toHours": 120,
-     "issues": 5,
-     "pairs": 92,
-     "meanError": 1.831,
-     "meanAbsError": 1.831,
-     "baselineMeanAbsError": 0.001,
+     "issues": 7,
+     "pairs": 129,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
      "beatBaselineShare": 0,
      "enough": false
     }
@@ -74,167 +74,167 @@
   },
   "GVAC1": {
    "units": "ft",
-   "issues": 5,
+   "issues": 7,
    "peak72h": {
-    "issues": 5,
-    "meanError": 0.062,
-    "meanAbsError": 0.086,
-    "meanTimingHours": 2.8,
-    "ranHigh": 4
-   },
-   "buckets": [
-    {
-     "fromHours": 0,
-     "toHours": 24,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.12,
-     "meanAbsError": 0.128,
-     "baselineMeanAbsError": 0.204,
-     "beatBaselineShare": 0.66,
-     "enough": false
-    },
-    {
-     "fromHours": 24,
-     "toHours": 48,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.216,
-     "meanAbsError": 0.322,
-     "baselineMeanAbsError": 0.624,
-     "beatBaselineShare": 0.84,
-     "enough": false
-    },
-    {
-     "fromHours": 48,
-     "toHours": 72,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.27,
-     "meanAbsError": 0.28,
-     "baselineMeanAbsError": 0.908,
-     "beatBaselineShare": 0.97,
-     "enough": false
-    },
-    {
-     "fromHours": 72,
-     "toHours": 96,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.388,
-     "meanAbsError": 0.417,
-     "baselineMeanAbsError": 0.965,
-     "beatBaselineShare": 0.8,
-     "enough": false
-    },
-    {
-     "fromHours": 96,
-     "toHours": 120,
-     "issues": 5,
-     "pairs": 92,
-     "meanError": 0.48,
-     "meanAbsError": 0.541,
-     "baselineMeanAbsError": 1.066,
-     "beatBaselineShare": 0.77,
-     "enough": false
-    }
-   ]
-  },
-  "SJMC1": {
-   "units": "ft",
-   "issues": 5,
-   "peak72h": {
-    "issues": 5,
-    "meanError": -0.628,
-    "meanAbsError": 0.628,
-    "meanTimingHours": -18.2,
-    "ranHigh": 0
-   },
-   "buckets": [
-    {
-     "fromHours": 0,
-     "toHours": 24,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": -0.235,
-     "meanAbsError": 0.323,
-     "baselineMeanAbsError": 0.294,
-     "beatBaselineShare": 0.05,
-     "enough": false
-    },
-    {
-     "fromHours": 24,
-     "toHours": 48,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": -0.176,
-     "meanAbsError": 0.742,
-     "baselineMeanAbsError": 0.727,
-     "beatBaselineShare": 0.52,
-     "enough": false
-    },
-    {
-     "fromHours": 48,
-     "toHours": 72,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.251,
-     "meanAbsError": 1.186,
-     "baselineMeanAbsError": 1.178,
-     "beatBaselineShare": 0.62,
-     "enough": false
-    },
-    {
-     "fromHours": 72,
-     "toHours": 96,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.651,
-     "meanAbsError": 1.332,
-     "baselineMeanAbsError": 1.377,
-     "beatBaselineShare": 0.8,
-     "enough": false
-    },
-    {
-     "fromHours": 96,
-     "toHours": 120,
-     "issues": 5,
-     "pairs": 92,
-     "meanError": 0.85,
-     "meanAbsError": 1.272,
-     "baselineMeanAbsError": 1.317,
-     "beatBaselineShare": 0.77,
-     "enough": false
-    }
-   ]
-  },
-  "MLPC1": {
-   "units": "ft",
-   "issues": 5,
-   "peak72h": {
-    "issues": 5,
-    "meanError": 0.18,
-    "meanAbsError": 0.18,
-    "meanTimingHours": -2.2,
+    "issues": 7,
+    "meanError": 0.046,
+    "meanAbsError": 0.063,
+    "meanTimingHours": 2,
     "ranHigh": 5
    },
    "buckets": [
     {
      "fromHours": 0,
      "toHours": 24,
-     "issues": 5,
-     "pairs": 119,
-     "meanError": 0.193,
-     "meanAbsError": 0.193,
-     "baselineMeanAbsError": 0.009,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.066,
+     "meanAbsError": 0.111,
+     "baselineMeanAbsError": 0.18,
+     "beatBaselineShare": 0.75,
+     "enough": false
+    },
+    {
+     "fromHours": 24,
+     "toHours": 48,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.098,
+     "meanAbsError": 0.286,
+     "baselineMeanAbsError": 0.52,
+     "beatBaselineShare": 0.89,
+     "enough": false
+    },
+    {
+     "fromHours": 48,
+     "toHours": 72,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.121,
+     "meanAbsError": 0.272,
+     "baselineMeanAbsError": 0.749,
+     "beatBaselineShare": 0.98,
+     "enough": false
+    },
+    {
+     "fromHours": 72,
+     "toHours": 96,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.197,
+     "meanAbsError": 0.378,
+     "baselineMeanAbsError": 0.802,
+     "beatBaselineShare": 0.86,
+     "enough": false
+    },
+    {
+     "fromHours": 96,
+     "toHours": 120,
+     "issues": 7,
+     "pairs": 129,
+     "meanError": 0.256,
+     "meanAbsError": 0.472,
+     "baselineMeanAbsError": 0.877,
+     "beatBaselineShare": 0.84,
+     "enough": false
+    }
+   ]
+  },
+  "SJMC1": {
+   "units": "ft",
+   "issues": 7,
+   "peak72h": {
+    "issues": 7,
+    "meanError": -0.441,
+    "meanAbsError": 0.473,
+    "meanTimingHours": -13,
+    "ranHigh": 1
+   },
+   "buckets": [
+    {
+     "fromHours": 0,
+     "toHours": 24,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": -0.074,
+     "meanAbsError": 0.326,
+     "baselineMeanAbsError": 0.363,
+     "beatBaselineShare": 0.29,
+     "enough": false
+    },
+    {
+     "fromHours": 24,
+     "toHours": 48,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.05,
+     "meanAbsError": 0.705,
+     "baselineMeanAbsError": 0.803,
+     "beatBaselineShare": 0.65,
+     "enough": false
+    },
+    {
+     "fromHours": 48,
+     "toHours": 72,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.363,
+     "meanAbsError": 1.03,
+     "baselineMeanAbsError": 1.141,
+     "beatBaselineShare": 0.73,
+     "enough": false
+    },
+    {
+     "fromHours": 72,
+     "toHours": 96,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.651,
+     "meanAbsError": 1.137,
+     "baselineMeanAbsError": 1.289,
+     "beatBaselineShare": 0.86,
+     "enough": false
+    },
+    {
+     "fromHours": 96,
+     "toHours": 120,
+     "issues": 7,
+     "pairs": 129,
+     "meanError": 0.802,
+     "meanAbsError": 1.103,
+     "baselineMeanAbsError": 1.259,
+     "beatBaselineShare": 0.84,
+     "enough": false
+    }
+   ]
+  },
+  "MLPC1": {
+   "units": "ft",
+   "issues": 7,
+   "peak72h": {
+    "issues": 7,
+    "meanError": 0.186,
+    "meanAbsError": 0.186,
+    "meanTimingHours": 1.9,
+    "ranHigh": 7
+   },
+   "buckets": [
+    {
+     "fromHours": 0,
+     "toHours": 24,
+     "issues": 7,
+     "pairs": 167,
+     "meanError": 0.195,
+     "meanAbsError": 0.195,
+     "baselineMeanAbsError": 0.01,
      "beatBaselineShare": 0,
      "enough": false
     },
     {
      "fromHours": 24,
      "toHours": 48,
-     "issues": 5,
-     "pairs": 120,
+     "issues": 7,
+     "pairs": 168,
      "meanError": 0.193,
      "meanAbsError": 0.193,
      "baselineMeanAbsError": 0.01,
@@ -244,19 +244,8 @@
     {
      "fromHours": 48,
      "toHours": 72,
-     "issues": 5,
-     "pairs": 120,
-     "meanError": 0.193,
-     "meanAbsError": 0.193,
-     "baselineMeanAbsError": 0.009,
-     "beatBaselineShare": 0,
-     "enough": false
-    },
-    {
-     "fromHours": 72,
-     "toHours": 96,
-     "issues": 5,
-     "pairs": 120,
+     "issues": 7,
+     "pairs": 168,
      "meanError": 0.192,
      "meanAbsError": 0.192,
      "baselineMeanAbsError": 0.01,
@@ -264,12 +253,23 @@
      "enough": false
     },
     {
+     "fromHours": 72,
+     "toHours": 96,
+     "issues": 7,
+     "pairs": 168,
+     "meanError": 0.198,
+     "meanAbsError": 0.198,
+     "baselineMeanAbsError": 0.01,
+     "beatBaselineShare": 0,
+     "enough": false
+    },
+    {
      "fromHours": 96,
      "toHours": 120,
-     "issues": 5,
-     "pairs": 93,
-     "meanError": 0.19,
-     "meanAbsError": 0.19,
+     "issues": 7,
+     "pairs": 130,
+     "meanError": 0.222,
+     "meanAbsError": 0.222,
      "baselineMeanAbsError": 0.011,
      "beatBaselineShare": 0,
      "enough": false
