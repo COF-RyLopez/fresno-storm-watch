@@ -1,7 +1,8 @@
 import {RADAR_BANDS} from './hanford-radar-data.js';
+import {cloudMarch} from './forecast-cloud-volume.js';
 
 const PROJECTED_RADIUS=6378137,WORLD_METERS=2*Math.PI*PROJECTED_RADIUS;
-const MAX_BYTES=1024*1024,MAX_HEIGHT=12000;
+const MAX_BYTES=1024*1024,MAX_CLOUD_BYTES=4*MAX_BYTES,MAX_HEIGHT=12000;
 const vertex=`#version 300 es
 precision highp float;
 uniform vec4 screenBounds;
@@ -11,15 +12,35 @@ void main(){
  screen=mix(screenBounds.xy,screenBounds.zw,corners[gl_VertexID]);
  gl_Position=vec4(screen,0.0,1.0);
 }`;
+const intersectBox=`bool intersectBox(vec3 origin,vec3 direction,inout float entry,inout float exitAt){
+ for(int axis=0;axis<3;axis++){
+  if(abs(direction[axis])<1e-8){
+   if(origin[axis]<0.0||origin[axis]>1.0)return false;
+  }else{
+   float a=-origin[axis]/direction[axis];
+   float b=(1.0-origin[axis])/direction[axis];
+   entry=max(entry,min(a,b));exitAt=min(exitAt,max(a,b));
+  }
+ }
+ return exitAt>entry;
+}`;
+const viewRay=` vec4 nearPoint=inverseMatrix*vec4(screen,-1.0,1.0);
+ vec4 farPoint=inverseMatrix*vec4(screen,1.0,1.0);
+ if(abs(nearPoint.w)<1e-10)discard;
+ vec3 origin=nearPoint.xyz/nearPoint.w;
+ // Homogeneous form also handles a perspective far plane at infinity.
+ vec3 direction=normalize(farPoint.xyz*nearPoint.w-nearPoint.xyz*farPoint.w);
+ float entry=0.0;
+ float exitAt=farPoint.w>1e-10?length(farPoint.xyz/farPoint.w-origin):1e20;
+ if(!intersectBox(origin,direction,entry,exitAt))discard;`;
 const colorFunction=RADAR_BANDS.slice().reverse().map(({min,color})=>
  `if(dbz>=${min.toFixed(1)})return vec3(${color.map(channel=>(channel/255).toFixed(9)).join(',')});`).join('\n');
-const fragment=(cloud)=>`#version 300 es
+const fragment=`#version 300 es
 precision highp float;
 precision highp sampler3D;
 in vec2 screen;
 out vec4 pixel;
 uniform sampler3D echoes;
-${cloud?'uniform sampler3D previousClouds; uniform float cloudBlend;':''}
 uniform mat4 localMatrix;
 uniform mat4 inverseMatrix;
 uniform vec3 gridSize;
@@ -27,8 +48,8 @@ uniform vec4 heightMapping; // south/R, (north-south)/R, maxHeight*max(sec(latit
 uniform float heightSpan;
 uniform float minimumDbz;
 uniform float frameOpacity;
-const float MAX_ALPHA=${cloud?'0.62':'0.55'};
-const int MAX_STEPS=${cloud?'80':'160'};
+const float MAX_ALPHA=0.55;
+const int MAX_STEPS=160;
 
 vec3 echoColor(float dbz){${colorFunction}\nreturn vec3(0.0);}
 
@@ -56,35 +77,9 @@ float coverageAt(vec3 uv,ivec3 cell){
  return coverage;
 }
 
-bool intersectBox(vec3 origin,vec3 direction,inout float entry,inout float exitAt){
- for(int axis=0;axis<3;axis++){
-  if(abs(direction[axis])<1e-8){
-   if(origin[axis]<0.0||origin[axis]>1.0)return false;
-  }else{
-   float a=-origin[axis]/direction[axis];
-   float b=(1.0-origin[axis])/direction[axis];
-   entry=max(entry,min(a,b));exitAt=min(exitAt,max(a,b));
-  }
- }
- return exitAt>entry;
-}
-
-${cloud?`float cloudDensity(vec3 uv){
- float current=texture(echoes,uv).r;
- if(cloudBlend>=1.0)return current;
- return mix(texture(previousClouds,uv).r,current,cloudBlend);
-}`:''}
-
+${intersectBox}
 void main(){
- vec4 nearPoint=inverseMatrix*vec4(screen,-1.0,1.0);
- vec4 farPoint=inverseMatrix*vec4(screen,1.0,1.0);
- if(abs(nearPoint.w)<1e-10)discard;
- vec3 origin=nearPoint.xyz/nearPoint.w;
- // Homogeneous form also handles a perspective far plane at infinity.
- vec3 direction=normalize(farPoint.xyz*nearPoint.w-nearPoint.xyz*farPoint.w);
- float entry=0.0;
- float exitAt=farPoint.w>1e-10?length(farPoint.xyz/farPoint.w-origin):1e20;
- if(!intersectBox(origin,direction,entry,exitAt))discard;
+${viewRay}
  float distance=exitAt-entry;
  vec3 voxelTravel=abs(direction*distance)*gridSize;
  // About two samples per crossed voxel, with a fixed worst-case shader budget.
@@ -102,15 +97,10 @@ void main(){
   vec3 uv=vec3(point.xy,(altitude-heightMapping.w)/heightSpan);
   if(any(lessThan(uv,vec3(0.0)))||any(greaterThanEqual(uv,vec3(1.0))))continue;
   ivec3 cell=ivec3(floor(uv*gridSize));
-  ${cloud?`float density=cloudDensity(uv);
-  if(density<0.015)continue;
-  float shade=cloudDensity(uv+vec3(-0.008,0.012,0.025));
-  vec3 tint=mix(vec3(0.56,0.66,0.78),vec3(0.96,0.98,1.0),1.0-smoothstep(0.0,0.65,shade));
-  float edge=smoothstep(0.0,0.025,min(min(uv.x,1.0-uv.x),min(uv.y,1.0-uv.y)));
-  float opacity=1.0-exp(-0.14*density*edge*voxelStep);`:`float dbz=texelFetch(echoes,cell,0).r;
+  float dbz=texelFetch(echoes,cell,0).r;
   if(dbz<minimumDbz)continue; // -999 unknown is transparent, including at the box boundary.
   float opacity=1.0-exp(-0.24*coverageAt(uv,cell)*voxelStep);
-  vec3 tint=echoColor(dbz);`}
+  vec3 tint=echoColor(dbz);
   if(opacity<0.0001)continue;
   if(accumulated.a==0.0){
    vec4 clip=localMatrix*vec4(point,1.0);
@@ -126,11 +116,47 @@ void main(){
  pixel=accumulated*frameOpacity;
 }`;
 
+// Forecast clouds, rain and snow: the 3D county scene's shader core without its fine wisps or clear-air skipping.
+const cloudFragment=`#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 screen;
+out vec4 pixel;
+uniform sampler3D echoes,previousClouds;
+uniform float cloudBlend;
+uniform mat4 localMatrix;
+uniform mat4 inverseMatrix;
+uniform vec4 heightMapping; // south/R, (north-south)/R, maxHeight*max(sec(latitude)), minHeight
+uniform vec2 cloudExtent;
+uniform float frameOpacity;
+#define cloudNow echoes
+#define cloudPrevious previousClouds
+const vec3 cloudSun=vec3(-0.45,-0.35,0.82); // from the upper south-west
+vec3 rayOrigin,rayDirection;
+${intersectBox}
+vec3 cloudPoint(float t){
+ vec3 point=rayOrigin+rayDirection*t;
+ float mercatorAngle=heightMapping.x+point.y*heightMapping.y;
+ return vec3(point.xy,point.z*heightMapping.z*2.0/(exp(mercatorAngle)+exp(-mercatorAngle))+heightMapping.w);
+}
+${cloudMarch({steps:80,maxAlpha:.8,edge:.08})}
+void main(){
+${viewRay}
+ rayOrigin=origin;rayDirection=direction;
+ float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))),firstAt;
+ vec4 cloud=marchClouds(entry,exitAt,jitter,firstAt);
+ if(cloud.a<=0.0)discard;
+ vec4 clip=localMatrix*vec4(origin+direction*firstAt,1.0);
+ // Test the nearest visible sample against terrain; never write weather into the map depth buffer.
+ gl_FragDepth=gl_DepthRange.near+(clip.z/clip.w*0.5+0.5)*gl_DepthRange.diff;
+ pixel=cloud*frameOpacity;
+}`;
+
 /** Validate a bounded [z,y,x] measured field and construct its local Mercator cube. */
 export function volumeGeometry(volume,MercatorCoordinate,cloud=false){
  const {values,shape,bounds3857,heightRange}=volume??{};
- if(!(values instanceof (cloud?Uint8Array:Float32Array))||values.byteLength>MAX_BYTES||!Array.isArray(shape)||shape.length!==3||
-  shape.some(size=>!Number.isInteger(size)||size<1||size>256)||shape.reduce((a,b)=>a*b,1)!==values.length||
+ if(!(values instanceof (cloud?Uint8Array:Float32Array))||values.byteLength>(cloud?MAX_CLOUD_BYTES:MAX_BYTES)||!Array.isArray(shape)||shape.length!==3||
+  shape.some(size=>!Number.isInteger(size)||size<1||size>256)||shape.reduce((a,b)=>a*b,cloud?4:1)!==values.length||
   !Array.isArray(bounds3857)||bounds3857.length!==4||bounds3857.some(value=>!Number.isFinite(value)||Math.abs(value)>WORLD_METERS/2)||
   bounds3857[0]>=bounds3857[2]||bounds3857[1]>=bounds3857[3]||
   !Array.isArray(heightRange)||heightRange.length!==2||heightRange.some(value=>!Number.isFinite(value))||
@@ -148,6 +174,8 @@ export function volumeGeometry(volume,MercatorCoordinate,cloud=false){
  const topScaledMeters=heightRange[1]*Math.max(Math.cosh(southAngle),Math.cosh(southAngle+angleSpan));
  return {origin:[0.5+west/WORLD_METERS,0.5-south/WORLD_METERS,0],
   scale:[(east-west)/WORLD_METERS,-(north-south)/WORLD_METERS,topScaledMeters*metersToMercator],
+  // ground width and depth in metres at the middle latitude
+  groundMeters:[east-west,north-south].map(size=>size/Math.cosh(southAngle+angleSpan/2)),
   southAngle,angleSpan,topScaledMeters,maximum};
 }
 
@@ -203,7 +231,7 @@ function shader(gl,type,code){
 function program(gl,cloud){
  let vert,frag,linked;
  try{
-  vert=shader(gl,gl.VERTEX_SHADER,vertex);frag=shader(gl,gl.FRAGMENT_SHADER,fragment(cloud));
+  vert=shader(gl,gl.VERTEX_SHADER,vertex);frag=shader(gl,gl.FRAGMENT_SHADER,cloud?cloudFragment:fragment);
   linked=gl.createProgram();if(!linked)throw Error('Hanford volume program unavailable');
   gl.attachShader(linked,vert);gl.attachShader(linked,frag);gl.linkProgram(linked);
   if(!gl.getProgramParameter(linked,gl.LINK_STATUS))throw Error(`Hanford volume link failed: ${gl.getProgramInfoLog(linked)}`);
@@ -240,7 +268,7 @@ function upload(gl,texture,volume,cloud){
   for(const parameter of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,parameter,cloud?gl.LINEAR:gl.NEAREST);
   for(const parameter of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R])gl.texParameteri(gl.TEXTURE_3D,parameter,gl.CLAMP_TO_EDGE);
   const [z,y,x]=volume.shape;
-  gl.texImage3D(gl.TEXTURE_3D,0,cloud?gl.R8:gl.R32F,x,y,z,0,gl.RED,cloud?gl.UNSIGNED_BYTE:gl.FLOAT,volume.values);
+  gl.texImage3D(gl.TEXTURE_3D,0,cloud?gl.RGBA8:gl.R32F,x,y,z,0,cloud?gl.RGBA:gl.RED,cloud?gl.UNSIGNED_BYTE:gl.FLOAT,volume.values);
   if(gl.getError()!==gl.NO_ERROR)throw Error('Hanford volume texture upload failed');
  }finally{
   keys.forEach((key,i)=>gl.pixelStorei(gl[key],saved[i]));gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,buffer);
@@ -265,7 +293,7 @@ function restoreRender(gl,state){
  * y northward and z upward, with -999 unknown. No gap filling or weather inference.
  * Each R32F texture is <=1 MiB; at most two observed frames during an opacity fade.
  * Measured echoes use <=160 samples/pixel without scalar interpolation.
- * Forecast clouds use a separate R8 texture and blend display density in one pass.
+ * Forecast clouds use RGBA8 textures (cloud, rain, snow, below-ground marker; about 4 MB an hour) and blend hours in one pass.
  * Place before gauges, roads and labels. GPU failures throw for the caller's fallback.
  */
 export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
@@ -284,10 +312,10 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
    try{
     compiled=program(gl,cloud);vao=gl.createVertexArray();current.texture=gl.createTexture();
     if(!vao||!current.texture)throw Error('Hanford volume GPU allocation failed');
-    uniforms=Object.fromEntries(['echoes','localMatrix','inverseMatrix','screenBounds','gridSize','heightMapping','heightSpan','minimumDbz','frameOpacity',
-     ...(cloud?['previousClouds','cloudBlend']:[])]
+    uniforms=Object.fromEntries(['echoes','localMatrix','inverseMatrix','screenBounds','heightMapping','frameOpacity',
+     ...(cloud?['previousClouds','cloudBlend','cloudExtent']:['gridSize','heightSpan','minimumDbz'])]
      .map(name=>[name,gl.getUniformLocation(compiled,name)]));
-    if(Object.entries(uniforms).some(([name,value])=>value===null&&(!cloud||name!=='minimumDbz')))
+    if(Object.entries(uniforms).some(([,value])=>value===null))
      throw Error('Weather volume shader uniforms unavailable');
     map=owner;current.pending=!!current.volume;
    }catch(error){release(gl);throw error;}
@@ -357,12 +385,16 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
      const opacity=cloud?1:frame===current?progress:1-progress;
      if(opacity<=0)continue;
      const {volume,geometry,minimum,texture}=frame;
-     gl.bindTexture(gl.TEXTURE_3D,texture);gl.uniform1f(uniforms.frameOpacity,opacity);gl.uniform1f(uniforms.minimumDbz,minimum);
+     gl.bindTexture(gl.TEXTURE_3D,texture);gl.uniform1f(uniforms.frameOpacity,opacity);
      gl.uniformMatrix4fv(uniforms.localMatrix,false,matrix);gl.uniformMatrix4fv(uniforms.inverseMatrix,false,inverse);
      gl.uniform4f(uniforms.screenBounds,...screenBounds);
-     gl.uniform3f(uniforms.gridSize,volume.shape[2],volume.shape[1],volume.shape[0]);
      gl.uniform4f(uniforms.heightMapping,geometry.southAngle,geometry.angleSpan,geometry.topScaledMeters,volume.heightRange[0]);
-     gl.uniform1f(uniforms.heightSpan,volume.heightRange[1]-volume.heightRange[0]);
+     if(cloud)gl.uniform2f(uniforms.cloudExtent,...geometry.groundMeters);
+     else{
+      gl.uniform1f(uniforms.minimumDbz,minimum);
+      gl.uniform3f(uniforms.gridSize,volume.shape[2],volume.shape[1],volume.shape[0]);
+      gl.uniform1f(uniforms.heightSpan,volume.heightRange[1]-volume.heightRange[0]);
+     }
      gl.drawArrays(gl.TRIANGLES,0,6);
      if(gl.getError()!==gl.NO_ERROR)throw Error('Hanford volume draw failed');
     }

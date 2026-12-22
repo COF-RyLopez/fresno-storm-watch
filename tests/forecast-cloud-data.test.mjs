@@ -1,24 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
+import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {validateForecastClouds,loadForecastCloudHour} from '../site/lib/forecast-cloud-data.js';
+import {CLOUD_BANDS,CLOUD_CHANNELS,CLOUD_SHAPE,cloudMarch,cloudNoise,layerCentres,unpackClouds} from '../site/lib/forecast-cloud-volume.js';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {installForecastClouds} from '../site/lib/watch-forecast-cloud-ui.js';
 import {FakeElement,stubGlobals} from './helpers/dom.mjs';
 
 const run=Date.parse('2026-11-15T09:00:00Z'),hour=3600000;
 const r=6378137,x=lon=>r*lon*Math.PI/180,y=lat=>r*Math.asinh(Math.tan(lat*Math.PI/180));
-const shape=[32,96,104];
-const values=new Uint8Array(32*96*104);values[12]=72;
-const fixture=(bytes=gzipSync(values))=>{
+const shape=[100,96,104],columns=96*104,cells=100*columns;
+// Packed cloud, rain and snow (each layer stored as the change from the one below), then the model ground in metres.
+const values=new Uint8Array(cells*3+columns*2);values[12]=72;
+const fixture=(bytes=gzipSync(values),wind=false)=>{
  const sha256=createHash('sha256').update(bytes).digest('hex');
  const frames=Array.from({length:12},(_,i)=>{
   const lead=i+1;
-  return {lead,valid:new Date(run+lead*hour).toISOString(),bytes:bytes.length,sha256,
+  return {lead,valid:new Date(run+lead*hour).toISOString(),bytes:bytes.length,sha256,wind,
    file:`2026111509-f${String(lead).padStart(2,'0')}-${sha256.slice(0,12)}.gz`};
  });
- return {version:1,run:new Date(run).toISOString(),shape,heightRange:[0,16000],frames,
+ return {version:3,run:new Date(run).toISOString(),shape,channels:CLOUD_CHANNELS,bands:CLOUD_BANDS,heightRange:[0,16000],frames,
   bounds3857:[x(-121.5),y(35.5),x(-117.7),y(38.65)]};
 };
 
@@ -28,6 +31,8 @@ test('the cloud timeline accepts one complete regional run and rejects mixed tim
  assert.equal(catalog.frames[3].valid,run+4*hour);
  assert.throws(()=>validateForecastClouds(doc,run+13*hour),/unavailable/);
  assert.throws(()=>validateForecastClouds({...doc,frames:doc.frames.slice(0,11)},run),/unavailable/);
+ for(const version of [1,2])assert.throws(()=>validateForecastClouds({...doc,version},run),/unavailable/);
+ assert.throws(()=>validateForecastClouds({...doc,bands:[[0,16000,100]]},run),/unavailable/);
  doc.frames[4].valid=doc.frames[3].valid;
  assert.throws(()=>validateForecastClouds(doc,run),/forecast hour/);
 });
@@ -39,7 +44,7 @@ test('volume loading checks the exact byte count, hash and inflated shape',async
  const signal=new AbortController().signal;
  try{
   const frame=await loadForecastCloudHour(catalog,catalog.frames[0],signal);
-  assert.equal(frame.values[12],72);assert.equal(frame.values.length,values.length);
+  assert.equal(frame.values[48],72);assert.equal(frame.values.length,cells*4);assert.equal(frame.wind,null);
   const corrupt=Buffer.from(bytes);corrupt[10]^=1;bytes=corrupt;
   await assert.rejects(loadForecastCloudHour(catalog,catalog.frames[0],signal),/integrity/);
   bytes=gzipSync(new Uint8Array(19));
@@ -48,27 +53,46 @@ test('volume loading checks the exact byte count, hash and inflated shape',async
  }finally{restore();}
 });
 
-test('a matched v2 hour decodes signed 10 m wind and preserves old cloud-only frames',async()=>{
- const joint=new Uint8Array(values.length+shape[1]*shape[2]*4);
+test('an hour with wind decodes signed 10 m wind after the cloud cells and model ground',async()=>{
+ const joint=new Uint8Array(values.length+columns*4);
  joint.set(values);
  const packed=new DataView(joint.buffer,values.length);
  packed.setInt16(0,-123,true);packed.setInt16(2,450,true);
- let bytes=gzipSync(joint);
- const doc=fixture(bytes);
- doc.version=2;
- for(const frame of doc.frames)frame.wind=true;
- const catalog=validateForecastClouds(doc,run);
+ const bytes=gzipSync(joint),catalog=validateForecastClouds(fixture(bytes,true),run);
  const restore=stubGlobals({fetch:async()=>new Response(bytes)});
- const signal=new AbortController().signal;
  try{
-  const result=await loadForecastCloudHour(catalog,catalog.frames[0],signal);
-  assert.equal(result.values[12],72);
+  const result=await loadForecastCloudHour(catalog,catalog.frames[0],new AbortController().signal);
+  assert.equal(result.values[48],72);
   assert.ok(Math.abs(result.wind.vectors[0]+1.23)<.00001);
   assert.equal(result.wind.vectors[1],4.5);
-  bytes=gzipSync(values);
-  const legacy=validateForecastClouds(fixture(bytes),run);
-  assert.equal((await loadForecastCloudHour(legacy,legacy.frames[0],signal)).wind,null);
  }finally{restore();}
+});
+
+test('cloud cells undo the layer packing, mark the ground and flag only blocks near water as busy',()=>{
+ const small=[10,16,40],layer=16*40,count=10*layer,packed=new Uint8Array(count*3),ground=new Float32Array(layer);
+ packed[0]=200;packed[layer]=100;packed[2*layer]=256-44; // cloud 200, then 300-256=44, then 0
+ packed[count+3*layer]=80;packed[count+4*layer]=256-80; // rain in the fourth layer only
+ ground[1]=1000;
+ const {values:out,coarse,coarseShape}=unpackClouds(packed,ground,small,Array.from({length:10},(_,i)=>i*200));
+ assert.deepEqual([out[0],out[layer*4],out[2*layer*4]],[200,44,0]);
+ assert.deepEqual([out[3*layer*4+1],out[4*layer*4+1],out[3*layer*4+2]],[80,0,0]);
+ // The ground marker stops 250 m under the model ground.
+ assert.deepEqual([0,3,4].map(z=>out[(z*layer+1)*4+3]),[255,255,0]);assert.equal(out[3],0);
+ assert.deepEqual(coarseShape,[2,2,5]);
+ assert.deepEqual(Array.from(coarse.subarray(0,5)),[255,255,0,0,0]);
+ assert.throws(()=>unpackClouds(packed.subarray(1),ground,small),/shape/);
+});
+
+test('the layer table covers sea level to 16 km without gaps and matches the collector',async()=>{
+ const centres=layerCentres();
+ assert.equal(centres.length,CLOUD_SHAPE[0]);assert.equal(centres[0],25);assert.equal(centres.at(-1),15800);
+ assert.ok(centres.every((z,i)=>!i||z>centres[i-1]));
+ CLOUD_BANDS.forEach(([base],i)=>assert.equal(base,i?CLOUD_BANDS[i-1][1]:0));
+ const source=await readFile(new URL('../scripts/collect-hrrr-clouds.py',import.meta.url),'utf8');
+ const bands=JSON.parse(source.match(/^BANDS = (.*)$/m)[1].replaceAll('_','').replaceAll('(','[').replaceAll(')',']'));
+ assert.deepEqual(bands,CLOUD_BANDS);
+ assert.match(cloudMarch({steps:80,maxAlpha:.8,edge:.025}),/i<160;/);
+ const noise=cloudNoise(16);assert.equal(noise.length,4096);assert.ok(new Set(noise).size>50);
 });
 
 test('resuming forecast clouds restores a selected paused hour and rearms the five-minute refresh',async t=>{
