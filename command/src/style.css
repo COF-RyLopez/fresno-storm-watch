@@ -573,6 +573,7 @@ summary {
   pointer-events: none;
 }
 .map-panel.wide .map-caption { visibility:hidden; }
+.map-panel.wide #map-wide { display:none; }
 .map-caption {
   flex: 1;
   min-width: 0;
@@ -745,6 +746,15 @@ summary {
   background: #392f22;
   padding: 14px;
   border-radius: 5px;
+}
+/* Wide view's way home, in words and where people look for it. */
+.map-back:not([hidden]) { display:inline-flex; }
+.map-back { position:absolute; z-index:1; top:12px; left:14px; align-items:center; gap:4px; min-height:44px; padding:6px 14px 6px 8px;
+  font-weight:600; background:var(--surface); border:1px solid #96d9e1; border-radius:8px; }
+#map-notice:not([hidden]) { display:flex; }
+#map-notice {
+  position:absolute; bottom:10px; left:70px; max-width:min(420px,calc(100% - 160px)); align-items:center; gap:2px;
+  padding:2px 2px 2px 10px; font-size:12px; background:#392f22; border-radius:5px;
 }
 .evidence h2 {
   font-size: 19px;
@@ -1085,6 +1095,8 @@ summary {
   .map-caption span {
     font-size: 15px;
   }
+  /* With weather up, the strip below says what this is; the caption would sit on the lake and watershed names. */
+  .map-panel:not(.placed):has(#weather-dock:not([hidden])) .map-caption { visibility:hidden; }
   .map-caption small {
     font-size: 10px;
     max-width: 200px;

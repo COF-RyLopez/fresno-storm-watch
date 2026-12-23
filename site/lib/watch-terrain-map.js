@@ -1,5 +1,6 @@
 import {pilotStyle,libreStyle} from './pilot-map.js';
 import {waitForTerrain} from './watch-terrain-ready.js';
+import {watchMapTiles} from './map-tile-watch.js';
 import {fitWatchBounds} from './watch-terrain-fit.js';
 import {createHanfordRadarLayer} from './hanford-radar-layer.js';
 import {createHanfordVolumeLayer} from './hanford-volume-layer.js';
@@ -12,7 +13,7 @@ import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
 let protocol;
 /** Lazy focused map. Only in-memory authorized display features enter this renderer. */
 /** @param {import("../../command/src/module-contracts.ts").TerrainOptions} options */
-export async function createWatchTerrain({container,onSelect,onError,onCamera=()=>{},onInspect}){
+export async function createWatchTerrain({container,onSelect,onError,onNotice=()=>{},onCamera=()=>{},onInspect}){
  const ml=await import('../vendor/maplibre-6.15.0/maplibre-gl.mjs');
  if(!protocol){const {Protocol}=await import('../vendor/pmtiles-4.5.0/pmtiles.js');protocol=new Protocol();ml.addProtocol('pmtiles',protocol.tile);}
  const style=libreStyle(await pilotStyle('watch','pmtiles'));
@@ -25,6 +26,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.52,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
  const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,zoomSnap:0,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
  try{await waitForTerrain(map,onError);}catch(e){map.remove();throw e;}
+ const unwatchTiles=watchMapTiles(map,onNotice);
  map.addControl(new ml.NavigationControl({visualizePitch:true}),'bottom-left');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
  const empty={type:'FeatureCollection',features:[]};
@@ -228,9 +230,9 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
    map.getSource('watch-power-network').setData(powerNetwork||empty);
   },
   // Stronger when far out: from there the rain is the subject, not something to read streets through.
-  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.85,7,.55]});},
+  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.85,7,.75]});},
   gust(image){return setPair('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'},{'raster-opacity':.42});},
-  snowCover(image){setImage('command-snow-cover',image,{'raster-opacity':['interpolate',['linear'],['zoom'],9,.7,11,.25,12,0],'raster-resampling':'nearest'});},
+  snowCover(image){return setImage('command-snow-cover',image,{'raster-opacity':['interpolate',['linear'],['zoom'],9,.7,11,.25,12,0],'raster-resampling':'nearest'});},
   snowfall(image){return setPair('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
@@ -242,7 +244,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
    return {...f,properties:{...p,bubbleIcon:id}};
   })});},
   cloud(image){setImage('watch-goes-clouds',image,{'raster-opacity':.63,'raster-contrast':.48});},
-  destroy(){if(destroyed)return;destroyed=true;observer.disconnect();inspection.destroy();windTrails?.destroy();for(const image of images.values())image.destroy();map.remove();}};
+  destroy(){if(destroyed)return;destroyed=true;unwatchTiles();observer.disconnect();inspection.destroy();windTrails?.destroy();for(const image of images.values())image.destroy();map.remove();}};
 }
 
 /** Coast, borders and city names for continental views. The county basemap has none, and weather out there needs a "where".

@@ -9,7 +9,8 @@ const short=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',week
 const HOUR=3600000;
 const FADE=700;
 
-export function installForecastClouds({session,info,items,source,visible}){
+/** @param {any} options `describe` puts the hour's sky in words, so an empty map reads as clear and not as broken. */
+export function installForecastClouds({session,info,items,source,visible,describe=(_sky)=>''}){
  const controls=document.createElement('div');controls.className='watershed-player-controls';controls.hidden=true;
  const play=document.createElement('calcite-button');play.scale='s';
  const windButton=document.createElement('calcite-button');
@@ -41,7 +42,8 @@ export function installForecastClouds({session,info,items,source,visible}){
  }
  function label(frame){
   const wind=(!volume?.wind||windFailed)?' · Wind unavailable':'';
-  return `Forecast clouds · ${short.format(frame.valid)}${wind}`;
+  const sky=describe(frame.sky);
+  return `Forecast clouds · ${short.format(frame.valid)}${sky&&` · ${sky}`}${wind}`;
  }
  function drawWind(durationMs=0){
   if(windFailed)return;

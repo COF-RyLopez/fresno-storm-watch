@@ -9,7 +9,7 @@ export function weatherLayerBefore(map,id,reference){
 export function createWeatherRaster(map,id,{before,duration=240,reducedMotion=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
  createUrl=blob=>URL.createObjectURL(blob),revokeUrl=url=>URL.revokeObjectURL(url)}={}){
  let front=-1,pending=null,closed=false;
- const urls=new Map(),key=slot=>`${id}-${slot}`;
+ const urls=new Map(),shown=[],key=slot=>`${id}-${slot}`;
  function remove(slot){const name=key(slot);if(map.getLayer(name))map.removeLayer(name);if(map.getSource(name))map.removeSource(name);
   if(urls.has(slot)){revokeUrl(urls.get(slot));urls.delete(slot);}}
  function clear(){pending?.();pending=null;for(const slot of [0,1])remove(slot);front=-1;}
@@ -33,12 +33,18 @@ export function createWeatherRaster(map,id,{before,duration=240,reducedMotion=()
      map.setPaintProperty(name,'raster-opacity-transition',{duration:ms,delay:0});
      map.setPaintProperty(name,'raster-opacity',paint['raster-opacity']??1);
      if(previous>=0){map.setPaintProperty(key(previous),'raster-opacity-transition',{duration:ms,delay:0});map.setPaintProperty(key(previous),'raster-opacity',0);}
-     if(ms)fadeTimer=setTimeout(()=>finish(true),ms);else finish(true);
+     // With terrain on, MapLibre keeps the drawn ground and does not redraw it for an opacity change alone, so a picture
+     // could stay invisible, or stuck part-way through its fade, until someone moved the map. Re-announcing the image does.
+     const settle=()=>{if(front!==back)return;map.getSource(name)?.setCoordinates?.(image.coordinates);
+      if(previous>=0)map.getSource(key(previous))?.setCoordinates?.(shown[previous]);};
+     const done=()=>{settle();finish(true);};
+     if(ms)fadeTimer=setTimeout(done,ms+30);else done();
     };
     pending=cancel;map.on('sourcedata',ready);map.on('error',failed);
     loadTimer=setTimeout(cancel,15000);
     try{
      const url=createUrl(image.blob);urls.set(back,url);
+     shown[back]=image.coordinates;
      map.addSource(name,{type:'image',url,coordinates:image.coordinates});
      map.addLayer({id:name,type:'raster',source:name,paint:{'raster-fade-duration':0,...paint,'raster-opacity':0}},typeof before==='function'?before():before);
      ready({sourceId:name});

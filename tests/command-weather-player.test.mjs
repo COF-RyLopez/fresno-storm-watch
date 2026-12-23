@@ -100,3 +100,9 @@ test('a newer selection owns its index even if an older presentation finishes la
  const old=h.player.select(0);await tick();await h.player.select(1);release();await old;
  assert.equal(h.states.at(-1).index,1);h.player.destroy();
 });
+test('Play from the overview starts where the rain does; a frame the person chose plays on from there',async()=>{
+  const h=harness({frames:[0,10,20,30,40],firstPlayable:1,startAt:3});
+  await h.player.select(0);await h.player.play();assert.deepEqual(h.draws.at(-1),[60,30]);
+  await h.next();assert.equal(h.player.playing,false);
+  await h.player.select(1);await h.player.play();await h.next();assert.deepEqual(h.draws.at(-1),[40,20]);h.player.destroy();
+});

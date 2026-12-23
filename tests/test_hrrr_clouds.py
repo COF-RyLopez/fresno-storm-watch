@@ -56,6 +56,28 @@ class CloudVolumeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.water_volumes(column() | {("HGT", LEVELS[5]): np.zeros((1, 1))})
 
+    def test_sky_shares_count_only_county_cells_and_separate_fog_from_cloud(self):
+        def sky(**water):
+            return collector.sky_summary(column(**water), np.ones((1, 1), dtype=bool))
+        self.assertEqual(sky(), {"cloud": 0, "fog": 0})
+        self.assertEqual(sky(CLMR=lambda z: 3e-4 if z <= 200 else 0), {"cloud": 1, "fog": 1})
+        self.assertEqual(sky(CLMR=lambda z: 3e-4 if 1000 <= z <= 1500 else 0), {"cloud": 1, "fog": 0})
+        self.assertEqual(sky(RWMR=lambda z: 1e-3), {"cloud": 0, "fog": 0})
+        two = {key: np.repeat(value, 2, axis=1) for key, value in column(CLMR=lambda z: 3e-4).items()}
+        for level in LEVELS:
+            two["CLMR", level] = two["CLMR", level] * np.array([[1, 0]])
+        self.assertEqual(collector.sky_summary(two, np.array([[False, True]]))["cloud"], 0)
+
+    def test_county_mask_follows_the_outline(self):
+        _, grid = collector.region_grid()
+        inside = collector.county_mask(grid)
+        def at(lon, lat):
+            x, y = np.radians(lon) * collector.RADIUS, collector.RADIUS * np.log(np.tan(np.pi / 4 + np.radians(lat) / 2))
+            return inside.flat[np.argmin((grid[0] - x) ** 2 + (grid[1] - y) ** 2)]
+        self.assertTrue(at(-119.79, 36.74))   # Fresno
+        self.assertFalse(at(-119.29, 36.33))  # Visalia
+        self.assertFalse(at(-120.48, 37.30))  # Merced
+
     def test_packing_is_undone_by_summing_layers(self):
         cells = np.random.default_rng(1).integers(0, 253, (3, 100, 4, 5), dtype="uint8")
         packed = np.frombuffer(collector.pack(cells), "uint8").reshape(cells.shape)

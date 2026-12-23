@@ -1206,6 +1206,7 @@ function updateMap() {
       )
     : null;
   map.watershed(basin);
+  $("map-panel").classList.toggle("placed", !!c);
   $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
   $("map-scope").textContent = c?.mapGap || (weatherAsked && c?.kind === "alert"
     ? "Outlined while weather is shown"
@@ -1264,11 +1265,9 @@ async function ensureMap() {
           else if (wideReturn && wideReached && camera.zoom > 6.2) { wideReturn = null; showWide(false); }
           state.patch({ camera: wideReturn ?? camera }); // a reload opens at the working view, not out over the ocean
           weather.viewportChanged();},
-        onError: () => {
-          $("map-failure").textContent =
-            "Some reference map tiles are unavailable. Evidence and Work remain accessible.";
-          $("map-failure").hidden = false;
-        },
+        // The map keeps working through these; the layer that asked already says so in its own strip.
+        onError: (error: unknown) => console.warn("Map layer error", error),
+        onNotice: (notice: { text: string } | null) => mapNotice(notice?.text ?? fallbackNote(rendererChoice.reason)),
       };
       try {
         map = await createWatchTerrain(options);
@@ -1283,7 +1282,7 @@ async function ensureMap() {
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
       const note = fallbackNote(rendererChoice.reason);
-      if (note) { $("map-failure").textContent = note; $("map-failure").hidden = false; }
+      if (note) mapNotice(note);
       const attribution = $("command-map").querySelector<HTMLDetailsElement>(
         ".maplibregl-ctrl-attrib",
       );
@@ -1322,6 +1321,16 @@ $("map-fit").onclick = () => {
       bearing: 0,
     });
 };
+/** A small line at the foot of the map, clear of the numbers and tools. Once dismissed, the same message stays away. */
+let dismissedNotice = "";
+function mapNotice(text?: string | null) {
+  $("map-notice").hidden = !text || text === dismissedNotice;
+  if (text) $("map-notice").querySelector("span")!.textContent = text;
+}
+$("map-notice").querySelector("button")!.onclick = () => {
+  dismissedNotice = $("map-notice").querySelector("span")!.textContent ?? "";
+  $("map-notice").hidden = true;
+};
 /** Wide view: out to the Pacific and the Midwest while weather is shown, and back to exactly where the person was. */
 function setWide(on: boolean) {
   if (on === !!wideReturn || !map) return;
@@ -1333,14 +1342,15 @@ function setWide(on: boolean) {
   } else { map.restore(wideReturn!, true); wideReturn = null; }
   showWide(on);
 }
-/** The button says what it does next; the county caption steps aside while the map shows half the continent. */
+/** The way back takes the caption's place while the map shows half the continent, and the tool that got here steps aside. */
 function showWide(on: boolean) {
-  const b = $("map-wide");
-  b.setAttribute("text", on ? "Back" : "Wide view"); b.setAttribute("icon", on ? "undo" : "globe");
-  b.setAttribute("aria-label", on ? "Back to the county" : "Wide view: Pacific to Midwest");
+  const focused = document.activeElement?.id === "map-wide";
   $("map-panel").classList.toggle("wide", on);
+  $("map-back").hidden = !on;
+  if (on && focused) $("map-back").focus();
 }
 $("map-wide").onclick = () => setWide(!wideReturn);
+$("map-back").onclick = () => { setWide(false); $("map-wide").focus(); };
 $("map-overhead").onclick = () => {
   focus.cancel();
   const b = $("map-overhead"),

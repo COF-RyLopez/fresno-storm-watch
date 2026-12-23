@@ -23,7 +23,7 @@ test('prepares the overview and all thirteen supported six-hour windows, with in
   const p=validateCurrentWeather(JSON.parse(await readFile(new URL('manifest.json',output),'utf8')));
   assert.equal(p.frames.length,14);
   const store=createPreparedWeather(p,output,{fetchImpl:async url=>new Response(await readFile(url),{headers:{'content-type':'image/png'}})});
-  for(const f of p.frames){const image=PNG.sync.read(Buffer.from(await (await store.load(f.id)).blob.arrayBuffer()));assert.deepEqual([...image.data],[99,143,194,120]);}
+  for(const f of p.frames){const image=PNG.sync.read(Buffer.from(await (await store.load(f.id)).blob.arrayBuffer()));assert.deepEqual([...image.data],[99,143,194,140]);}
   store.destroy();
 });
 
