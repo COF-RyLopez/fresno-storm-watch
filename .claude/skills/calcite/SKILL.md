@@ -1,6 +1,6 @@
 ---
 name: calcite
-description: Use when building or changing UI in site/ with Esri Calcite components, --calcite-* tokens, or light/dark theming, or when replacing hand-rolled buttons, selects, inputs, tabs, badges, tables or banners with Calcite. Covers the exact Calcite builds this app loads (5.1.1 via ArcGIS Maps SDK 5.1 on most pages, 5.2.0 directly on map-pilot), their differences, and the SDK 5.2 upgrade checklist.
+description: Use when building or changing UI in site/ with Esri Calcite components, --calcite-* tokens, or light/dark theming, or when replacing hand-rolled buttons, selects, inputs, tabs, badges, tables or banners with Calcite. Covers the exact Calcite builds this app loads (5.1.1 via ArcGIS Maps SDK 5.1), their differences, and the SDK 5.2 upgrade checklist.
 ---
 
 # Calcite in fresno-storm-watch
@@ -9,19 +9,18 @@ Full verified property lists, per-component CSS variables and the 5.1.1 -> 5.2 d
 Every name below was checked against developers.arcgis.com/calcite-design-system or the shipped 5.1.1 files.
 If a name is not here or in reference.md, look it up before using it.
 
-## 1. How Calcite loads here (5.1.1 on SDK pages, 5.2.0 on map-pilot)
+## 1. How Calcite loads here (5.1.1)
 
-**Check the page before using a prop.** Two Calcite versions are live, one per page (never two on one page):
+**Only Calcite 5.1.1 is live.** The one page that loaded 5.2.0 directly (`map-pilot.html`) was retired on 2026-12-23:
 
 | Page(s) | Calcite | Why |
 |---|---|---|
 | Every page that loads the Maps SDK (`js.arcgis.com/5.1/`): index, eoc, flood-scenario(-3d), zone-population, pump-* | **5.1.1** | bundled by the released SDK 5.1 |
-| `site/map-pilot.html` (MapLibre, no Maps SDK) | **5.2.0** | loads `https://js.arcgis.com/calcite-components/5.2.0/index.js` directly |
 
 - SDK pages load `<script type="module" src="https://js.arcgis.com/5.1/">`, which redirects to `/5.1/index.js`;
   its first line is `import "../calcite-components/5.1.1/index.js"`. A page cannot load a second Calcite
   version beside the SDK's (the `calcite-*` custom elements can only be registered once, and SDK widgets are built against 5.1.1).
-- On map-pilot, the 5.2-only props listed below are allowed; everywhere else they silently do nothing.
+- The 5.2-only props listed below silently do nothing on every page until the SDK pages move to 5.2.
 - **Upgrading the SDK pages to 5.2:** wait for the released Maps SDK 5.2 (as of 2026-11-01 npm `@arcgis/core`
   `latest` is 5.1.27; `js.arcgis.com/5.2/` serves the `5.2.0-next` release candidate, which imports Calcite 5.2.0).
   Then in one PR: bump every `js.arcgis.com/5.1/` script and theme URL (and `theme.js`), regenerate import maps / CSP
@@ -195,7 +194,7 @@ notice.append(title,Object.assign(el('span','Last success 14:05'),{slot:'message
   `calciteSegmentedControlChange`, `calcitePanelClose`, `calciteSwitchChange`, `calciteSheetClose`, `calciteDropdownSelect`,
   `calciteBlockExpand`/`calciteBlockCollapse`. Read state from the element after the event. Don't rely on these events
   firing when you set `value`/`checked` from code; call your render path directly.
-- Visibility: `[hidden]{display:none!important}` is global in `calcite-layout.css`, `eoc.css` and `map-pilot.css`, so
+- Visibility: `[hidden]{display:none!important}` is global in `calcite-layout.css` and `eoc.css`, so
   `el.hidden=true` works on any `calcite-*` tag. For notice/alert/dialog/sheet/popover use `open`; for panel `closed`; for block `expanded`.
   These keep their transitions and open/close events.
 - Collapsible sections are `calcite-block`s built with `disclosure()` / `onExpand()` from `lib/dom.js`; read and write the
