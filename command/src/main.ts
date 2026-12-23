@@ -64,6 +64,7 @@ const [model, data, privateModel, privateUI, config, eoc] = await Promise.all([
   import(/* @vite-ignore */ new URL("eoc-config.js", root).href),
 ]);
 const { current: currentRecord } = await moduleAt("eoc-model");
+const alertList = await moduleAt("alert-list");
 const state = model.createCommandState();
 const { createForecastPlayback } = await moduleAt("command-weather-player");
 const cameras = new Map<string, any>();
@@ -129,8 +130,13 @@ const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.re
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
+/** Fresno County's outline, shared with the radar reading so a phone downloads it once. */
+let countyLoaded: (shape: any) => void = () => {};
+const county = new Promise<any>(resolve => { countyLoaded = resolve; });
+/** The person opened a weather question, so a selected alert is drawn as an outline under it. */
+let weatherAsked = false;
 const weatherAnswers = createWeatherAnswers({
-  moduleAt, host: $("weather-answers"), snowViews: $("snow-views"),
+  moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
@@ -144,8 +150,9 @@ const weather = createCommandWeather({
   getMap: () => map, ensureMap, getState: () => state.value,
   getSelection: () => current(), getTimeline: () => feeds.timeline,
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
+  county,
   onProductChange:()=>inspector.clearReading(),
-  onMode:mode=>{weatherAnswers.mode(mode);requestAnimationFrame(()=>map?.resize());},
+  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);requestAnimationFrame(()=>map?.resize());},
 });
 window.addEventListener('resize',()=>{
   layout.refresh();
@@ -515,6 +522,20 @@ async function searchReferences() {
     }
   }
 }
+/** One card per NWS product, one line per alert: when, then where in Fresno County. Each line opens its own alert. */
+function alertCard(alerts: Concern[]) {
+  const card = el("div", undefined, "alert-card");
+  card.append(el("span", category[alerts[0].group] || "Reference", "kind"), el("strong", alerts[0].name));
+  for (const c of alerts) {
+    const line = button("", () => select(c.id), "alert-line");
+    line.setAttribute("aria-pressed", String(c.id === state.value.selected));
+    line.append(el("span", c.name + ": ", "sr-only"), el("b", alertList.alertWhen(c)), el("span", alertList.alertWhere(c)));
+    // The usual "Official NWS Warning" repeats the heading; anything else is a caution that belongs to this alert.
+    if (!/^Official NWS /.test(c.quality)) line.append(el("span", c.quality, "quality"));
+    card.append(line);
+  }
+  return card;
+}
 function renderList() {
   const q = state.value.query.toLowerCase(),
     filter = state.value.filter;
@@ -576,7 +597,10 @@ function renderList() {
     return;
   }
   $("list-title").textContent = q ? "Matching places" : "Needs attention";
-  for (const c of rows.slice(0, showAll || q ? rows.length : 5)) {
+  const cards: Concern[][] = alertList.groupAlerts(rows);
+  for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
+    const c = card[0];
+    if (c.kind === "alert") { target.append(alertCard(card)); continue; }
     const b = button("", () => select(c.id), "concern");
     b.setAttribute("aria-pressed", String(c.id === state.value.selected));
     b.append(
@@ -641,7 +665,7 @@ function renderList() {
         "empty",
       ),
     );
-  $("show-all").hidden = rows.length <= 5 || !!q;
+  $("show-all").hidden = cards.length <= 5 || !!q;
   $("show-all").textContent = showAll
     ? "Show first five"
     : `Show all ${rows.length} concerns`;
@@ -1178,7 +1202,9 @@ function updateMap() {
     : null;
   map.watershed(basin);
   $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
-  $("map-scope").textContent = c?.mapGap || (triggerFeatures.length
+  $("map-scope").textContent = c?.mapGap || (weatherAsked && c?.kind === "alert"
+    ? "Outlined while weather is shown"
+    : triggerFeatures.length
     ? c?.kind === "care" ? "Highlighted records prompted review · proximity only" : "Highlighted points prompted review"
     : c?.kind === "alert"
     ? model.advisoryProfile(c.name).type === "water"
@@ -1802,6 +1828,8 @@ const collector = data.createCommandFeeds({
   onChange: (value: FeedState) => {
     const powerChanged = value.power !== feeds?.power;
     feeds = value;
+    const outline = feeds.counties?.find((c: any) => c.properties.GEOID === "06019")?.geometry;
+    if (outline) countyLoaded(outline);
     if (powerChanged && assets.pumps().length) refreshDrainageQueue();
     // About twenty sources report in one by one while the page loads, often several in the same frame. Draw once per
     // frame with the latest state instead of rebuilding the list, evidence and map for every source.

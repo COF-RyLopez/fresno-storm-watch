@@ -49,6 +49,7 @@ export interface ForecastPlayback {
 // The implementations remain external JS modules. These inferred surfaces are
 // checked with their public JSDoc, rather than detached declaration shims.
 export interface Modules {
+  "alert-list": typeof import("../../site/lib/alert-list.js");
   "auth": typeof import("../../site/lib/auth.js");
   "command-assets": typeof import("../../site/lib/command-assets.js");
   "command-data": typeof import("../../site/lib/command-data.js");

@@ -17,7 +17,6 @@ import { BUBBLE_PX, weatherBubble } from './weather-bubble.js';
 import { createMapPreview } from './map-preview.js';
 import { cloudTopHeightBand } from './cloud-top-style.js';
 import { cloudTopReadout } from './cloud-top-inspection.js';
-import { RADAR_BANDS } from './hanford-radar-data.js';
 import { sampleForecastWind } from './watch-wind-trails.js';
 
 const ML_TILE = 512, EARTH = 40075016.686; // MapLibre zoom: 512 px tiles
@@ -63,6 +62,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
+
+  /** A weather question the person asked is on the map: the answer comes first, so a selected area keeps only its outline. */
+  let weatherFocus = false;
 
   // ---------- drape painting: same order as the MapLibre style (weather under reference under records) ----------
   function paint(ctx, level) {
@@ -121,6 +123,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const p = f.properties || {};
       if (!rings(f.geometry).length) continue;
       const c = p.color || '#9fb3bd';
+      if (weatherFocus && p.kind === 'alert') { ctx.globalAlpha = 0.8; polygon(f.geometry, null, c, 1.5); ctx.globalAlpha = 1; continue; }
       polygon(f.geometry, hexAlpha(c, 0.13), null, 0);
       if (p.kind === 'alert') { ctx.globalAlpha = 0.85; polygon(f.geometry, null, '#edf5fb', 4); ctx.globalAlpha = 1; }
       polygon(f.geometry, null, c, 2);
@@ -135,7 +138,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     // The selected place: a dark-edged white halo under its own colour, so it reads against imagery, weather and night.
     for (const f of records.features) {
       const p = f.properties || {};
-      if (!p.selected) continue;
+      if (!p.selected || weatherFocus && p.kind === 'alert') continue;
       const c = p.color || '#ffce91';
       if (rings(f.geometry).length) { polygon(f.geometry, hexAlpha(c, 0.2), null, 0); polygon(f.geometry, null, '#172126', 9); polygon(f.geometry, null, '#ffffff', 6); polygon(f.geometry, null, c, 3.5); }
       if (paths(f.geometry).length) { line(f.geometry, '#172126', 11); line(f.geometry, '#ffffff', 7); line(f.geometry, c, 4, p.detour ? [3, 2] : []); }
@@ -205,7 +208,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   });
   const stemTex = color => texture(`stem:${color}`, c => { c.width = 16; c.height = 72; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(6.5, 0, 3, 64); g.beginPath(); g.arc(8, 64, 7, 0, 7); g.fill(); });
   const pulseRing = color => texture(`pulse:${color}`, c => { c.width = c.height = 128; const g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 52, 0, 7); g.lineWidth = 9; g.strokeStyle = color; g.stroke(); });
-  let pulses = [], callPulses = [], bubbles = [], gaugesQuiet = false;
+  let pulses = [], callPulses = [], bubbles = [];
   /** @type {{sprite: THREE.Sprite, lon: number, lat: number, px: number, lift: number, record?: object, minDistance?: number}[]} */
   let placed = [];
   function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false }) {
@@ -223,7 +226,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     for (const f of records.features) {
       const p = f.properties || {};
       for (const [lon, lat] of points(f.geometry)) {
-        if (gaugesQuiet && quietGauge(p)) marker(dot(p.color || '#6cc3e6', 5, '#13232b'), lon, lat, { px: 16, record: p, order: 1 });
+        if (weatherFocus && quietGauge(p)) marker(dot(p.color || '#6cc3e6', 5, '#13232b'), lon, lat, { px: 16, record: p, order: 1 });
         else if (p.gaugeDisplay) {
           const key = 'gauge:' + JSON.stringify(p.gaugeDisplay);
           let t = textures.get(key);
@@ -255,11 +258,14 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         // a line's own middle vertex keeps the beacon on the road; otherwise the bounds centre
         const at = one && chosen.length === 1 ? one[one.length >> 1] : [(Math.min(...lons) + Math.max(...lons)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2];
         const p = chosen[0].properties, color = p.color && /^#/.test(p.color) ? p.color : '#ffce91';
-        pulses.push(marker(pulseRing(color), at[0], at[1], { px: 46, order: 5 }));
-        // stem fixed on the place; the label box sits on top of it and slides sideways to stay inside the map
-        marker(stemTex(color), at[0], at[1], { px: 36, anchor: [0.5, 0.1], order: 6 });
-        const box = beacon(selectedName || p.name || 'Selected place', selectedKind, color), boxPx = selectedKind ? 44 : 30;
-        marker(box, at[0], at[1], { px: boxPx, anchor: [0.5, -(34 / boxPx)], order: 6, keepInView: true });
+        const area = !points(chosen[0].geometry).length && !one; // the ring marks a point or road; an area has its outline
+        if (!weatherFocus || !area) pulses.push(marker(pulseRing(color), at[0], at[1], { px: 46, order: 5 }));
+        if (!weatherFocus) { // its name is also in the map caption, and here it would cover the weather numbers
+          // stem fixed on the place; the label box sits on top of it and slides sideways to stay inside the map
+          marker(stemTex(color), at[0], at[1], { px: 36, anchor: [0.5, 0.1], order: 6 });
+          const box = beacon(selectedName || p.name || 'Selected place', selectedKind, color), boxPx = selectedKind ? 44 : 30;
+          marker(box, at[0], at[1], { px: boxPx, anchor: [0.5, -(34 / boxPx)], order: 6, keepInView: true });
+        }
       }
     }
     for (const f of triggers) for (const [lon, lat] of points(f.geometry)) {
@@ -671,10 +677,21 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
 
   // ---------- KHNX radar reflectivity volume (observation) ----------
   // volume: {values Float32Array [height 24][y 48, northward][x 64], shape, bounds3857, heightRange} from radar-volume-data.js.
-  // Each sampled cell at or above the threshold is drawn as a translucent box at its true extent (about 3 km x 3 km x 500 m,
-  // 0-12 km MSL), coloured by RADAR_BANDS: nearest cell, no interpolation; -999 (unknown) cells are not drawn. Boxes rather
-  // than ray-marching: a few hundred occupied cells of 73,728 is typical, and a full-box ray march cost about 11 ms per frame.
-  const bandColors = RADAR_BANDS.map(({ min, color }) => [min, new THREE.Color().setRGB(...color.map(c => c / 255), THREE.SRGBColorSpace)]);
+  // Each sampled cell at or above the threshold is drawn at its own place and height (cells are about 3 km x 3 km x 500 m,
+  // 0-12 km MSL) in the radar key's colour, as a soft-edged puff a little larger than the cell so neighbours run together
+  // instead of reading as square pixels. Values are not interpolated; -999 (unknown) cells are not drawn. Puffs rather than
+  // ray-marching: a few hundred occupied cells of 73,728 is typical, and a full-box ray march cost about 11 ms per frame.
+  // The NWS mosaic's own colours (every 10 dBZ), so the storm and the flat radar under it read from one key.
+  const bandColors = [[10, '#00ecec'], [20, '#0000f6'], [30, '#00c800'], [40, '#ffff00'], [50, '#ff9000'], [60, '#dc0000'], [70, '#ff00ff']].map(([min, c]) => [min, new THREE.Color(c)]);
+  const puffMaterial = () => {
+    const material = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.4, depthWrite: false, emissive: 0xffffff, emissiveIntensity: 0.15 });
+    material.onBeforeCompile = shader => { // fade out toward the silhouette
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+        'diffuseColor.a *= smoothstep(0.05, 0.95, abs(dot(normalize(vNormal), normalize(vViewPosition))));\n#include <opaque_fragment>');
+    };
+    material.customProgramCacheKey = () => 'radar-puff';
+    return material;
+  };
   const radarBox = { mesh: null, volume: null, minDbz: null };
   function radarVolume(volume, minDbz = 20) {
     if (destroyed) return;
@@ -688,10 +705,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     const cells = [];
     for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const dbz = v[(z * ny + y) * nx + x]; if (dbz !== -999 && dbz >= minDbz) cells.push([x, y, z, dbz]); }
     if (!cells.length) return;
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissive: 0xffffff, emissiveIntensity: 0.15 }), cells.length);
+    cells.sort((a, b) => a[3] - b[3]); // strongest drawn last, so weak rain around a core does not hide it
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), puffMaterial(), cells.length);
     const m = new THREE.Matrix4(), c = new THREE.Color();
     cells.forEach(([x, y, z, dbz], i) => {
-      m.makeScale(dx * 0.94, dy * 0.94, dz * 0.94).setPosition(x0 + (x + 0.5) * dx, h0 * k + (z + 0.5) * dy, zSouth - (y + 0.5) * dz); // rows run northward
+      m.makeScale(dx * 1.9, dy * 2.6, dz * 1.9).setPosition(x0 + (x + 0.5) * dx, h0 * k + (z + 0.5) * dy, zSouth - (y + 0.5) * dz); // rows run northward
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.copy(bandColors.findLast(([min]) => dbz >= min)?.[1] ?? bandColors[0][1]));
     });
@@ -738,8 +756,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },
-    /** While a weather question is open, gauges without news become dots (still tappable). */
-    quietGauges(on) { if (on !== gaugesQuiet) { gaugesQuiet = on; rebuildMarkers(); } },
+    /** While a weather question the person asked is open: gauges without news become dots, selected areas an outline. */
+    weatherFocus(on) { if (destroyed || on === weatherFocus) return; weatherFocus = on; rebuildMarkers(); drape.invalidate(); },
     gustPoints(features) { gustPts = features || []; rebuildMarkers(); },
     viewBounds() {
       const out = [];

@@ -99,11 +99,13 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
  map.addLayer({id:'watch-gauges-quiet',type:'circle',source:'watch-records',filter:['has','gaugeQuiet'],layout:{visibility:'none'},paint:{'circle-radius':5,'circle-color':['get','color'],'circle-stroke-color':'#13232b','circle-stroke-width':2,'circle-pitch-alignment':'viewport'}},'command-gust-dots');
  let weatherNumbers=false;
- /** Weather and gauge cards compete for the same ground: gauges without news become dots while a weather question is open. */
- function quietGauges(on){
+ /** Weather and gauge cards compete for the same ground: gauges without news become dots, and a
+  *  selected alert keeps only its outline, while a weather question the person asked is open. */
+ function weatherFocus(on){
   if(on===weatherNumbers)return;weatherNumbers=on;
   map.setFilter('watch-gauges',on?['all',['has','gaugeIcon'],['!',['has','gaugeQuiet']]]:['has','gaugeIcon']);
   map.setLayoutProperty('watch-gauges-quiet','visibility',on?'visible':'none');
+  map.setPaintProperty('watch-polygons','fill-opacity',on?['case',['==',['get','kind'],'alert'],0,.13]:.13);
  }
  const gaugeImages=new Map();
  const records=['watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill'];
@@ -228,7 +230,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   snowfall(image){return setImage('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
-  quietGauges,
+  weatherFocus,
   gustPoints(features){map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
    const id=`bubble-${p.color}-${p.unit}-${p.label}`;

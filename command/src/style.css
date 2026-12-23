@@ -476,6 +476,14 @@ small {
   color: #d4bb8b;
   margin-bottom: 5px;
 }
+.alert-card { padding:14px 9px 8px; border-bottom:1px solid var(--line); }
+.alert-card .kind { display:block; font-size:11px; color:#d4bb8b; margin-bottom:5px; }
+.alert-card strong { display:block; font-size:15px; line-height:1.35; }
+.alert-line { display:grid; gap:2px; width:100%; min-height:44px; margin-top:6px; padding:7px 10px; text-align:left; font:inherit; color:inherit; background:var(--raised); border:1px solid transparent; border-left:3px solid #d9785f; border-radius:5px; cursor:pointer; }
+.alert-line b { font-size:14px; }
+.alert-line span:not(.sr-only) { font-size:12px; line-height:1.4; color:var(--muted); }
+.alert-line .quality { color:#f7dfad!important; }
+.alert-line[aria-pressed="true"] { background:#293d43; color:#effcfc; border-color:#96d9e1; }
 .concern[aria-pressed="true"] {
   background: #293d43;
   color: #effcfc;
@@ -603,6 +611,9 @@ summary {
   gap:4px;
 }
 .weather-dock[hidden] { display:none; }
+/* The finished strip's height from the start: controls and legend arrive after the layer loads, and the map must not jump. */
+.weather-dock:not([hidden]) { min-block-size:126px; align-content:start; }
+.weather-dock:has(#snow-views:not([hidden])) { min-block-size:174px; }
 .weather-now { display:flex; align-items:center; gap:2px; }
 .weather-now #weather-time { flex:1; min-width:0; max-width:none; }
 .snow-views:not([hidden]) { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; }
@@ -1092,6 +1103,8 @@ summary {
   #weather-controls > .forecast-playback-status { top:6px; right:102px; height:44px; }
   .weather-dock:has(.forecast-playback-status[data-phase="count"]) #weather-time { padding-right:62px; }
   #weather-legend { font-size:11px; }
+  .weather-dock:not([hidden]) { min-block-size:151px; }
+  .weather-dock:has(#snow-views:not([hidden])) { min-block-size:199px; }
   .inspector-sections button { font-size:13px; }
   .watershed-player-controls {
     flex-wrap: wrap;
@@ -1118,6 +1131,8 @@ summary {
   .map-caption small { display:none; }
   .weather-dock { padding:4px 10px; gap:2px 10px; }
   .maplibregl-ctrl-bottom-left .maplibregl-ctrl-group { display:flex; }
+  /* Sideways phones have no height to hold in reserve. */
+  .weather-dock:not([hidden]),.weather-dock:has(#snow-views:not([hidden])) { min-block-size:0; }
 }
 @media (max-height:520px) and (min-width:560px) {
   .weather-dock { grid-template-columns:minmax(240px,.8fr) minmax(300px,1.2fr); }

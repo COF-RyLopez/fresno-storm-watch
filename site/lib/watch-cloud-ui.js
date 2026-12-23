@@ -6,7 +6,7 @@ import {CLOUD_TOP_HEIGHT_BANDS} from './cloud-top-style.js';
 const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 
 /** The satellite overlay follows the radar observation, with its own time and failure state. */
-export function installWatchClouds(session,{allowSurface=true}={}){
+export function installWatchClouds(session,{allowSurface=true,startOn=true}={}){
  const button=document.createElement('calcite-button');
  button.scale='s';button.textContent='Clouds';button.hidden=true;
  const status=document.createElement('p');
@@ -20,7 +20,7 @@ export function installWatchClouds(session,{allowSurface=true}={}){
   label.append(swatch,band.label);legend.append(label);
  }
  legend.title='GOES geopotential altitude, not height above local terrain or storm severity. Hover or tap a cloud for its estimate.';
- let enabled=true,lifecycle,target,rendered=null,generation=0,surfaceFailed=false,expiry;
+ let enabled=startOn,lifecycle,target,rendered=null,generation=0,surfaceFailed=false,expiry;
  const catalogs=new Map(),frames=createWeatherFrameCache(4);
  function sync(){
   button.appearance=enabled?'solid':'outline';button.kind='neutral';

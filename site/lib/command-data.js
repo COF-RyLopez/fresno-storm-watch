@@ -377,6 +377,8 @@ export function alertConcerns(alerts) {
       time: a.onset || a.issued,
       timeLabel: a.onset ? "Effective" : "Issued",
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
+      alertZones: a.zones ?? [],
+      alertArea: a.area || "",
       guidance: nwsGuidance(a),
       quality: a.quality || "Official NWS " + a.category,
       nextAction: advisoryProfile(a.type).nextAction,

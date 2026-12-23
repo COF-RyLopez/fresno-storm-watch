@@ -60,10 +60,24 @@ test('reduced motion starts at latest observation; extending map coverage retain
   cloudFactory:(_session,options)=>{assert.equal(options.allowSurface,false);return {button:new FakeElement(),status:new FakeElement(),legend:new FakeElement(),open(){},close(){},observe:async()=>{},cancelPending(){}};}
  });
  try{
-  view.open({autoplay:true});await settle();await settle();assert.equal(draws.at(-1).time,frames.at(-1).time);assert.match(info.textContent,/Observed/);
+  view.open({autoplay:true});await settle();await settle();assert.equal(draws.at(-1).time,frames.at(-1).time);assert.match(info.textContent,/^Latest radar · /);
   view.viewportChanged();assert.equal(loads.length,1);
   bounds=[-140,33,-134,41];view.viewportChanged();await settle();await settle();
   assert.equal(catalogCalls,1);assert.equal(loads.at(-1).frame.time,frames.at(-1).time);assert(loads.at(-1).bounds[0]<=-140);
-  assert.match(info.textContent,/Observed/);view.suspend();view.close();assert.equal(draws.at(-1),null);
+  assert.match(info.textContent,/^Latest radar · /);view.suspend();view.close();assert.equal(draws.at(-1),null);
  }finally{view.close();restore();}
+});
+
+test('a replay names each scan and what it shows; only a late newest scan is called late; Command starts without satellite blocks',async t=>{
+ const frames=[{time:Date.now()-50*60000},{time:Date.now()-4*60000}],info=new FakeElement();let clouds,bands;
+ const restore=stubGlobals({document:{createElement:tag=>new FakeElement(tag),createTextNode:x=>x,hidden:false},matchMedia:()=>({matches:true})});
+ const view=installRegionalRadar({startClouds:false,annotate:async image=>image.time===frames[0].time?'rain over about 12% of the county':'',
+  session:{regionalRadar(){},viewBounds:()=>null},info,items:new FakeElement(),visible:()=>true,source:()=>new FakeElement(),renderColors:(_,b)=>bands=b,
+  loadCatalog:async()=>({frames,legend:[{value:'10',color:'#0'},{value:'30',color:'#1'}],gaps:false}),loadImage:async f=>({time:f.time}),
+  cloudFactory:(_,o)=>{clouds=o;return {button:new FakeElement(),status:new FakeElement(),legend:new FakeElement(),open(){},close(){},observe:async()=>{},cancelPending(){}};}});
+ t.after(()=>{view.close();restore();});
+ view.open();await settle();await settle();await settle();
+ assert.equal(clouds.startOn,false);assert.deepEqual(bands.map(b=>b.label),['10','30 moderate']);
+ const slider=view.controls.children[1];slider.value='0';slider.oninput();await settle();await settle();await settle();
+ assert.match(info.textContent,/^Radar · .+ · rain over about 12% of the county$/,'an old scan in a replay is not "delayed"');
 });
