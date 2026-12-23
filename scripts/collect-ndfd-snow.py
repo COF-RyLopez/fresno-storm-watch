@@ -20,6 +20,9 @@ from rasterio.warp import Resampling, reproject, transform_bounds
 SOURCE = "https://tgftp.nws.noaa.gov/SL.us008001/ST.opnl/DF.gr2/DC.ndfd/AR.conus/VP.001-003/ds.snow.bin"
 BOUNDS = (-125, 32, -113, 42.5)
 SIZE = (1000, 1100)
+# The rest of the lower 48 from the same grid, for the wide weather view: coarser, with BOUNDS left out.
+WIDE_BOUNDS = (-130, 21, -84, 51)
+WIDE_SIZE = (1150, 950)
 PERIOD = 6 * 3600
 MAX_BYTES = 24 * 1024 * 1024
 BANDS = [
@@ -47,9 +50,10 @@ def window(tags: dict[str, str]) -> tuple[int, int, int] | None:
     return end - PERIOD, end, issued
 
 
-def render(source: rasterio.DatasetReader, band: int, extent: tuple[float, ...]) -> tuple[Image.Image, int, int]:
-    """Warp to the image extent with nearest resampling and preserve nodata."""
-    width, height = SIZE
+def render(source: rasterio.DatasetReader, band: int, extent: tuple[float, ...], size: tuple[int, int] = SIZE,
+           hole: tuple[float, ...] | None = None) -> tuple[Image.Image, int, int]:
+    """Warp to the image extent with nearest resampling and preserve nodata. A hole (same projection) is left unpainted."""
+    width, height = size
     dest = np.full((height, width), np.nan, dtype=np.float32)
     metres = source.read(band, masked=True).astype(np.float32).filled(np.nan)
     reproject(metres, dest, src_transform=source.transform, src_crs=source.crs, src_nodata=np.nan,
@@ -62,7 +66,20 @@ def render(source: rasterio.DatasetReader, band: int, extent: tuple[float, ...])
     for lower, _, color in BANDS:
         rgb = bytes.fromhex(color[1:])
         rgba[valid & (inches > 0) & (inches >= lower)] = (*rgb, 220)
+    if hole:
+        x0, x1 = (round((x - extent[0]) / (extent[2] - extent[0]) * width) for x in (hole[0], hole[2]))
+        y0, y1 = (round((extent[3] - y) / (extent[3] - extent[1]) * height) for y in (hole[3], hole[1]))
+        rgba[y0:y1, x0:x1] = 0
     return Image.fromarray(rgba), int(valid.sum()), int((valid & (inches > 0)).sum())
+
+
+def store(image: Image.Image, output: Path, prefix: str) -> str:
+    """Save under a name that changes with the content."""
+    temp = output / "frame.tmp"
+    image.save(temp, format="PNG", optimize=True)
+    name = f"{prefix}{hashlib.sha256(temp.read_bytes()).hexdigest()[:16]}.png"
+    os.replace(temp, output / name)
+    return name
 
 
 def main() -> None:
@@ -83,6 +100,7 @@ def main() -> None:
                 raise ValueError("Invalid NDFD payload")
             source = stack.enter_context(stack.enter_context(MemoryFile(payload)).open())
         extent = transform_bounds("EPSG:4326", "EPSG:3857", *BOUNDS)
+        wide_extent = transform_bounds("EPSG:4326", "EPSG:3857", *WIDE_BOUNDS)
         now = int(time.time())
         selected = {}
         for band in range(1, source.count + 1):
@@ -102,23 +120,20 @@ def main() -> None:
             image, valid, snowy = render(source, band, extent)
             if not valid:
                 continue
-            temp = output / "frame.tmp"
-            image.save(temp, format="PNG", optimize=True)
-            fingerprint = hashlib.sha256(temp.read_bytes()).hexdigest()[:16]
-            name = f"{end}-{fingerprint}.png"
-            os.replace(temp, output / name)
+            name = store(image, output, f"{end}-")
+            wide = store(render(source, band, wide_extent, WIDE_SIZE, extent)[0], output, f"{end}-wide-")
             frames.append({"start": start * 1000, "end": end * 1000, "issued": issued * 1000,
-                           "file": name, "validCells": valid, "snowCells": snowy})
+                           "file": name, "wideFile": wide, "validCells": valid, "snowCells": snowy})
     if not frames:
         raise ValueError("NDFD forecast has no valid cells in the map extent")
-    manifest = {"schemaVersion": 1, "source": SOURCE, "bounds": BOUNDS, "units": "in",
+    manifest = {"schemaVersion": 1, "source": SOURCE, "bounds": BOUNDS, "wideBounds": WIDE_BOUNDS, "units": "in",
                 "frames": frames, "legend": [{"label": b[1], "color": b[2]} for b in BANDS]}
     temp = output / "manifest.tmp"
     temp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     os.replace(temp, output / "manifest.json")
-    retained = {frame["file"] for frame in frames}
+    retained = {frame[key] for frame in frames for key in ("file", "wideFile")}
     for old in output.glob("*.png"):
-        if re.fullmatch(r"\d+-[a-f0-9]{16}\.png", old.name) and old.name not in retained:
+        if re.fullmatch(r"\d+-(?:wide-)?[a-f0-9]{16}\.png", old.name) and old.name not in retained:
             old.unlink()
     print(f"NDFD snowfall: {len(frames)} six-hour frames, {sum(f['snowCells'] > 0 for f in frames)} with snow.")
 

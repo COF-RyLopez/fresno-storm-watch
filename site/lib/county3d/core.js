@@ -8,9 +8,9 @@ import { createTerrain } from './terrain.js';
 
 /**
  * @param {{container: HTMLElement, bounds?: number[], time?: Date, terrain?: object, onPerf?: (p: object) => void,
- *   maxPixelRatio?: number, nightFloor?: number}} options  nightFloor 0..1 keeps the ground readable at night
+ *   maxPixelRatio?: number, nightFloor?: number, maxDistance?: number}} options  nightFloor 0..1 keeps the ground readable at night
  */
-export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = new Date(), terrain: terrainOptions = {}, onPerf = () => {}, maxPixelRatio = 2, nightFloor = 0 }) {
+export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = new Date(), terrain: terrainOptions = {}, onPerf = () => {}, maxPixelRatio = 2, nightFloor = 0, maxDistance = 600_000 }) {
   const frame = createFrame(bounds), { k } = frame;
   const [lonC, latC] = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
   // Reversed depth where supported keeps early-z; logarithmic depth is only the fallback (it disables early-z).
@@ -28,7 +28,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(45, 1, 5, 2.5e6);
+  const camera = new THREE.PerspectiveCamera(45, 1, 5, 4e7);
 
   // ---------- sky, sun, light ----------
   const sky = new Sky(), skyScene = new THREE.Scene().add(sky);
@@ -82,7 +82,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   // ---------- controls: drag pans, right-drag rotates, wheel zooms toward the cursor ----------
   const controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, screenSpacePanning: false, maxPolarAngle: THREE.MathUtils.degToRad(84),
-    minDistance: 40 * k, maxDistance: 600_000 * k, zoomToCursor: true });
+    minDistance: 40 * k, maxDistance: maxDistance * k, zoomToCursor: true });
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
   controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
   controls.listenToKeyEvents(window);

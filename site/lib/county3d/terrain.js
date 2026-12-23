@@ -228,8 +228,13 @@ export function createTerrain({ frame, renderer, dem = DEM, imagery = IMAGERY, i
     return (at(i0, j0) * (1 - fx) + at(i0 + 1, j0) * fx) * (1 - fy) + (at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx) * fy;
   }
 
+  const outline = { x: Math.min(...roots.map(r => r.rect.x0)), z: Math.min(...roots.map(r => r.rect.z0)) };
+  Object.assign(outline, { width: Math.max(...roots.map(r => r.rect.x1)) - outline.x, height: Math.max(...roots.map(r => r.rect.z1)) - outline.z });
+
   return {
     group, update, groundAt,
+    /** The whole terrain's world rectangle. */
+    outline,
     /** Night lights of the drawn ground (street lamps, lit land), 0 by day. */
     setLights(v) { lights = v; for (const n of loaded) if (n.mesh.material.emissiveMap) n.mesh.material.emissiveIntensity = v; },
     /** true when nothing is loading and nothing visible is waiting on a split */

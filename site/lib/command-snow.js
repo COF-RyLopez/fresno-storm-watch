@@ -59,6 +59,7 @@ export function advisorySnowWindow(starts, frames, timing, now = Date.now()) {
   return starts.find(start => available.has(start) && start < until && start + 6 * hour > from) ?? null;
 }
 const lonLat = (x, y) => [x / 6378137 * 180 / Math.PI, Math.atan(Math.sinh(y / 6378137)) * 180 / Math.PI];
+const SNOW_FILE = /^\d+-(?:wide-)?[a-f0-9]{16}\.png$/;
 const snowGridRoot = new URL('../data/ndfd-snow/', import.meta.url);
 
 export async function loadSnowGrid(signal) {
@@ -73,16 +74,23 @@ export async function loadSnowGrid(signal) {
     now - frame.issued <= 12 * hour && Number.isFinite(frame.end) && frame.end > now &&
     frame.end - frame.start === 6 * hour && Number.isSafeInteger(frame.validCells) && frame.validCells > 0 &&
     Number.isSafeInteger(frame.snowCells) && frame.snowCells >= 0 && frame.snowCells <= frame.validCells &&
-    typeof frame.file === 'string' && /^\d+-[a-f0-9]{16}\.png$/.test(frame.file));
-  const [west, south, east, north] = data.bounds;
-  return { frames, legend: data.legend, coordinates: [[west,north],[east,north],[east,south],[west,south]] };
+    typeof frame.file === 'string' && SNOW_FILE.test(frame.file));
+  const corners = ([west, south, east, north]) => [[west,north],[east,north],[east,south],[west,south]];
+  // The same NWS grid over the rest of the lower 48, coarser and with the local area left out.
+  const reach = Array.isArray(data.wideBounds) && data.wideBounds.length === 4 && data.wideBounds.every(Number.isFinite) ? corners(data.wideBounds) : null;
+  return { frames: frames.map(frame => ({ ...frame, wideFile: reach && SNOW_FILE.test(frame.wideFile) ? frame.wideFile : null, wideCoordinates: reach })),
+    legend: data.legend, coordinates: corners(data.bounds) };
 }
 
 export async function loadSnowGridImage(frame, coordinates, signal) {
-  const response = await fetch(new URL(frame.file, snowGridRoot), options(signal));
-  if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png'))
-    throw Error('Snowfall grid image unavailable');
-  return { blob: await response.blob(), coordinates };
+  const png = async file => {
+    const response = await fetch(new URL(file, snowGridRoot), options(signal));
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png'))
+      throw Error('Snowfall grid image unavailable');
+    return response.blob();
+  };
+  const [blob, far] = await Promise.all([png(frame.file), frame.wideFile ? png(frame.wideFile).catch(() => null) : null]);
+  return { blob, coordinates, ...(far ? { wide: { blob: far, coordinates: frame.wideCoordinates } } : {}) };
 }
 
 export async function loadSnowCover(signal) {

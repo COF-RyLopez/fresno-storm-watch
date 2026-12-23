@@ -101,6 +101,13 @@ jobs:
         run: |
           work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_hrrr_clouds.py'
           work/hrrr-env/bin/python scripts/collect-hrrr-clouds.py --reuse-published
+      - name: Prepare NOAA GFS rain and wind for the wide weather view
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_gfs_wide.py'
+          work/hrrr-env/bin/python scripts/collect-gfs-wide.py --reuse-published
       - name: Prepare regional public MRMS observed rainfall
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         timeout-minutes: 5

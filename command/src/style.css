@@ -572,6 +572,7 @@ summary {
   gap: 12px;
   pointer-events: none;
 }
+.map-panel.wide .map-caption { visibility:hidden; }
 .map-caption {
   flex: 1;
   min-width: 0;

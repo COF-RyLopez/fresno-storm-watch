@@ -191,11 +191,14 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   if(!images.has(id))images.set(id,createWeatherRaster(map,id,{before:()=>weatherLayerBefore(map,id,weatherBefore)}));
   return images.get(id).set(image,paint);
  }
+ wideReference(map,{fonts,before:()=>weatherLayerBefore(map,'',weatherBefore),isDestroyed:()=>destroyed});
+ /** A local image and, when it has one, the wide image that continues it. */
+ const setPair=async(id,image,paint,widePaint=paint)=>(await Promise.all([setImage(`${id}-wide`,image?.wide??null,widePaint),setImage(id,image,paint)])).every(Boolean);
  const fit=(bounds,animate,padding)=>{
   const {width,height}=container.getBoundingClientRect();
   if(!width||!height){pendingBounds={bounds,padding};return;}
   pendingBounds=null;
-  fitWatchBounds(map,bounds,{width,height,padding,pitch:overhead?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+  fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
  };
  const observer=new ResizeObserver(()=>{map.resize();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
@@ -211,7 +214,7 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
  },
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
  focus(bounds,animate=true,padding){if(destroyed)return;map.resize();fit(bounds,animate,padding);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
-  restore(view){if(!destroyed&&view){map.resize();map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
+  restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
   regionalRadar(image){return setImage('watch-regional-radar',image,{'raster-opacity':.65});},
@@ -224,10 +227,11 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
    map.getSource('watch-flood-zones').setData(floodZones||empty);
    map.getSource('watch-power-network').setData(powerNetwork||empty);
   },
-  rain(image){return setImage('watch-basin-rain',image,{'raster-opacity':.55});},
-  gust(image){return setImage('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'});},
+  // Stronger when far out: from there the rain is the subject, not something to read streets through.
+  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.85,7,.55]});},
+  gust(image){return setPair('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'},{'raster-opacity':.42});},
   snowCover(image){setImage('command-snow-cover',image,{'raster-opacity':['interpolate',['linear'],['zoom'],9,.7,11,.25,12,0],'raster-resampling':'nearest'});},
-  snowfall(image){return setImage('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
+  snowfall(image){return setPair('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
   weatherFocus,
@@ -240,3 +244,32 @@ export async function createWatchTerrain({container,onSelect,onError,onCamera=()
   cloud(image){setImage('watch-goes-clouds',image,{'raster-opacity':.63,'raster-contrast':.48});},
   destroy(){if(destroyed)return;destroyed=true;observer.disconnect();inspection.destroy();windTrails?.destroy();for(const image of images.values())image.destroy();map.remove();}};
 }
+
+/** Coast, borders and city names for continental views. The county basemap has none, and weather out there needs a "where".
+ *  Loaded the first time someone zooms out that far; gone again by the time regional detail takes over. */
+function wideReference(map,{fonts,before,isDestroyed}){
+ let asked=false;
+ const add=async()=>{
+  if(asked||map.getZoom()>5.5)return;asked=true;
+  try{
+   const [r,{WIDE_CITIES}]=await Promise.all([fetch(new URL('../data/wide-backdrop.json',import.meta.url),{credentials:'omit',signal:AbortSignal.timeout(20000)}),import('./wide-cities.js')]);
+   if(!r.ok)throw Error('Wide backdrop unavailable');
+   const doc=await r.json();if(isDestroyed())return;
+   const lines=(kind,list)=>list.map(coordinates=>({type:'Feature',properties:{kind},geometry:{type:'LineString',coordinates}}));
+   const fade=(from,to)=>['interpolate',['linear'],['zoom'],5,from,6.5,to];
+   // Darken the sea rather than tint the land: each land ring is a hole in one large water shape.
+   const [w,s,e,n]=doc.bounds,sea=[[[w,s],[e,s],[e,n],[w,n],[w,s]],...doc.land];
+   map.addSource('watch-wide',{type:'geojson',data:{type:'FeatureCollection',features:[{type:'Feature',properties:{kind:'sea'},geometry:{type:'Polygon',coordinates:sea}},
+    ...lines('coast',doc.land),...lines('country',doc.countries),...lines('state',doc.states)]}});
+   map.addSource('watch-wide-cities',{type:'geojson',data:{type:'FeatureCollection',features:WIDE_CITIES.map(([name,lon,lat],rank)=>({type:'Feature',properties:{name,rank},geometry:{type:'Point',coordinates:[lon,lat]}}))}});
+   map.addLayer({id:'watch-wide-sea',type:'fill',source:'watch-wide',maxzoom:6.5,filter:['==',['get','kind'],'sea'],paint:{'fill-color':'#0d2a3a','fill-antialias':false,'fill-opacity':fade(.75,0)}},firstWeather(map)??before());
+   map.addLayer({id:'watch-wide-lines',type:'line',source:'watch-wide',maxzoom:6.5,filter:['!=',['get','kind'],'sea'],paint:{'line-color':['match',['get','kind'],'state','#8b9da6','#d7dfe0'],
+    'line-width':['match',['get','kind'],'state',.7,1.1],'line-opacity':fade(.75,0)}},'watch-lines');
+   map.addLayer({id:'watch-wide-city-names',type:'symbol',source:'watch-wide-cities',maxzoom:5.5,layout:{'text-field':['get','name'],'text-size':12,'symbol-sort-key':['get','rank'],...(fonts?{'text-font':fonts}:{})},
+    paint:{'text-color':'#eef5f2','text-halo-color':'#172126','text-halo-width':1.6}},'command-weather-bubbles'); // under the bubbles, which are placed first
+  }catch(error){console.warn('Wide view reference',error.message);} // weather still draws
+ };
+ map.on('zoom',add);add();
+}
+/** The lowest weather picture on the map, so the sea shading always goes under the weather. */
+const firstWeather=map=>map.getStyle().layers.find(l=>/^(watch-basin-rain|command-gust|command-snow|watch-regional-radar|watch-goes)/.test(l.id))?.id;
