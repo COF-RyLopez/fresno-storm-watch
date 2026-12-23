@@ -896,6 +896,13 @@ function renderEvidence() {
     ...new Set(summaries.length ? summaries : c.evidence.slice(0, 3)),
   ].slice(0, 3))
     out.append(chart(e));
+  const snowWater = c.evidence.find((e) => e.label.startsWith("Snow water above"));
+  if (snowWater && !summaries.includes(snowWater)) {
+    summaries.push(snowWater);
+    const section = chart(snowWater);
+    section.append(button("Show snow on map", () => { pane("map"); void weather.select("snow-pack"); }));
+    out.append(section);
+  }
   const near = el("details", undefined, "nearby");
   near.append(
     el("summary", c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),

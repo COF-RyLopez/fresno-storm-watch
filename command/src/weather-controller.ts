@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-forecast";
+export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","gust","radar","clouds","snow-now","snow-forecast"].includes(value);
+  ["off","rain","gust","radar","clouds","snow-now","snow-pack","snow-forecast"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -214,6 +214,85 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         renderEvidence();
       }
       if (active()) snowTimer = setTimeout(() => void update(), 15 * 60000);
+    };
+    await update();
+  }
+
+  /** NOAA SNODAS: one-day snow depth change or water held in the snow, for any of the last seven days. */
+  async function showSnowpack(epoch: number) {
+    const source = await moduleAt("command-snowpack");
+    if (destroyed || epoch !== weatherEpoch) return;
+    const info = $("weather-time"), controls = $("weather-controls");
+    const request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    $("weather-source").replaceChildren(
+      el("p", "NOAA SNODAS daily estimate on a 1 km grid: a snow model corrected with satellite, aircraft and ground readings. Use it for a watershed, not a single road or slope."),
+      el("p", "Depth can drop because snow settles, not only because it melts. Map labels give the change or total in snow water for the whole watershed above Millerton Lake (Upper San Joaquin) and Pine Flat Lake (Upper Kings). Snow water is not a runoff forecast. Clear areas have no snow or no estimate."),
+      link("NOAA SNODAS at NSIDC", source.SNOWPACK_SOURCE));
+    const view = el("select") as HTMLSelectElement, dayPicker = el("select") as HTMLSelectElement;
+    view.setAttribute("aria-label", "Snowpack view");
+    view.append(new Option("Change in 24 hours", "change"), new Option("Water held in snow", "water"));
+    view.value = "change";
+    dayPicker.setAttribute("aria-label", "Snowpack day");
+    let snapshot: Awaited<ReturnType<typeof source.loadSnowpack>> = null, drawing = 0, followLatest = true;
+    const clear = (message: string) => {
+      snowDraw = null;
+      getMap()?.snowfall(null);
+      getMap()?.snowPoints([]);
+      $("weather-legend").hidden = true;
+      $("weather-issued").textContent = "";
+      info.textContent = message;
+    };
+    const draw = async () => {
+      const entry = snapshot?.days.find((d: any) => String(d.valid) === dayPicker.value);
+      if (!snapshot || !entry) return;
+      const { coordinates, legend, stale } = snapshot, turn = ++drawing, change = view.value === "change";
+      const when = change ? localForecastTime.formatRange(entry.valid - 24 * 3600000, entry.valid) : localForecastTime.format(entry.valid);
+      const file = change ? entry.change : entry.water;
+      if (!file) { clear("No 24-hour change for this day · the day before is missing from NOAA"); return; }
+      try {
+        const image = await source.loadSnowpackImage(file, coordinates, request.signal);
+        if (!active() || turn !== drawing) return;
+        snowDraw = () => {
+          if (weatherSuspended || !active()) return;
+          void getMap()?.snowfall(image);
+          getMap()?.snowPoints(source.snowpackPoints(entry, change ? "change" : "water"));
+        };
+        snowDraw();
+        info.textContent = (change ? "Estimated snow depth change · " : "Estimated water held in snow · ") + when +
+          (stale ? " · Old: NOAA has not posted a newer day" : "") +
+          ` · Snow water ${change ? "change" : "total"}: ` + source.snowpackSummary(entry, change ? "change" : "water");
+        $("weather-issued").textContent = "NOAA SNODAS · latest day " + localForecastTime.format(snapshot.days.at(-1)!.valid);
+        colors(change ? legend.change : legend.water, change ? "Snow depth change · inches" : "Water in the snow · inches", "Clear where there is no snow or no estimate");
+      } catch {
+        if (active() && turn === drawing) clear("Snowpack map unavailable for this day");
+      }
+    };
+    view.onchange = () => void draw();
+    dayPicker.onchange = () => { followLatest = dayPicker.value === String(snapshot?.days.at(-1)?.valid); void draw(); };
+    const update = async () => {
+      try {
+        const next = await source.loadSnowpack(request.signal);
+        if (!active()) return;
+        if (!next) throw Error("Snowpack not published");
+        const chosen = dayPicker.value;
+        snapshot = next;
+        dayPicker.replaceChildren(...[...next.days].reverse().map((d: any) => new Option(localForecastTime.format(d.valid), String(d.valid))));
+        dayPicker.value = !followLatest && next.days.some((d: any) => String(d.valid) === chosen) ? chosen : String(next.days.at(-1)!.valid);
+        if (!controls.children.length) {
+          const row = el("div", undefined, "snowpack-controls");
+          row.append(view, dayPicker);
+          controls.replaceChildren(row);
+          $("weather-extra").replaceChildren(button("Fit watersheds", () => { getMap()?.focus(source.SNOWPACK_VIEW as [number, number, number, number], true); pane("map"); }));
+        }
+        await draw();
+      } catch {
+        if (!active()) return;
+        if (!snapshot) { controls.replaceChildren(); clear("Sierra snowpack unavailable"); }
+      }
+      // The estimate changes once a day; an hourly check is enough to pick up the new one.
+      if (active()) snowTimer = setTimeout(() => void update(), 60 * 60000);
     };
     await update();
   }
@@ -640,8 +719,13 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-purpose").textContent = getSelection()?.kind === "burn-scar" && mode === "rain" ? "Forecast rainfall · recent burn perimeter context"
       : mode === "radar" ? "Recent precipitation · observed scans, not a forecast"
       : mode === "clouds" ? "Forecast clouds and surface wind · next 12 hours, not rainfall"
+      : mode === "snow-pack" ? "Daily snowpack estimate · not a forecast"
       : mode === "gust" ? "Expected gusts during this alert"
       : mode === "rain" ? "Expected rainfall during this alert" : "Expected new snowfall during this alert";
+    if (mode === "snow-pack") {
+      await showSnowpack(epoch);
+      return;
+    }
     if (mode.startsWith("snow-")) {
       await showSnow(mode, epoch, rainWindow, advisory, autoplay);
       return;

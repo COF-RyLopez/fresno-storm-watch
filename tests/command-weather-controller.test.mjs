@@ -456,3 +456,29 @@ test('forecast clouds install once, reach the current map with the adapter argum
   await h.owner.select('snow-now');assert.equal(events.at(-1),'close');
   await h.owner.select('clouds');assert.equal(installs,1);assert.equal(events.at(-1),'open');
 });
+
+test('Sierra snowpack switches view and day, drops late images and clears when another product opens',async t=>{
+  const valid=[Date.now()-30*3600000,Date.now()-6*3600000],gates=new Map();
+  const days=valid.map((v,i)=>({valid:v,change:i?'change-1':null,water:'water-'+i,basins:{}}));
+  const pack={SNOWPACK_SOURCE:'https://example.test/snodas',snowpackPoints:(d,view)=>[view+':'+days.indexOf(d)],snowpackSummary:()=>'totals',
+    loadSnowpack:async()=>({days,stale:false,coordinates:[],legend:{change:[{label:'c',color:'#111111'}],water:[{label:'w',color:'#222222'}]}}),
+    loadSnowpackImage:file=>gates.get(file)?.promise??Promise.resolve({blob:file})};
+  const h=setup(t,async name=>name==='command-snowpack'?pack:snowNow);
+  const last=method=>h.calls.filter(([m])=>m===method).at(-1)[1];
+  await h.owner.select('snow-pack');
+  assert.equal(last('snowfall').blob,'change-1');assert.deepEqual(last('snowPoints'),['change:1']);
+  const [view,day]=h.nodes.get('weather-controls').children[0].children;
+  gates.set('water-1',deferred());
+  view.value='water';view.onchange();
+  day.value=String(valid[0]);day.onchange();await flush();
+  assert.equal(last('snowfall').blob,'water-0');
+  gates.get('water-1').resolve({blob:'late'});await flush();
+  assert.equal(last('snowfall').blob,'water-0','a slower earlier choice cannot repaint');
+  view.value='change';view.onchange();await flush();
+  assert.equal(last('snowfall'),null);assert.match(h.nodes.get('weather-time').textContent,/No 24-hour change/);
+  view.value='water';view.onchange();await flush();
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last('snowfall'),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last('snowfall').blob,'water-0');
+  await h.owner.select('snow-now');
+  assert.equal(last('snowfall'),null);assert.deepEqual(last('snowPoints'),[]);
+});

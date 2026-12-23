@@ -135,6 +135,13 @@ jobs:
           python3 -m venv work/ndfd-env
           work/ndfd-env/bin/python -m pip install --disable-pip-version-check -r scripts/ndfd-snow-requirements.txt
           work/ndfd-env/bin/python scripts/collect-ndfd-snow.py
+      - name: Prepare daily NOAA SNODAS Sierra snowpack (downloads only days not already published)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_snodas.py'
+          work/ndfd-env/bin/python scripts/collect-snodas.py --reuse-published
       - name: Collect public NWS Hanford briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: npm run collect:briefing -- --published

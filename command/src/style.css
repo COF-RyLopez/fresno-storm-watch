@@ -628,6 +628,8 @@ summary {
 #weather-controls:empty { display:none; }
 #weather-controls > button { min-height:44px; min-width:44px; padding:6px; display:flex; align-items:center; justify-content:center; }
 #weather-controls > button:nth-child(n+5),#weather-controls > .forecast-playback-status,#weather-controls > .watershed-player-controls { grid-column:1/-1; }
+.snowpack-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; }
+.snowpack-controls select { min-width:0; min-height:44px; padding:6px 8px; background:var(--raised); }
 .forecast-playback-status {
   color: var(--muted);
   font-size: 12px;

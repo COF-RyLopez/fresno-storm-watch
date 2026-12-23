@@ -63,6 +63,7 @@ export interface Modules {
   "power-line-glow": typeof import("../../site/lib/power-line-glow.js");
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
+  "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");

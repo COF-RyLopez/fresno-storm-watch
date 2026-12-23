@@ -31,6 +31,7 @@ import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrCon
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
+import { loadSnowpack, snowpackEvidence } from "./command-snowpack.js";
 import { reservoirWatchSummary, RESERVOIR_CONNECTION_NOTE } from "./reservoir-watch-summary.js";
 import { CARE_SOURCES, ZONE_STATUS, zonesAt } from "./care-model.js";
 
@@ -467,6 +468,7 @@ export function createCommandFeeds({
     dwrData = null,
     dwrChecked = null,
     wazeSnapshot = null,
+    snowpack = null,
     callsSnapshot = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
@@ -501,6 +503,11 @@ export function createCommandFeeds({
           quality: item.quality + " · Source check failed; retained evidence",
         })),
       }));
+      // Added after the river check note: the snowpack is a separate source with its own date.
+      assessment.rows = assessment.rows.map(row => {
+        const snow = row.watershed && snowpackEvidence(snowpack, row.watershed, now);
+        return snow ? { ...row, evidence: [...row.evidence, snow] } : row;
+      });
     }
     const all = [...assessment.rows, ...Object.values(sources).flat()];
     onChange({
@@ -607,6 +614,10 @@ export function createCommandFeeds({
         // Not published yet: say so, never zero plows.
         const next = r.status === 404 ? fleetConcerns(null) : r.ok ? fleetConcerns(await r.json()) : fleetConcerns(null, { error: `Snow fleet unavailable · HTTP ${r.status}` });
         if (alive) sources.fleet = next;
+      }),
+      job("Sierra snowpack", async () => {
+        const next = await loadSnowpack(undefined, fetchImpl);
+        if (alive) snowpack = next;
       }),
       job("Waze reports", async () => {
         try {
