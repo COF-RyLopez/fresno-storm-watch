@@ -84,7 +84,11 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, s
     mode(value: WeatherMode) {
       mode = value;
       const active = cardFor(value);
-      for (const { card, node } of cards) node.setAttribute("aria-pressed", String(card === active));
+      for (const { card, node } of cards) {
+        node.setAttribute("aria-pressed", String(card === active));
+        // On a phone the row scrolls: bring the open question fully into view.
+        if (card === active) node.scrollIntoView?.({ block: "nearest", inline: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
       snowViews.hidden = !value.startsWith("snow-");
       for (const v of views) v.node.setAttribute("aria-pressed", String(v.value === value));
     },

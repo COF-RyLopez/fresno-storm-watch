@@ -29,6 +29,8 @@ export interface Concern {
   links: Array<{ label: string; url: string }>;
   revision?: string;
   alertTiming?: { start: number | null; end: number | null };
+  alertZones?: string[];
+  alertArea?: string;
   guidance?: {
     publisher: string; issued: number | null;
     what: string; where: string; when: string; impacts: string; source: string; instruction: string;

@@ -15,7 +15,7 @@ interface WeatherDependencies {
   requestFit(): void; notify(message: string): void; date(value: unknown): string;
   onProductChange?(): void;
   /** The layer now on the map, whoever opened it. */
-  onMode?(mode: WeatherMode): void;
+  onMode?(mode: WeatherMode, asked: boolean): void;
 }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -382,8 +382,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     getMap()?.rain(null);
     weatherMode = "off";
     $("weather-dock").hidden = true;
-    getMap()?.quietGauges(false);
-    onMode("off");
+    getMap()?.weatherFocus(false);
+    onMode("off", false);
     $<HTMLSelectElement>("weather").value = "off";
     $("weather-controls").replaceChildren();
     $("weather-purpose").hidden = true;
@@ -745,20 +745,20 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const epoch = weatherEpoch;
     const request = new AbortController();
     forecastRequest = request;
-    onMode(mode);
+    onMode(mode, !advisory && mode !== "off");
     if (mode === "off") { getMap()?.resize(); updateMap(); return; }
     $("weather-dock").hidden = false;
     await ensureMap();
     if (epoch !== weatherEpoch || !getMap()) return;
     // An alert opens its own forecast beside the gauges that matter to it, so those keep their full cards.
-    getMap()!.quietGauges(!advisory);
+    getMap()!.weatherFocus(!advisory);
     updateMap();
     const controls = $("weather-controls"),
       info = $("weather-time"),
       items = $("weather-source");
     info.hidden = false;
     $("weather-details").hidden = false;
-    info.textContent = "Loading dated weather evidence…";
+    info.textContent = "Loading…";
     $("weather-purpose").hidden = !advisory && getSelection()?.kind !== "burn-scar";
     $("weather-purpose").textContent = getSelection()?.kind === "burn-scar" && mode === "rain" ? "Forecast rainfall · recent burn perimeter context"
       : mode === "radar" ? "Recent precipitation · observed scans, not a forecast"

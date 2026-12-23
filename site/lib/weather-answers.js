@@ -2,6 +2,7 @@
  *  Amounts and gusts are NWS Hanford grid values at named places, never a basin average. Rules: a missing or partial
  *  series is left out, never counted as zero; an amount belongs to its whole six-hour period, so rain is said to come
  *  "after" the period starts; nothing is interpolated and no action threshold is implied. */
+import {hrrrAt} from './hrrr-model.js';
 const HOUR=3600000,ZONE='America/Los_Angeles';
 export const ANSWER_HOURS=72,GUST_HOURS=48;
 const ISSUE_MAX=24*HOUR,CHECK_CURRENT=45*60000,CHECK_MAX=6*HOUR;
@@ -58,12 +59,18 @@ export function snowAnswer(sites,now=Date.now()){
  return amounts(places,now,.254,mm=>`${mm/25.4<1?(mm/25.4).toFixed(1):Math.round(mm/25.4)} in`,'Snow');
 }
 
-/** @param {any} snapshot data/wind-latest.json */
-export function gustAnswer(snapshot,now=Date.now()){
+/** The last hour the wind map can show, so the card never names a moment a tap cannot open. Null when the HRRR field is not
+ *  current: the map then shows the NWS samples themselves, which run past 48 hours. */
+export const gustHorizon=(manifest,now=Date.now())=>manifest&&hrrrAt(manifest,now,now).frame?Date.parse(manifest.frames.at(-1).valid):null;
+
+/** @param {any} snapshot data/wind-latest.json @param {number} [now] @param {number | null} [until] */
+export function gustAnswer(snapshot,now=Date.now(),until=null){
+ const hours=Math.min(GUST_HOURS,until===null?GUST_HOURS:(until-now)/HOUR);
+ if(!(hours>0))return gap();
  let best=null,places=0;
  for(const site of snapshot?.sites||[]){
   if(site.error||!issuedNow(site.forecast?.issued,now))continue;
-  const rows=covered(site.forecast.series?.windGust,now,GUST_HOURS);
+  const rows=covered(site.forecast.series?.windGust,now,hours);
   if(!rows)continue;
   places++;
   for(const r of rows)if(!best||r.value>best.value)best={value:r.value,start:Math.max(r.start,now),name:site.name};
@@ -119,6 +126,10 @@ async function read(file,signal){
  return r.json();
 }
 export const loadRainAnswer=async signal=>rainAnswer(await read('comparison-latest.json',signal));
-export const loadGustAnswer=async signal=>gustAnswer(await read('wind-latest.json',signal));
+export async function loadGustAnswer(signal){
+ const [snapshot,manifest]=await Promise.all([read('wind-latest.json',signal),read('hrrr/latest.json',signal).catch(()=>null)]);
+ const now=Date.now();
+ return gustAnswer(snapshot,now,gustHorizon(manifest,now));
+}
 export const loadPlaces=async signal=>(await read('wind-watchlist.json',signal)).sites;
 export const unavailable=()=>gap();

@@ -493,10 +493,10 @@ test('an answer opens the rain at its own period with place numbers, and closing
  assert.equal(h.owner.snapshot.window.start,windows[2].start);
  assert.equal(h.nodes.get('weather-dock').hidden,false);
  assert.ok(h.calls.some(([m,v])=>m==='gustPoints'&&v[0]?.properties.label==='0.1–0.25'));
- assert.deepEqual(h.calls.filter(([m])=>m==='quietGauges').at(-1),['quietGauges',true]);
+ assert.deepEqual(h.calls.filter(([m])=>m==='weatherFocus').at(-1),['weatherFocus',true]);
  await h.owner.select('off');
  assert.deepEqual(h.calls.filter(([m])=>m==='gustPoints').at(-1),['gustPoints',[]]);
- assert.deepEqual(h.calls.filter(([m])=>m==='quietGauges').at(-1),['quietGauges',false]);
+ assert.deepEqual(h.calls.filter(([m])=>m==='weatherFocus').at(-1),['weatherFocus',false]);
  assert.equal(h.nodes.get('weather-dock').hidden,true);
 });
 

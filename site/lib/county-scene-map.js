@@ -64,6 +64,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
 
+  /** A weather question the person asked is on the map: the answer comes first, so a selected area keeps only its outline. */
+  let weatherFocus = false;
+
   // ---------- drape painting: same order as the MapLibre style (weather under reference under records) ----------
   function paint(ctx, level) {
     const { project, linePx } = level;
@@ -121,6 +124,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const p = f.properties || {};
       if (!rings(f.geometry).length) continue;
       const c = p.color || '#9fb3bd';
+      if (weatherFocus && p.kind === 'alert') { ctx.globalAlpha = 0.8; polygon(f.geometry, null, c, 1.5); ctx.globalAlpha = 1; continue; }
       polygon(f.geometry, hexAlpha(c, 0.13), null, 0);
       if (p.kind === 'alert') { ctx.globalAlpha = 0.85; polygon(f.geometry, null, '#edf5fb', 4); ctx.globalAlpha = 1; }
       polygon(f.geometry, null, c, 2);
@@ -135,7 +139,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     // The selected place: a dark-edged white halo under its own colour, so it reads against imagery, weather and night.
     for (const f of records.features) {
       const p = f.properties || {};
-      if (!p.selected) continue;
+      if (!p.selected || weatherFocus && p.kind === 'alert') continue;
       const c = p.color || '#ffce91';
       if (rings(f.geometry).length) { polygon(f.geometry, hexAlpha(c, 0.2), null, 0); polygon(f.geometry, null, '#172126', 9); polygon(f.geometry, null, '#ffffff', 6); polygon(f.geometry, null, c, 3.5); }
       if (paths(f.geometry).length) { line(f.geometry, '#172126', 11); line(f.geometry, '#ffffff', 7); line(f.geometry, c, 4, p.detour ? [3, 2] : []); }
@@ -205,7 +209,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   });
   const stemTex = color => texture(`stem:${color}`, c => { c.width = 16; c.height = 72; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(6.5, 0, 3, 64); g.beginPath(); g.arc(8, 64, 7, 0, 7); g.fill(); });
   const pulseRing = color => texture(`pulse:${color}`, c => { c.width = c.height = 128; const g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 52, 0, 7); g.lineWidth = 9; g.strokeStyle = color; g.stroke(); });
-  let pulses = [], callPulses = [], bubbles = [], gaugesQuiet = false;
+  let pulses = [], callPulses = [], bubbles = [];
   /** @type {{sprite: THREE.Sprite, lon: number, lat: number, px: number, lift: number, record?: object, minDistance?: number}[]} */
   let placed = [];
   function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false }) {
@@ -223,7 +227,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     for (const f of records.features) {
       const p = f.properties || {};
       for (const [lon, lat] of points(f.geometry)) {
-        if (gaugesQuiet && quietGauge(p)) marker(dot(p.color || '#6cc3e6', 5, '#13232b'), lon, lat, { px: 16, record: p, order: 1 });
+        if (weatherFocus && quietGauge(p)) marker(dot(p.color || '#6cc3e6', 5, '#13232b'), lon, lat, { px: 16, record: p, order: 1 });
         else if (p.gaugeDisplay) {
           const key = 'gauge:' + JSON.stringify(p.gaugeDisplay);
           let t = textures.get(key);
@@ -255,11 +259,14 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         // a line's own middle vertex keeps the beacon on the road; otherwise the bounds centre
         const at = one && chosen.length === 1 ? one[one.length >> 1] : [(Math.min(...lons) + Math.max(...lons)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2];
         const p = chosen[0].properties, color = p.color && /^#/.test(p.color) ? p.color : '#ffce91';
-        pulses.push(marker(pulseRing(color), at[0], at[1], { px: 46, order: 5 }));
-        // stem fixed on the place; the label box sits on top of it and slides sideways to stay inside the map
-        marker(stemTex(color), at[0], at[1], { px: 36, anchor: [0.5, 0.1], order: 6 });
-        const box = beacon(selectedName || p.name || 'Selected place', selectedKind, color), boxPx = selectedKind ? 44 : 30;
-        marker(box, at[0], at[1], { px: boxPx, anchor: [0.5, -(34 / boxPx)], order: 6, keepInView: true });
+        const area = !points(chosen[0].geometry).length && !one; // the ring marks a point or road; an area has its outline
+        if (!weatherFocus || !area) pulses.push(marker(pulseRing(color), at[0], at[1], { px: 46, order: 5 }));
+        if (!weatherFocus) { // its name is also in the map caption, and here it would cover the weather numbers
+          // stem fixed on the place; the label box sits on top of it and slides sideways to stay inside the map
+          marker(stemTex(color), at[0], at[1], { px: 36, anchor: [0.5, 0.1], order: 6 });
+          const box = beacon(selectedName || p.name || 'Selected place', selectedKind, color), boxPx = selectedKind ? 44 : 30;
+          marker(box, at[0], at[1], { px: boxPx, anchor: [0.5, -(34 / boxPx)], order: 6, keepInView: true });
+        }
       }
     }
     for (const f of triggers) for (const [lon, lat] of points(f.geometry)) {
@@ -738,8 +745,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },
-    /** While a weather question is open, gauges without news become dots (still tappable). */
-    quietGauges(on) { if (on !== gaugesQuiet) { gaugesQuiet = on; rebuildMarkers(); } },
+    /** While a weather question the person asked is open: gauges without news become dots, selected areas an outline. */
+    weatherFocus(on) { if (destroyed || on === weatherFocus) return; weatherFocus = on; rebuildMarkers(); drape.invalidate(); },
     gustPoints(features) { gustPts = features || []; rebuildMarkers(); },
     viewBounds() {
       const out = [];

@@ -108,7 +108,7 @@ export async function fetchFresnoAlerts(county, config, fetcher = fetch, now = D
     alerts.set(p.id, {
       key, capId:p.id, type:p.event.trim(), category:category(p.event), counties:['Fresno'],
       issued, issuance:p.sent, onset:sourceTime(p.onset), ends, expires, office:p.senderName || 'Not supplied',
-      headline:p.headline || '', area:p.areaDesc || '', description:p.description || '', instruction:p.instruction || '',
+      headline:p.headline || '', area:p.areaDesc || '', zones:Array.isArray(p.geocode?.UGC) ? p.geocode.UGC.filter(z => typeof z === 'string') : [], description:p.description || '', instruction:p.instruction || '',
       parameters:p.parameters,
       sourceUrl:`https://api.weather.gov/alerts/${encodeURIComponent(p.id)}`, geometries, content,
       quality:expires === null ? 'Expiration unavailable; check NWS.' : ends !== null && ends <= stamp
