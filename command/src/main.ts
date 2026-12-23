@@ -130,10 +130,13 @@ const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.re
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
+/** Fresno County's outline, shared with the radar reading so a phone downloads it once. */
+let countyLoaded: (shape: any) => void = () => {};
+const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 /** The person opened a weather question, so a selected alert is drawn as an outline under it. */
 let weatherAsked = false;
 const weatherAnswers = createWeatherAnswers({
-  moduleAt, host: $("weather-answers"), snowViews: $("snow-views"),
+  moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
@@ -147,6 +150,7 @@ const weather = createCommandWeather({
   getMap: () => map, ensureMap, getState: () => state.value,
   getSelection: () => current(), getTimeline: () => feeds.timeline,
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
+  county,
   onProductChange:()=>inspector.clearReading(),
   onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);requestAnimationFrame(()=>map?.resize());},
 });
@@ -1824,6 +1828,8 @@ const collector = data.createCommandFeeds({
   onChange: (value: FeedState) => {
     const powerChanged = value.power !== feeds?.power;
     feeds = value;
+    const outline = feeds.counties?.find((c: any) => c.properties.GEOID === "06019")?.geometry;
+    if (outline) countyLoaded(outline);
     if (powerChanged && assets.pumps().length) refreshDrainageQueue();
     // About twenty sources report in one by one while the page loads, often several in the same frame. Draw once per
     // frame with the latest state instead of rebuilding the list, evidence and map for every source.

@@ -14,6 +14,8 @@ interface WeatherDependencies {
   updateMap(): void; renderEvidence(): void; pane(value: string): void;
   requestFit(): void; notify(message: string): void; date(value: unknown): string;
   onProductChange?(): void;
+  /** Fresno County's outline, once the app has loaded it. */
+  county?: Promise<any>;
   /** The layer now on the map, whoever opened it. */
   onMode?(mode: WeatherMode, asked: boolean): void;
 }
@@ -60,7 +62,7 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{}}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
@@ -789,8 +791,13 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         const mod = await moduleAt("watch-regional-radar-ui");
         if (epoch !== weatherEpoch) return;
         const options = {
-          allowVolume: false,
           stepControls:true,
+          // Satellite cloud tops use their own colours and coarse blocks: off until asked for, so the map shows radar only.
+          startClouds:false,
+          annotate: async (image: any, ramp: any) => { const a = await moduleAt("weather-answers"); 
+            // The picture never waits on the note: without the outline yet, the scan shows its time alone.
+            const shape = await Promise.race([county, new Promise(done => setTimeout(done, 1500))]);
+            return shape ? a.echoNote(await a.readCountyEcho(image, ramp, shape)) : ""; },
           session: getMap()!,
           info,
           items,

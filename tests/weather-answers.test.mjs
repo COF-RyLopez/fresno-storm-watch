@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rainAnswer,gustAnswer,snowAnswer,shortTime,shortPlace,gustPlaces,rainPlaces} from '../site/lib/weather-answers.js';
+import {countyEcho,echoNote,radarAnswer,rainAnswer,gustAnswer,snowAnswer,shortTime,shortPlace,gustPlaces,rainPlaces} from '../site/lib/weather-answers.js';
 import {quietGauge} from '../site/lib/command-gauge.js';
 import {RAIN_BANDS} from '../site/lib/rain-presentation.js';
 import {createWeatherAnswers,openOptions,CARDS} from '../command/src/weather-answers.ts';
@@ -72,13 +72,13 @@ test('gauges with news keep their cards',()=>{
 test('cards: a failed source leaves the others, a tap opens the answer at its time, a second tap closes it',async()=>{
  await withGlobals({document:{createElement:tag=>new FakeElement(tag)}},async()=>{
   const host=new FakeElement(),snowViews=new FakeElement(),opened=[];let closed=0;
-  const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},
+  const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
    snowAnswer:()=>({state:'none',headline:'No snow expected',detail:'d',at:null}),unavailable:()=>({state:'gap',headline:'Not available',detail:'d',at:null})};
   const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:source,host,snowViews,
-   open:(...a)=>opened.push(a),close:()=>closed++,schedule:()=>0});
+   open:(...a)=>opened.push(a),close:()=>closed++,county:Promise.resolve({}),schedule:()=>0});
   await ui.refresh();
   const state=()=>Object.fromEntries(host.children.map(c=>[c.dataset.answer,c.dataset.state]));
-  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'open',clouds:'open',snow:'none'});
+  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'none',clouds:'open',snow:'none'});
   host.children[0].onclick();assert.deepEqual(opened,[['rain',{at:5,autoplay:true}]]);
   ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,true);
   host.children[0].onclick();assert.equal(closed,1);
@@ -89,4 +89,17 @@ test('cards: a failed source leaves the others, a tap opens the answer at its ti
  assert.deepEqual(openOptions(card('wind'),{state:'expected',at:9}),{at:9,autoplay:false});
  assert.deepEqual(openOptions(card('rain'),{state:'none',at:null}),{},'dry frames are not played through');
  assert.deepEqual(openOptions(card('radar')),{autoplay:true});
+});
+
+test('radar: share of the county with rain-strength echoes; a few stray pixels are not called rain',()=>{
+ const ramp=[{dbz:6,rgb:[89,148,148]},{dbz:10,rgb:[0,236,236]},{dbz:20,rgb:[0,0,246]},{dbz:30,rgb:[0,200,0]}],area=1000;
+ const px=(n,rgb)=>Array.from({length:n},()=>[...rgb,255]).flat();
+ const read=(...parts)=>countyEcho(Uint8ClampedArray.from(parts.flat()),area,ramp);
+ assert.equal(echoNote(read(px(120,[0,200,0]))),'rain over about 12% of the county');
+ assert.equal(echoNote(read(px(5,[0,0,246]))),'rain over under 1% of the county');
+ assert.equal(read(px(1,[0,200,0])).kind,'none');assert.equal(read(px(80,[0,236,236])).kind,'faint');
+ assert.equal(read([0,200,0,0]).kind,'none','transparent pixels paint nothing');
+ assert.equal(radarAnswer(read(px(120,[0,200,0])),now-5*60000,now).detail,'About 12% of the county, 9:55 AM');
+ assert.equal(radarAnswer({kind:'none'},now,now).headline,'Nothing on radar');
+ assert.equal(radarAnswer({kind:'none'},now-2*H,now).state,'gap','an old empty scan is not an answer');
 });

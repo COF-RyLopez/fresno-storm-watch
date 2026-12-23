@@ -4,9 +4,12 @@ import {createForecastPlayback} from './command-weather-player.js';
 import {installWatchClouds} from './watch-cloud-ui.js';
 import {loadRadarVolumeTimeline,loadRadarVolumeFrame} from './radar-volume-data.js';
 const stamp=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
+const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
+/** Everyday words for common echo strengths. A reading aid, not a warning level. */
+const WORDS={20:'light',30:'moderate',40:'heavy',50:'very heavy'};
 /** Dated NWS mosaic images; one bounded three-frame cache, no volumetric reconstruction. */
 export function installRegionalRadar({session,info,items,renderColors,visible,source,
- loadCatalog=loadMosaicCatalog,loadImage=loadMosaicImage,cloudFactory=installWatchClouds,stepControls=false}){
+ loadCatalog=loadMosaicCatalog,loadImage=loadMosaicImage,cloudFactory=installWatchClouds,stepControls=false,startClouds=true,annotate=async(_image,_ramp)=>''}){
  const controls=document.createElement('div');controls.className='watershed-player-controls';
  const play=document.createElement('button'),latest=document.createElement('button'),slider=document.createElement('input');
  play.textContent='Play';play.setAttribute('aria-label','Play recent radar observations');latest.textContent='Latest';
@@ -18,8 +21,8 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
  controls.append(...(stepControls?[play,previous,slider,next,latest]:[play,slider,latest]));
  play.disabled=true;slider.disabled=true;
  // 3D renderers (session.volumetric) draw GOES cloud tops as a surface at their altitude; MapLibre Command keeps 2D infrared.
- const clouds=cloudFactory(session,{allowSurface:session.volumetric===true});
- let active=false,suspended=false,following=true,request,timer,expiry,player,frames=[],displayed=null,index=-1,epoch=0;
+ const clouds=cloudFactory(session,{allowSurface:session.volumetric===true,startOn:startClouds});
+ let active=false,suspended=false,following=true,request,timer,expiry,player,frames=[],ramp=[],displayed=null,index=-1,epoch=0;
  let coverage=[...regionalForecastBounds],gaps=false,cloudOpen=false;
  const fresh=()=>displayed&&Date.now()-displayed.time<=120*60000;
  // 3D renderers also show the Hanford (KHNX) reflectivity volume nearest the displayed mosaic time: completed scans within
@@ -52,16 +55,18 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
   slider.disabled=!frames.length;slider.max=String(Math.max(0,frames.length-1));slider.value=String(Math.max(0,index));
   slider.setAttribute('aria-valuetext',displayed?stamp(displayed.time):'No radar observation');
   if(phase==='error'){clear();info.textContent='NWS radar image unavailable · playback stopped';return;}
-  if(fresh())info.textContent=`${following?'Observed':'Replay'} radar · ${stamp(displayed.time)}${Date.now()-displayed.time>20*60000?' · delayed':''}${gaps?' · observation gaps':''}`;
+  // "Delayed" is about the newest scan the service has, not about how far back a replay has gone.
+  const late=frames.length&&Date.now()-frames.at(-1).time>20*60000;
+  if(fresh())info.textContent=`${following?'Latest radar':'Radar'} · ${clock.format(displayed.time)}${displayed.note?` · ${displayed.note}`:''}${late?' · newest scan is late':''}${gaps?' · some scans missing':''}`;
  }
  async function mount(at,autoplay=false){
   player?.destroy();const run=++epoch;extendCoverage();const footprint=[...coverage];
   player=createForecastPlayback({frames,dwell:1200,available:()=>active&&!suspended&&visible()&&!document.hidden,
-   load:(frame,signal)=>loadImage(frame,signal,{bounds:footprint}),
+   load:async(frame,signal)=>{const image=await loadImage(frame,signal,{bounds:footprint});return {...image,note:await annotate(image,ramp).catch(()=>'')};},
    changed:({status})=>{if(run===epoch)report(status);},
    render:async(image,frame,i)=>{if(run!==epoch||!active||suspended)return;
     if(await session.regionalRadar(image)===false)throw Error('Radar frame could not be displayed');
-    if(run!==epoch||!active||suspended)return;displayed=frame;index=i;
+    if(run!==epoch||!active||suspended)return;displayed={...frame,note:image.note};index=i;
     clearTimeout(expiry);expiry=setTimeout(()=>{clear();info.textContent='NWS radar observation expired';},Math.max(1,frame.time+120*60000-Date.now()));
     pairClouds(frame.time);void pairVolume(frame.time);report();}
   });
@@ -74,7 +79,8 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
   request?.abort();const current=request=new AbortController();
   try{
    const catalog=await loadCatalog(current.signal);if(current.signal.aborted||request!==current||!active||suspended)return;
-   frames=catalog.frames;gaps=catalog.gaps;renderColors('NWS radar reflectivity · dBZ',catalog.legend);
+   frames=catalog.frames;gaps=catalog.gaps;ramp=catalog.ramp||[];
+   renderColors('Radar echo strength · dBZ',catalog.legend.map(b=>({...b,label:WORDS[b.value]?`${b.value} ${WORDS[b.value]}`:b.value})));
    const animate=autoplay&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
    await mount(animate?0:frames.length-1,animate);
   }catch{if(!current.signal.aborted){if(!fresh())clear();info.textContent=fresh()?`Radar update unavailable · retained ${stamp(displayed.time)}`:'NWS radar unavailable';}}

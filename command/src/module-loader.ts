@@ -22,7 +22,7 @@ const exportsByModule = {
   "eoc-model": ["current"],
   "forecast-timeline": ["createForecastTimeline"],
   "sdk": ["loadCoreSdk"],
-  "weather-answers": ["loadRainAnswer", "loadGustAnswer", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
+  "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
   "watch-forecast-cloud-ui": ["installForecastClouds"],
   "watch-terrain-map": ["createWatchTerrain"],

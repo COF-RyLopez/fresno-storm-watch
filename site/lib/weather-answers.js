@@ -120,6 +120,55 @@ export async function rainPixels(blob){
  return (u,v)=>{const i=4*(Math.floor(v*height)*width+Math.floor(u*width));return data.subarray(i,i+4);};
 }
 
+const RAIN_DBZ=20,FAINT_DBZ=5,SPECKLE=.002;
+/** What the radar shows inside the county: share of its area with rain-strength (20 dBZ and up) and with any echo. A few
+ *  stray pixels are ground clutter as often as rain, so under 0.2% of the county counts as nothing.
+ *  @param {Uint8ClampedArray} pixels radar RGBA, already cut to the county @param {number} area county pixels */
+export function countyEcho(pixels,area,ramp){
+ let rain=0,any=0;const seen=new Map();
+ for(let i=0;i<pixels.length;i+=4){
+  if(pixels[i+3]<40)continue;
+  const key=pixels[i]<<16|pixels[i+1]<<8|pixels[i+2];
+  if(!seen.has(key))seen.set(key,ramp.reduce((m,e)=>{const d=(e.rgb[0]-pixels[i])**2+(e.rgb[1]-pixels[i+1])**2+(e.rgb[2]-pixels[i+2])**2;return d<m.d?{d,dbz:e.dbz}:m;},{d:Infinity,dbz:0}).dbz);
+  const dbz=seen.get(key);if(dbz>=RAIN_DBZ)rain++;if(dbz>=FAINT_DBZ)any++;
+ }
+ const share=n=>area?n/area:0;
+ return {kind:share(rain)>=SPECKLE?'rain':share(any)>=SPECKLE?'faint':'none',rain:share(rain)};
+}
+const portion=share=>share<.01?'under 1%':`about ${Math.round(share*100)}%`;
+export const echoNote=echo=>echo.kind==='rain'?`rain over ${portion(echo.rain)} of the county`:echo.kind==='faint'?'faint echoes over the county':'nothing over the county';
+
+/** Cut a radar image to the county outline and read it. @param {any} image @param {any[]} ramp @param {any} shape GeoJSON geometry */
+export async function readCountyEcho(image,ramp,shape){
+ if(!ramp.length)throw Error('Radar colour scale unavailable');
+ const bitmap=await createImageBitmap(image.blob);
+ const [[west,north],,[east,south]]=image.coordinates,y=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)),W=bitmap.width,H=bitmap.height;
+ const px=(lon,lat)=>[(lon-west)/(east-west)*W,(y(north)-y(lat))/(y(north)-y(south))*H];
+ const rings=shape.type==='Polygon'?shape.coordinates:shape.coordinates.flat(),points=rings.flat().map(p=>px(...p));
+ const x0=Math.max(0,Math.floor(Math.min(...points.map(p=>p[0])))),y0=Math.max(0,Math.floor(Math.min(...points.map(p=>p[1]))));
+ const w=Math.min(W,Math.ceil(Math.max(...points.map(p=>p[0]))))-x0,h=Math.min(H,Math.ceil(Math.max(...points.map(p=>p[1]))))-y0;
+ if(!(w>0&&h>0))throw Error('Radar image does not cover the county');
+ const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+ const g=canvas.getContext('2d',{willReadFrequently:true});
+ g.beginPath();for(const ring of rings){ring.forEach((p,i)=>{const [a,b]=px(...p);i?g.lineTo(a-x0,b-y0):g.moveTo(a-x0,b-y0);});g.closePath();}
+ g.fill('evenodd');const mask=g.getImageData(0,0,w,h).data;let area=0;for(let i=3;i<mask.length;i+=4)if(mask[i]>127)area++;
+ g.globalCompositeOperation='source-in';g.drawImage(bitmap,-x0,-y0);bitmap.close?.();
+ return countyEcho(g.getImageData(0,0,w,h).data,area,ramp);
+}
+export function radarAnswer(echo,time,now=Date.now()){
+ if(now-time>60*60000)return gap('No recent radar scan');
+ const when=shortTime(time,now);
+ return echo.kind==='rain'?{state:'expected',headline:'Rain on radar',detail:`${portion(echo.rain).replace(/^./,c=>c.toUpperCase())} of the county, ${when}`,at:null}
+  :echo.kind==='faint'?{state:'none',headline:'Faint echoes only',detail:`May not reach the ground, ${when}`,at:null}
+  :{state:'none',headline:'Nothing on radar',detail:`Fresno County, ${when}`,at:null};
+}
+export async function loadRadarAnswer(signal,shape){
+ const {loadMosaicCatalog,loadMosaicImage}=await import('./regional-radar-data.js');
+ const catalog=await loadMosaicCatalog(signal),frame=catalog.frames.at(-1);
+ const image=await loadMosaicImage(frame,signal,{bounds:[-121,35.8,-118.2,37.7]});
+ return radarAnswer(await readCountyEcho(image,catalog.ramp,shape),frame.time);
+}
+
 async function read(file,signal){
  const r=await fetch(new URL(`../data/${file}`,import.meta.url),{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
  if(!r.ok)throw Error(`${file} unavailable`);

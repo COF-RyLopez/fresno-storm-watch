@@ -15,6 +15,12 @@ export function mosaicLegend(json){
  if(bands.some(e=>!e||!/^#[a-f0-9]{6}$/i.test(e.color)))throw Error('NWS radar legend unavailable');
  return bands.map(e=>({value:String(e.quantity),color:e.color}));
 }
+/** Every colour the service paints, with its dBZ, so a pixel can be read back. Fully transparent entries paint nothing. */
+export function mosaicRamp(json){
+ const entries=json?.Legend?.find(l=>l.layerName===LAYER)?.rules?.[0]?.symbolizers?.[0]?.Raster?.colormap?.entries||[];
+ return entries.flatMap(e=>/^#[a-f0-9]{6}$/i.test(e.color)&&Number.isFinite(Number(e.quantity))&&Number(e.opacity??1)>0
+  ?[{dbz:Number(e.quantity),rgb:[1,3,5].map(i=>parseInt(e.color.slice(i,i+2),16))}]:[]);
+}
 export function mosaicRequest(time,bounds=regionalForecastBounds){
  if(!Number.isFinite(time)||!Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||
   bounds[0]<-180||bounds[2]>180||bounds[1]<-80||bounds[3]>80||bounds[0]>=bounds[2]||bounds[1]>=bounds[3])throw Error('Invalid radar bounds/time');
@@ -37,7 +43,7 @@ export async function loadMosaicCatalog(signal,{fetchImpl=fetch,now=Date.now()}=
  if(doc.querySelector('parsererror'))throw Error('NWS radar catalog invalid');
  const node=[...doc.getElementsByTagNameNS('*','Layer')].find(n=>[...n.children].some(c=>c.localName==='Name'&&c.textContent.trim()===LAYER));
  const dimension=node&&[...node.children].find(c=>c.localName==='Dimension'&&c.getAttribute('name')==='time');
- return {...mosaicTimes(dimension?.textContent,now),legend:mosaicLegend(colors)};
+ return {...mosaicTimes(dimension?.textContent,now),legend:mosaicLegend(colors),ramp:mosaicRamp(colors)};
 }
 export async function loadMosaicImage(frame,signal,{bounds=regionalForecastBounds,fetchImpl=fetch,now=Date.now()}={}){
  if(!Number.isFinite(frame?.time)||frame.time>now+120000||now-frame.time>MAX_AGE)throw Error('Radar observation expired');

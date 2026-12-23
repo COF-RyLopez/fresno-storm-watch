@@ -17,7 +17,6 @@ import { BUBBLE_PX, weatherBubble } from './weather-bubble.js';
 import { createMapPreview } from './map-preview.js';
 import { cloudTopHeightBand } from './cloud-top-style.js';
 import { cloudTopReadout } from './cloud-top-inspection.js';
-import { RADAR_BANDS } from './hanford-radar-data.js';
 import { sampleForecastWind } from './watch-wind-trails.js';
 
 const ML_TILE = 512, EARTH = 40075016.686; // MapLibre zoom: 512 px tiles
@@ -678,10 +677,21 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
 
   // ---------- KHNX radar reflectivity volume (observation) ----------
   // volume: {values Float32Array [height 24][y 48, northward][x 64], shape, bounds3857, heightRange} from radar-volume-data.js.
-  // Each sampled cell at or above the threshold is drawn as a translucent box at its true extent (about 3 km x 3 km x 500 m,
-  // 0-12 km MSL), coloured by RADAR_BANDS: nearest cell, no interpolation; -999 (unknown) cells are not drawn. Boxes rather
-  // than ray-marching: a few hundred occupied cells of 73,728 is typical, and a full-box ray march cost about 11 ms per frame.
-  const bandColors = RADAR_BANDS.map(({ min, color }) => [min, new THREE.Color().setRGB(...color.map(c => c / 255), THREE.SRGBColorSpace)]);
+  // Each sampled cell at or above the threshold is drawn at its own place and height (cells are about 3 km x 3 km x 500 m,
+  // 0-12 km MSL) in the radar key's colour, as a soft-edged puff a little larger than the cell so neighbours run together
+  // instead of reading as square pixels. Values are not interpolated; -999 (unknown) cells are not drawn. Puffs rather than
+  // ray-marching: a few hundred occupied cells of 73,728 is typical, and a full-box ray march cost about 11 ms per frame.
+  // The NWS mosaic's own colours (every 10 dBZ), so the storm and the flat radar under it read from one key.
+  const bandColors = [[10, '#00ecec'], [20, '#0000f6'], [30, '#00c800'], [40, '#ffff00'], [50, '#ff9000'], [60, '#dc0000'], [70, '#ff00ff']].map(([min, c]) => [min, new THREE.Color(c)]);
+  const puffMaterial = () => {
+    const material = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.4, depthWrite: false, emissive: 0xffffff, emissiveIntensity: 0.15 });
+    material.onBeforeCompile = shader => { // fade out toward the silhouette
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+        'diffuseColor.a *= smoothstep(0.05, 0.95, abs(dot(normalize(vNormal), normalize(vViewPosition))));\n#include <opaque_fragment>');
+    };
+    material.customProgramCacheKey = () => 'radar-puff';
+    return material;
+  };
   const radarBox = { mesh: null, volume: null, minDbz: null };
   function radarVolume(volume, minDbz = 20) {
     if (destroyed) return;
@@ -695,10 +705,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     const cells = [];
     for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const dbz = v[(z * ny + y) * nx + x]; if (dbz !== -999 && dbz >= minDbz) cells.push([x, y, z, dbz]); }
     if (!cells.length) return;
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissive: 0xffffff, emissiveIntensity: 0.15 }), cells.length);
+    cells.sort((a, b) => a[3] - b[3]); // strongest drawn last, so weak rain around a core does not hide it
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), puffMaterial(), cells.length);
     const m = new THREE.Matrix4(), c = new THREE.Color();
     cells.forEach(([x, y, z, dbz], i) => {
-      m.makeScale(dx * 0.94, dy * 0.94, dz * 0.94).setPosition(x0 + (x + 0.5) * dx, h0 * k + (z + 0.5) * dy, zSouth - (y + 0.5) * dz); // rows run northward
+      m.makeScale(dx * 1.9, dy * 2.6, dz * 1.9).setPosition(x0 + (x + 0.5) * dx, h0 * k + (z + 0.5) * dy, zSouth - (y + 0.5) * dz); // rows run northward
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.copy(bandColors.findLast(([min]) => dbz >= min)?.[1] ?? bandColors[0][1]));
     });
