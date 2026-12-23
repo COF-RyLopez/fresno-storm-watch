@@ -3,6 +3,7 @@ import type { Concern, FeedState } from "./contracts";
 import type { TerrainMap } from "./module-contracts";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
+import { createWeatherAnswers } from "./weather-answers";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
@@ -128,12 +129,23 @@ const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.re
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
+const weatherAnswers = createWeatherAnswers({
+  moduleAt, host: $("weather-answers"), snowViews: $("snow-views"),
+  open: (mode, options) => {
+    // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
+    if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
+    void weather.select(mode, options);
+  },
+  close: () => void weather.select("off"),
+});
+$("weather-close").onclick = () => void weather.select("off");
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
   getSelection: () => current(), getTimeline: () => feeds.timeline,
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   onProductChange:()=>inspector.clearReading(),
+  onMode:mode=>{weatherAnswers.mode(mode);requestAnimationFrame(()=>map?.resize());},
 });
 window.addEventListener('resize',()=>{
   layout.refresh();
@@ -391,6 +403,7 @@ function route() {
   for (const view of ["watch", "work", "briefing"])
     $(view + "-view").hidden = next.view !== view;
   layout.refresh();
+  $("weather-answers").hidden = next.view !== "watch";
   document.querySelector<HTMLElement>(".mobile-panes")!.hidden =
     next.view !== "watch";
   if (next.view !== "watch") weather.suspend();
@@ -1033,6 +1046,8 @@ function renderCoverage() {
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
   const important = $("important");
   important.replaceChildren();
+  // On a phone the NWS badge right above already gives this count and opens the same alert (style.css hides the repeat).
+  important.toggleAttribute("data-repeats-badge", warnings.length > 0 && !["gap", "neutral"].includes($("phone-nws").dataset.tone || "neutral"));
   important.hidden =
     !warnings.length && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
   if (warnings.length)
@@ -1821,6 +1836,7 @@ $("load-assets").onclick = () => {
 pane(state.value.mobile || "attention");
 route();
 void collector.refresh();
+void weatherAnswers.refresh();
 try {
   if (
     new URLSearchParams(location.search).has("code") ||
@@ -1834,6 +1850,7 @@ window.addEventListener(
   "pagehide",
   () => {
     weather.destroy();
+    weatherAnswers.destroy();
     unbindFocusInput();
     collector.destroy();
     privateView.destroy();

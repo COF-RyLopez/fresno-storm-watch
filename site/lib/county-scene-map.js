@@ -12,7 +12,8 @@ import { createPowerGlow } from './county3d/power-glow.js';
 import { createForecastClouds } from './county3d/forecast-clouds.js';
 import { createGround, extractSources, overtureSources } from './county3d/ground.js';
 import { CONFIG } from '../config.js';
-import { gaugeIcon } from './command-gauge.js';
+import { gaugeIcon, quietGauge } from './command-gauge.js';
+import { BUBBLE_PX, weatherBubble } from './weather-bubble.js';
 import { createMapPreview } from './map-preview.js';
 import { cloudTopHeightBand } from './cloud-top-style.js';
 import { cloudTopReadout } from './cloud-top-inspection.js';
@@ -204,7 +205,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   });
   const stemTex = color => texture(`stem:${color}`, c => { c.width = 16; c.height = 72; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(6.5, 0, 3, 64); g.beginPath(); g.arc(8, 64, 7, 0, 7); g.fill(); });
   const pulseRing = color => texture(`pulse:${color}`, c => { c.width = c.height = 128; const g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 52, 0, 7); g.lineWidth = 9; g.strokeStyle = color; g.stroke(); });
-  let pulses = [], callPulses = [];
+  let pulses = [], callPulses = [], bubbles = [], gaugesQuiet = false;
   /** @type {{sprite: THREE.Sprite, lon: number, lat: number, px: number, lift: number, record?: object, minDistance?: number}[]} */
   let placed = [];
   function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false }) {
@@ -218,11 +219,12 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   }
   function rebuildMarkers() {
     for (const m of placed) { markers.remove(m.sprite); m.sprite.material.dispose(); }
-    placed = []; callPulses = [];
+    placed = []; callPulses = []; bubbles = [];
     for (const f of records.features) {
       const p = f.properties || {};
       for (const [lon, lat] of points(f.geometry)) {
-        if (p.gaugeDisplay) {
+        if (gaugesQuiet && quietGauge(p)) marker(dot(p.color || '#6cc3e6', 5, '#13232b'), lon, lat, { px: 16, record: p, order: 1 });
+        else if (p.gaugeDisplay) {
           const key = 'gauge:' + JSON.stringify(p.gaugeDisplay);
           let t = textures.get(key);
           if (!t) { const img = gaugeIcon(p.gaugeDisplay), c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; textures.set(key, t); }
@@ -269,6 +271,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       if (f.properties?.label) marker(label(f.properties.label, '#eef8ff', 13), lon, lat, { px: 22, anchor: [0.5, -0.3], order: 2 });
     }
     for (const f of gustPts) for (const [lon, lat] of points(f.geometry)) {
+      const p = f.properties;
+      if (p?.bubble) {
+        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
+        bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, 0], record: p, order: 4 })); continue;
+      }
       marker(dot(f.properties?.color || '#9fd2ff', 8, '#eef8ff'), lon, lat, { px: 20, record: f.properties, order: 2 });
       if (f.properties?.label) marker(label(f.properties.label, '#eef8ff', 13), lon, lat, { px: 22, anchor: [0.5, -0.3], order: 2 });
     }
@@ -288,6 +295,18 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
         const shift = Math.max(0, half + 8 - x) - Math.max(0, x + half + 8 - W);
         m.sprite.center.x = m.anchorX - shift / (m.px * m.aspect);
       }
+    }
+  });
+
+  // Weather numbers that would overlap: the highest stays, the rest return as the view zooms in.
+  county.onFrame(() => {
+    if (bubbles.length < 2) return;
+    const W = host.clientWidth || 1, H = host.clientHeight || 1, kept = [];
+    for (const m of [...bubbles].sort((a, b) => (b.record?.value ?? 0) - (a.record?.value ?? 0))) {
+      screen.copy(m.sprite.position).project(camera);
+      const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect;
+      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < 42);
+      if (m.sprite.visible) kept.push({ x, y, w });
     }
   });
 
@@ -719,6 +738,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
     snowPoints(features) { snowPts = features || []; rebuildMarkers(); },
+    /** While a weather question is open, gauges without news become dots (still tappable). */
+    quietGauges(on) { if (on !== gaugesQuiet) { gaugesQuiet = on; rebuildMarkers(); } },
     gustPoints(features) { gustPts = features || []; rebuildMarkers(); },
     viewBounds() {
       const out = [];

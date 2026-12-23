@@ -13,6 +13,13 @@ const known=value=>Number.isFinite(value);
 const round=(value,units)=>Number(value.toFixed(units==='kcfs'?3:2));
 /** Changes smaller than this are gauge noise, not a rise or fall worth an arrow. */
 const steadyBand=(value,units)=>units==='ft'?.05:units==='m'?.015:Math.max(units==='kcfs'?.005:5,.02*Math.abs(value));
+/** While weather numbers are on the map a gauge may shrink to a dot, unless it carries news: selected, rising, at or above a
+ *  published stage, or forecast to reach one. */
+export function quietGauge(properties){
+ const d=properties?.gaugeDisplay;
+ if(!d||properties.selected||labels[d.status]||d.trend?.direction==='rising')return false;
+ return !(d.forecast&&d.thresholds?.some(t=>d.forecast.value>=t.value));
+}
 /** Shorter names for map labels; the full name stays in the readout. */
 export const shortGaugeName=name=>String(name||'').replace(/\s*\((?:CA|USGS)\)/g,'').replace(/^North Fork /,'NF ')
  .replace(/^San Joaquin River/,'San Joaquin R.').replace(/ River\b/,' R.').replace(/ Creek\b/,' Cr.').trim();

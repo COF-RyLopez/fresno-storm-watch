@@ -68,6 +68,7 @@ export interface Modules {
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
   "sdk": typeof import("../../site/lib/sdk.js");
+  "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");
   "watch-forecast-cloud-ui": typeof import("../../site/lib/watch-forecast-cloud-ui.js");
   "watch-terrain-map": typeof import("../../site/lib/watch-terrain-map.js");

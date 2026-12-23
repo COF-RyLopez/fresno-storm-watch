@@ -602,23 +602,30 @@ summary {
   display:grid;
   gap:4px;
 }
-.weather-mode {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-}
-.weather-mode select {
-  padding: 6px 8px;
-  background:var(--raised);
-  min-width:0;
-  flex:1;
-  min-height:44px;
-}
-.weather-mode button { min-height:44px; font-size:12px; }
-.weather-mode label {
-  color: var(--muted);
-}
+.weather-dock[hidden] { display:none; }
+.weather-now { display:flex; align-items:center; gap:2px; }
+.weather-now #weather-time { flex:1; min-width:0; max-width:none; }
+.snow-views:not([hidden]) { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; }
+.snow-views button { min-height:44px; padding:6px; font-size:12px; background:var(--raised); border:1px solid transparent; }
+.snow-views button[aria-pressed="true"] { border-color:#96d9e1; color:#b8eff1; }
+/* The first questions, answered before anything is opened. Each card is also the way into its layer. */
+.weather-answers:not([hidden]) { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--line); }
+.answer-card { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:10px; align-items:center; text-align:left; min-height:60px; padding:7px 12px; background:var(--raised); border:1px solid var(--line); border-radius:10px; color:inherit; font:inherit; cursor:pointer; }
+.answer-card > :not(.answer-icon) { grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.answer-question { color:var(--muted); font-size:12px; line-height:1.35; }
+.answer-headline { font-size:15px; line-height:1.3; font-weight:650; }
+.answer-detail { color:var(--muted); font-size:12px; line-height:1.35; }
+.answer-card:hover { border-color:#5f8a93; }
+.answer-card[aria-pressed="true"] { background:#24424a; border-color:#96d9e1; }
+.answer-card[aria-pressed="true"] .answer-headline { color:#eefafb; }
+.answer-card[aria-pressed="true"] :is(.answer-question,.answer-detail) { color:#cfe6ea; }
+.answer-card:is([data-state="checking"],[data-state="gap"]) .answer-headline { color:var(--muted); font-weight:500; }
+.answer-icon { grid-row:1/span 3; width:24px; height:24px; background:#9fd0da; -webkit-mask:var(--glyph) center/contain no-repeat; mask:var(--glyph) center/contain no-repeat; }
+.answer-icon[data-icon="rain"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M7 14.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17 7.6a3.5 3.5 0 0 1 .3 6.9M8.5 17l-1 3M12.5 17l-1 3M16.5 17l-1 3'/%3E%3C/svg%3E"); }
+.answer-icon[data-icon="wind"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M3 9h10.5a2.5 2.5 0 1 0-2.4-3.2M3 13h15a2.7 2.7 0 1 1-2.6 3.4M3 17h7.5a2 2 0 1 1-1.9 2.6'/%3E%3C/svg%3E"); }
+.answer-icon[data-icon="radar"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 12l6.3-6.3'/%3E%3C/svg%3E"); }
+.answer-icon[data-icon="clouds"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M7 14.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17 7.6a3.5 3.5 0 0 1 .3 6.9zM5 18h11M9 21h10'/%3E%3C/svg%3E"); }
+.answer-icon[data-icon="snow"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5'/%3E%3C/svg%3E"); }
 #weather-controls {
   display:grid;
   grid-template-columns:44px 44px minmax(0,1fr) 44px;
@@ -627,7 +634,13 @@ summary {
 }
 #weather-controls:empty { display:none; }
 #weather-controls > button { min-height:44px; min-width:44px; padding:6px; display:flex; align-items:center; justify-content:center; }
-#weather-controls > button:nth-child(n+5),#weather-controls > .forecast-playback-status,#weather-controls > .watershed-player-controls { grid-column:1/-1; }
+#weather-controls > button:nth-child(n+5),#weather-controls > .watershed-player-controls { grid-column:1/-1; }
+/* Sits in the time row's reserved end, so loading messages never move the controls or the map. */
+.weather-dock { position:relative; }
+#weather-controls > .forecast-playback-status { position:absolute; top:8px; right:108px; height:36px; display:flex; align-items:center; pointer-events:none; }
+/* Something the person must read gets its own full row instead. */
+#weather-controls > .forecast-playback-status[data-phase="message"] { position:static; grid-column:1/-1; height:auto; }
+.weather-dock:has(.forecast-playback-status[data-phase="count"]) #weather-time { padding-right:72px; }
 .snowpack-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; }
 .snowpack-controls select { min-width:0; min-height:44px; padding:6px 8px; background:var(--raised); }
 .forecast-playback-status {
@@ -682,8 +695,8 @@ summary {
   line-height:1.45;
 }
 #weather-legend { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; line-height:1.5; }
-#weather-time { font-variant-numeric:tabular-nums; min-block-size:2.9em; }
-#weather-legend strong { flex-basis:100%; }
+#weather-time { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+#weather-legend strong { color:var(--muted); font-weight:500; }
 #weather-legend .legend-band { margin:0; }
 .map-key-symbols { display:grid; grid-template-columns:18px 1fr; gap:10px; align-items:center; margin:0 0 16px; }
 .map-key-symbols dt { margin:0; width:14px; }
@@ -1065,7 +1078,20 @@ summary {
     max-width: 200px;
   }
   .weather-dock { padding:6px 10px; }
-  .weather-mode label { display:none; }
+  .important[data-repeats-badge] { display:none; }
+  .weather-answers:not([hidden]) { display:flex; gap:6px; padding:6px 10px; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; scroll-padding:0 10px; }
+  .weather-answers::-webkit-scrollbar { display:none; }
+  .answer-card { flex:0 0 auto; min-width:148px; max-width:210px; padding:6px 10px; column-gap:8px; scroll-snap-align:start; }
+  .answer-headline { font-size:14px; }
+  .answer-detail,.answer-question { font-size:11px; }
+  /* On the map the row gives its height back: icon and answer only. */
+  body[data-pane="map"] .answer-card { min-width:0; min-height:44px; }
+  body[data-pane="map"] :is(.answer-question,.answer-detail) { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+  body[data-pane="map"] .answer-icon { grid-row:1; width:20px; height:20px; }
+  #weather-time { font-size:13px; }
+  #weather-controls > .forecast-playback-status { top:6px; right:102px; height:44px; }
+  .weather-dock:has(.forecast-playback-status[data-phase="count"]) #weather-time { padding-right:62px; }
+  #weather-legend { font-size:11px; }
   .inspector-sections button { font-size:13px; }
   .watershed-player-controls {
     flex-wrap: wrap;
