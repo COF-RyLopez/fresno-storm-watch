@@ -1,5 +1,15 @@
 # Command weather controls and Details
 
+## Question cards (2026-12-23)
+
+The Weather dropdown is replaced by a row of cards above the map, each a question with its answer: Rain coming?, How windy?, Raining now?, Clouds or fog?, Snow coming?. Prompted by Ryan's recording of a phone weather app: one tap per layer, one timeline, the answer as a number on a place. Taken: that simplicity. Not taken: its look, or controls floating over the map (the timeline, legend and valid time still sit below it).
+
+- **Answers** (`site/lib/weather-answers.js`) come from forecasts already published: NWS Hanford grid rain at the river points over 72 h (`comparison-latest.json`), NWS gusts at the nine wind points over 48 h (`wind-latest.json`), NWS new snow at the two Sierra points over 72 h. A place with a missing or partial series is left out, never counted as dry. A forecast issued over 24 h ago, or a rain check over 6 h old, gives "Not available"; a rain check over 45 min old says when it was checked. Rain comes "after" its six-hour period starts, or "by" the end of the current one. Radar and clouds have no computed answer, so their cards only say what they show.
+- **A tap** opens the layer at the moment the answer is about. Rain, radar and clouds then play; wind and snow hold on that frame. Tap again, or the close button, to turn weather off; the strip then disappears and the map takes the space. Snow's three products are one card with a Forecast / On the ground / Snowpack switch.
+- **Numbers on places** read the grid cell (HRRR gusts) or the painted amount class (WPC rain) under the shading, so the number and the colour cannot disagree. They can differ from the card, which quotes the NWS grid. An unpainted place gets no number. Where numbers would overlap, the highest stays until you zoom in.
+- **Gauges** shrink to tappable dots while a question is open, except a gauge that is selected, rising, at or above a published stage, or forecast to reach one. An alert that opens its own forecast leaves every gauge card up.
+- On a phone, the brown alert strip is hidden when it only repeats the NWS badge above it.
+
 Release 0.103.0 replaces the expanding map overlay with a weather strip below the actual map viewport. The map resizes around that strip; weather content cannot grow upward over the map or get clipped by its container.
 
 ## Operator workflow

@@ -83,6 +83,7 @@
       ><button id="phone-nws" class="phone-nws" type="button" data-tone="neutral">NWS · checking</button>
     </div>
     <div id="important" class="important" role="status" hidden></div>
+    <nav id="weather-answers" class="weather-answers" aria-label="Weather at a glance"></nav>
     </div>
     <main id="command-main">
       <calcite-shell id="watch-view" class="watch-view" aria-label="County Watch">
@@ -182,24 +183,26 @@
           </calcite-action-bar>
           </div>
           </div>
-          <div class="weather-dock" id="weather-dock">
-            <div class="weather-mode">
-              <label for="weather">Weather</label
-              ><select id="weather" aria-label="Weather">
-                <option value="off">Off</option>
-                <option value="rain">Rain forecast</option>
-                <option value="gust">Gust forecast</option>
-                <option value="radar">Observed radar</option>
-                <option value="clouds">Forecast clouds</option>
-                <option value="snow-now">Observed snow cover</option>
-                <option value="snow-pack">Sierra snowpack</option>
-                <option value="snow-forecast">Snow forecast</option>
-              </select>
-              <button id="weather-details-open" aria-controls="evidence">Weather details</button>
+          <div class="weather-dock" id="weather-dock" hidden>
+            <div class="weather-now">
+              <p id="weather-time" role="status" hidden></p>
+              <button id="weather-details-open" class="icon-button" aria-controls="evidence" aria-label="Weather details"><calcite-icon icon="information" scale="s"></calcite-icon></button>
+              <button id="weather-close" class="icon-button" aria-label="Close weather"><calcite-icon icon="x" scale="s"></calcite-icon></button>
             </div>
+            <div id="snow-views" class="snow-views" role="group" aria-label="Snow view" hidden></div>
             <div id="weather-controls"></div>
-            <p id="weather-time" role="status" hidden></p>
             <div id="weather-legend" hidden></div>
+            <!-- Holds the current product; the cards above the map are the visible control. -->
+            <select id="weather" hidden aria-hidden="true" tabindex="-1">
+              <option value="off">Off</option>
+              <option value="rain">Rain forecast</option>
+              <option value="gust">Gust forecast</option>
+              <option value="radar">Observed radar</option>
+              <option value="clouds">Forecast clouds</option>
+              <option value="snow-now">Observed snow cover</option>
+              <option value="snow-pack">Sierra snowpack</option>
+              <option value="snow-forecast">Snow forecast</option>
+            </select>
           </div>
         </section>
         <calcite-shell-panel
@@ -238,7 +241,7 @@
           </section>
           <section id="weather-inspector" hidden>
             <p id="weather-purpose" hidden></p>
-            <p>Choose a weather product in the strip below the map. Its valid time and legend stay with the map; gauges and roads remain current context.</p>
+            <p>Pick a question above the map. The time and legend stay below the map; gauges and roads remain current context.</p>
             <p id="weather-issued"></p>
             <div id="weather-extra"></div>
             <calcite-block id="weather-details" hidden collapsible expanded heading="Source &amp; coverage">

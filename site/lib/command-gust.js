@@ -1,4 +1,4 @@
-import { GUST_STOPS, MPH, hrrrAt, validateHrrrFrame, validateHrrrManifest } from './hrrr-model.js';
+import { GUST_STOPS, MPH, hrrrAt, hrrrPoint, validateHrrrFrame, validateHrrrManifest } from './hrrr-model.js';
 import { mercator } from './watch-watershed-data.js';
 import { fetchCurrentWind } from './weather-data.js';
 import { windAt, HOUR } from './weather-model.js';
@@ -8,6 +8,7 @@ export const gustLegend = GUST_STOPS.map(([mph, color], i) => ({
   label: i === GUST_STOPS.length - 1 ? `${mph}+` : `${mph}–<${GUST_STOPS[i + 1][0]}`,
   color,
 }));
+export const gustColor = mph => GUST_STOPS.findLast(([stop]) => mph >= stop)?.[1] ?? GUST_STOPS[0][1];
 const palette = GUST_STOPS.map(([, color]) => color.match(/\w{2}/g).map(value => parseInt(value, 16)));
 
 async function read(file, signal, fetchImpl = fetch) {
@@ -100,5 +101,7 @@ export async function loadGustImage(manifest, entry, signal) {
   // The same step's 10 m wind (m/s, earth-relative u east / v north) rides along for renderers that draw wind trails;
   // MapLibre ignores it.
   return {blob, coordinates: [[west,north],[east,north],[east,south],[west,south]],
+    /** The model cell under a place, from the grid just painted. */
+    sample: (lon, lat) => hrrrPoint(step, manifest.grid, lon, lat),
     wind: step.u && step.v ? {u: step.u, v: step.v, grid: manifest.grid, valid: entry.valid} : null};
 }

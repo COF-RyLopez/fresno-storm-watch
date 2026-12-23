@@ -1,0 +1,124 @@
+/** Plain answers to the first questions people ask about weather, worked out from forecasts the app already publishes.
+ *  Amounts and gusts are NWS Hanford grid values at named places, never a basin average. Rules: a missing or partial
+ *  series is left out, never counted as zero; an amount belongs to its whole six-hour period, so rain is said to come
+ *  "after" the period starts; nothing is interpolated and no action threshold is implied. */
+const HOUR=3600000,ZONE='America/Los_Angeles';
+export const ANSWER_HOURS=72,GUST_HOURS=48;
+const ISSUE_MAX=24*HOUR,CHECK_CURRENT=45*60000,CHECK_MAX=6*HOUR;
+const clock=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hour:'numeric',minute:'2-digit'});
+const weekday=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'short'});
+const day=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE});
+
+/** "10 PM" today, "Thu 10 PM" on another day. */
+export function shortTime(time,now=Date.now()){
+ const hour=clock.format(time).replace(':00','');
+ return day.format(time)===day.format(now)?hour:`${weekday.format(time)} ${hour}`;
+}
+/** "Friant / Millerton vicinity" -> "Friant": enough to recognise on a card; the full name stays in Details. */
+export const shortPlace=name=>String(name||'').split(' / ')[0].replace(/ (vicinity|urban area)$/,'');
+const inches=value=>`${value>=.1?value.toFixed(1):value.toFixed(2)} in`;
+const gap=(detail='Forecast could not be checked')=>({state:'gap',headline:'Not available',detail,at:null});
+
+/** Periods from now to the horizon, or null when any part of that time is missing. */
+function covered(rows,now,hours){
+ const found=(rows||[]).filter(r=>r.end>now&&r.start<now+hours*HOUR);
+ if(!found.length||found[0].start>now||found.at(-1).end<now+hours*HOUR)return null;
+ if(found.some((r,i)=>!Number.isFinite(r.value)||i&&r.start!==found[i-1].end))return null;
+ return found;
+}
+const issuedNow=(issued,now)=>Number.isFinite(issued)&&issued<=now+5*60000&&now-issued<=ISSUE_MAX;
+
+/** Shared by rain and snow: when it starts, and the most any place gets. */
+function amounts(places,now,least,format,what){
+ const totals=places.map(p=>({...p,rows:covered(p.rows,now,ANSWER_HOURS)})).filter(p=>p.rows)
+  .map(p=>({name:p.name,total:p.rows.reduce((sum,r)=>sum+r.value,0),first:p.rows.find(r=>r.value>=least),end:p.rows.at(-1).end}));
+ if(!totals.length)return gap();
+ const wet=totals.filter(p=>p.first);
+ if(!wet.length)return {state:'none',headline:`No ${what.toLowerCase()} expected`,detail:`Through ${shortTime(Math.min(...totals.map(p=>p.end)),now)}`,at:null,places:totals.length};
+ const first=wet.reduce((a,b)=>b.first.start<a.first.start?b:a).first,most=wet.reduce((a,b)=>b.total>a.total?b:a);
+ return {state:'expected',headline:`${what} ${first.start<=now?`by ${shortTime(first.end,now)}`:`after ${shortTime(first.start,now)}`}`,
+  detail:`Up to ${format(most.total)} by ${shortTime(most.end,now)}`,place:most.name,at:Math.max(first.start,now),places:totals.length};
+}
+
+/** @param {any} snapshot data/comparison-latest.json */
+export function rainAnswer(snapshot,now=Date.now()){
+ const checked=Date.parse(snapshot?.generatedAt),age=now-checked;
+ if(!Array.isArray(snapshot?.points)||!(age>=-120000&&age<=CHECK_MAX))return gap();
+ const places=snapshot.points.flatMap(({point,rows})=>{
+  const nws=rows?.find(r=>r.id==='nws');
+  return nws&&!nws.error&&issuedNow(nws.issued,now)?[{name:point.name,rows:nws.rain}]:[];
+ });
+ const answer=amounts(places,now,.01,inches,'Rain');
+ return answer.state==='gap'||age<=CHECK_CURRENT?answer:{...answer,detail:`${answer.detail} · checked ${shortTime(checked,now)}`};
+}
+
+/** @param {any[]} sites command-snow loadSnowForecast(): new snowfall in mm at two Sierra points */
+export function snowAnswer(sites,now=Date.now()){
+ const places=(sites||[]).filter(s=>issuedNow(s.issued,now)).map(s=>({name:s.name,rows:s.snow}));
+ return amounts(places,now,.254,mm=>`${mm/25.4<1?(mm/25.4).toFixed(1):Math.round(mm/25.4)} in`,'Snow');
+}
+
+/** @param {any} snapshot data/wind-latest.json */
+export function gustAnswer(snapshot,now=Date.now()){
+ let best=null,places=0;
+ for(const site of snapshot?.sites||[]){
+  if(site.error||!issuedNow(site.forecast?.issued,now))continue;
+  const rows=covered(site.forecast.series?.windGust,now,GUST_HOURS);
+  if(!rows)continue;
+  places++;
+  for(const r of rows)if(!best||r.value>best.value)best={value:r.value,start:Math.max(r.start,now),name:site.name};
+ }
+ if(!best)return gap();
+ return {state:'expected',headline:`Gusts to ${Math.round(best.value)} mph`,detail:`${shortPlace(best.name)}, ${best.start<=now?'now':shortTime(best.start,now)}`,
+  place:best.name,at:best.start,places};
+}
+
+const feature=(place,kind,properties)=>({type:'Feature',geometry:{type:'Point',coordinates:[place.longitude,place.latitude]},
+ properties:{id:`${kind}:${place.id}`,kind,bubble:true,...properties}});
+
+/** Numbers for the map, read from the same HRRR grid cell that colours it, so number and shading always agree. */
+export function gustPlaces(places,sample,valid,color){
+ return places.flatMap(place=>{
+  const gust=sample(place.longitude,place.latitude)?.gust;
+  if(!Number.isFinite(gust))return [];
+  const label=String(Math.round(gust)),readout=`${place.name} · gust ${label} mph\nHRRR model forecast · ${valid}\nNearest 3 km model cell, not a station reading`;
+  return [feature(place,'gust',{label,unit:'mph',name:readout,readout,value:gust,color:color(gust)})];
+ });
+}
+
+/** The rain class painted at each place. Unpainted places get no number: that can be dry, outside coverage or missing. */
+export function rainPlaces(places,rain,pixel,bands,valid){
+ const [[west,north],,[east,south]]=rain.coordinates,y=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+ return places.flatMap(place=>{
+  const u=(place.longitude-west)/(east-west),v=(y(north)-y(place.latitude))/(y(north)-y(south));
+  if(!(u>=0&&u<1&&v>=0&&v<1))return [];
+  const [r,g,b,a]=pixel(u,v);
+  if(!a)return [];
+  // Canvas alpha is premultiplied, so a colour read back can be a step or two off: take the nearest class.
+  const band=bands.map(x=>({x,d:(x.rgba[0]-r)**2+(x.rgba[1]-g)**2+(x.rgba[2]-b)**2})).reduce((m,n)=>n.d<m.d?n:m);
+  if(band.d>300)return [];
+  const label=band.x.label.replace('<',''),readout=`${place.name} · rain ${band.x.label} in\nWPC forecast · ${valid}\nAmount class painted on the map at this place`;
+  return [feature(place,'rain-place',{label,unit:'in',name:readout,readout,value:band.x.value,color:band.x.color})];
+ });
+}
+
+/** Decode a presented rain image once for point reads. */
+export async function rainPixels(blob){
+ const image=await createImageBitmap(blob),canvas=document.createElement('canvas');
+ canvas.width=image.width;canvas.height=image.height;
+ const context=canvas.getContext('2d',{willReadFrequently:true});
+ if(!context)throw Error('Rain image cannot be read');
+ context.drawImage(image,0,0);image.close?.();
+ const {data,width,height}=context.getImageData(0,0,canvas.width,canvas.height);
+ return (u,v)=>{const i=4*(Math.floor(v*height)*width+Math.floor(u*width));return data.subarray(i,i+4);};
+}
+
+async function read(file,signal){
+ const r=await fetch(new URL(`../data/${file}`,import.meta.url),{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+ if(!r.ok)throw Error(`${file} unavailable`);
+ return r.json();
+}
+export const loadRainAnswer=async signal=>rainAnswer(await read('comparison-latest.json',signal));
+export const loadGustAnswer=async signal=>gustAnswer(await read('wind-latest.json',signal));
+export const loadPlaces=async signal=>(await read('wind-watchlist.json',signal)).sites;
+export const unavailable=()=>gap();

@@ -1,0 +1,93 @@
+import type { ModuleLoader } from "./module-contracts.ts";
+import type { WeatherMode } from "./weather-controller.ts";
+
+/** The first questions people ask, answered before anything is opened. A card is also the way into that layer: one tap
+ *  shows it on the map at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
+export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string }
+interface Card { id: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" }
+export const CARDS: readonly Card[] = [
+  { id: "rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
+  { id: "wind", mode: "gust", question: "How windy?", icon: "wind", headline: "Checking…", detail: "NWS forecast", load: "gust" },
+  { id: "radar", mode: "radar", question: "Raining now?", icon: "radar", headline: "Radar now", detail: "Watch the latest scans" },
+  { id: "clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Clouds & fog", detail: "Watch the next 12 hours" },
+  { id: "snow", mode: "snow-forecast", question: "Snow coming?", icon: "snow", headline: "Checking…", detail: "NWS forecast", load: "snow" },
+];
+export const SNOW_VIEWS: readonly [WeatherMode, string][] = [["snow-forecast", "Forecast"], ["snow-now", "On the ground"], ["snow-pack", "Snowpack"]];
+export const cardFor = (mode: WeatherMode) => CARDS.find(c => c.mode === mode || c.id === "snow" && mode.startsWith("snow-"));
+/** Refresh with the forecasts' own publishing rhythm; the answer text carries its own age when a check is late. */
+const REFRESH = 15 * 60000;
+/** What a tap does. An expected time opens there; rain then plays on, wind and snow hold on the moment they answered with.
+ *  "None expected" opens the overview without playing through empty frames. */
+export function openOptions(card: Card, answer?: Answer) {
+  if (!card.load) return { autoplay: true };
+  if (answer?.state === "expected" && answer.at !== null) return { at: answer.at, autoplay: card.id === "rain" };
+  return {};
+}
+
+export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, schedule = setTimeout }: {
+  moduleAt: ModuleLoader; host: HTMLElement; snowViews: HTMLElement;
+  open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; schedule?: typeof setTimeout;
+}) {
+  const request = new AbortController(), answers = new Map<string, Answer>();
+  let mode: WeatherMode = "off", timer: ReturnType<typeof setTimeout> | undefined, loading = false;
+  const text = (tag: string, value: string, className: string) => {
+    const n = document.createElement(tag); n.textContent = value; n.className = className; return n;
+  };
+  const cards = CARDS.map(card => {
+    const node = document.createElement("button") as HTMLButtonElement;
+    const icon = document.createElement("span"), headline = text("strong", card.headline, "answer-headline"), detail = text("small", card.detail, "answer-detail");
+    node.type = "button"; node.className = "answer-card"; node.dataset.answer = card.id; node.dataset.state = card.load ? "checking" : "open";
+    icon.className = "answer-icon"; icon.dataset.icon = card.icon; icon.setAttribute("aria-hidden", "true");
+    node.append(icon, text("span", card.question, "answer-question"), headline, detail);
+    node.setAttribute("aria-pressed", "false");
+    node.onclick = () => { if (cardFor(mode) === card) close(); else open(card.mode, openOptions(card, answers.get(card.id))); };
+    return { card, node, headline, detail };
+  });
+  host.replaceChildren(...cards.map(c => c.node));
+  const views = SNOW_VIEWS.map(([value, name]) => {
+    const node = text("button", name, "") as HTMLButtonElement;
+    node.type = "button"; node.onclick = () => { if (mode !== value) open(value, {}); };
+    return { value, node };
+  });
+  snowViews.replaceChildren(...views.map(v => v.node));
+
+  function show(id: string, answer: Answer) {
+    const c = cards.find(x => x.card.id === id)!;
+    answers.set(id, answer);
+    c.node.dataset.state = answer.state;
+    c.headline.textContent = answer.headline; c.detail.textContent = answer.detail;
+    c.node.title = answer.place ? `Most at ${answer.place} (NWS Hanford grid)` : "";
+  }
+  async function refresh() {
+    if (loading || request.signal.aborted) return;
+    loading = true; clearTimeout(timer);
+    try {
+      const source = await moduleAt("weather-answers"), snow = await moduleAt("command-snow");
+      await Promise.all(([
+        ["rain", () => source.loadRainAnswer(request.signal)],
+        ["wind", () => source.loadGustAnswer(request.signal)],
+        ["snow", async () => source.snowAnswer(await snow.loadSnowForecast(request.signal))],
+      ] as [string, () => Promise<Answer>][]).map(async ([id, load]) => {
+        // One source failing leaves the other answers up, and never leaves an old answer standing as if just checked.
+        let answer: Answer;
+        try { answer = await load(); } catch { answer = source.unavailable() as Answer; }
+        if (!request.signal.aborted) show(id, answer);
+      }));
+    } catch { /* The cards still open their layers. */ } finally {
+      loading = false;
+      if (!request.signal.aborted) timer = schedule(() => void refresh(), REFRESH);
+    }
+  }
+  return {
+    refresh,
+    /** Reflect the layer on the map, whichever control or alert opened it. */
+    mode(value: WeatherMode) {
+      mode = value;
+      const active = cardFor(value);
+      for (const { card, node } of cards) node.setAttribute("aria-pressed", String(card === active));
+      snowViews.hidden = !value.startsWith("snow-");
+      for (const v of views) v.node.setAttribute("aria-pressed", String(v.value === value));
+    },
+    destroy() { request.abort(); clearTimeout(timer); },
+  };
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCommandWeather} from '../command/src/weather-controller.ts';
+import {createCommandWeather,stripRange} from '../command/src/weather-controller.ts';
 import {createForecastPlayback} from '../site/lib/command-weather-player.js';
 import * as model from '../site/lib/command-model.js';
 import {createForecastTimeline} from '../site/lib/forecast-timeline.js';
@@ -481,4 +481,28 @@ test('Sierra snowpack switches view and day, drops late images and clears when a
   h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last('snowfall').blob,'water-0');
   await h.owner.select('snow-now');
   assert.equal(last('snowfall'),null);assert.deepEqual(last('snowPoints'),[]);
+});
+
+test('an answer opens the rain at its own period with place numbers, and closing clears both',async t=>{
+ const now=Date.now(),base=Math.floor(now/(6*3600000))*6*3600000;
+ const windows=[0,1,2,3].map(i=>({layer:14+i,issue:now-60000,start:base+i*6*3600000,end:base+(i+1)*6*3600000}));
+ const answers={loadPlaces:async()=>[{id:'A'}],rainPixels:async()=>()=>[],rainPlaces:()=>[{properties:{label:'0.1–0.25'}}]};
+ const h=setup(t,async name=>name==='weather-answers'?answers:{precipitationTimeline:()=>({windows:[]})},{
+  rainFactory:async()=>({windows,validate:async()=>{},destroy(){},load:async w=>({cycle:{...(w??windows[0]),hours:w?6:72},legend:[1],blob:{}})})});
+ await h.owner.select('rain',{at:windows[2].start});await flush();
+ assert.equal(h.owner.snapshot.window.start,windows[2].start);
+ assert.equal(h.nodes.get('weather-dock').hidden,false);
+ assert.ok(h.calls.some(([m,v])=>m==='gustPoints'&&v[0]?.properties.label==='0.1–0.25'));
+ assert.deepEqual(h.calls.filter(([m])=>m==='quietGauges').at(-1),['quietGauges',true]);
+ await h.owner.select('off');
+ assert.deepEqual(h.calls.filter(([m])=>m==='gustPoints').at(-1),['gustPoints',[]]);
+ assert.deepEqual(h.calls.filter(([m])=>m==='quietGauges').at(-1),['quietGauges',false]);
+ assert.equal(h.nodes.get('weather-dock').hidden,true);
+});
+
+test('strip times name the day once unless it changes',()=>{
+ const at=Date.parse('2026-12-25T06:00:00Z'),h=3600000;
+ assert.equal(stripRange(at,at+6*h),'Thu 10 PM – Fri 4 AM');
+ assert.equal(stripRange(at+6*h,at+12*h),'Fri 4 AM – 10 AM');
+ assert.equal(stripRange(at,at+72*h),'Thu 10 PM – Sun 10 PM');
 });

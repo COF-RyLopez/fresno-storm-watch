@@ -5,6 +5,7 @@ import {createWatershedPlayback} from './watershed-playback.js';
 const time=new Intl.DateTimeFormat('en-US',{
  timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'
 });
+const short=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric'});
 const HOUR=3600000;
 const FADE=700;
 
@@ -40,7 +41,7 @@ export function installForecastClouds({session,info,items,source,visible}){
  }
  function label(frame){
   const wind=(!volume?.wind||windFailed)?' · Wind unavailable':'';
-  return `HRRR forecast clouds · ${time.format(frame.valid)}${wind}`;
+  return `Forecast clouds · ${short.format(frame.valid)}${wind}`;
  }
  function drawWind(durationMs=0){
   if(windFailed)return;
@@ -87,10 +88,10 @@ export function installForecastClouds({session,info,items,source,visible}){
    catch{session.forecastClouds(null);renderFailure();return false;}
    catalog=nextCatalog;displayed=frame;volume=next;
    drawWind(fade);
-   info.textContent=fade?`Forecast clouds · ${time.formatRange(previous.valid,frame.valid)}`:label(frame);
+   info.textContent=fade?`Forecast clouds · ${short.format(previous.valid)} → ${short.format(frame.valid)}`:label(frame);
    warm(index);
    items.replaceChildren(
-    document.createTextNode(`HRRR run ${time.format(catalog.run)}. Cloud, rain and snow come from the model's own levels, finest near the ground. Blue-gray shafts are modeled rain and pale ones snow, down to the ground. Brightness, opacity and fine wisps are illustrative. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
+    document.createTextNode(`Showing ${time.format(frame.valid)}. HRRR run ${time.format(catalog.run)}. Cloud, rain and snow come from the model's own levels, finest near the ground. Blue-gray shafts are modeled rain and pale ones snow, down to the ground. Brightness, opacity and fine wisps are illustrative. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
     document.createElement('br'),source('NOAA HRRR source fields','https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z.wrfnatf02.grib2.shtml')
    );
    return true;
@@ -163,10 +164,10 @@ export function installForecastClouds({session,info,items,source,visible}){
    else{clearWeather();info.textContent='Selected forecast run expired · waiting for the next update';sync();}
    scheduleRefresh();
   },
-  open(){
+  open({autoplay=false}={}){
    active=true;gpuFailed=windFailed=false;controls.hidden=false;sync();
    info.textContent='Loading HRRR forecast clouds…';items.replaceChildren();
-   void refresh();
+   void refresh().then(()=>{if(autoplay&&active&&displayed&&!player.playing&&displayed.lead<catalog.frames.length)player.play();});
   },
   close(){
    if(!active)return;
