@@ -20,6 +20,7 @@ const exportsByModule = {
   "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
   "command-weather-player": ["createForecastPlayback"],
   "eoc-model": ["current"],
+  "gfs-wide": ["createWideWeather"],
   "forecast-timeline": ["createForecastTimeline"],
   "sdk": ["loadCoreSdk"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],

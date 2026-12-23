@@ -1,6 +1,6 @@
 import "./style.css";
 import type { Concern, FeedState } from "./contracts";
-import type { TerrainMap } from "./module-contracts";
+import type { Bounds, Camera, TerrainMap } from "./module-contracts";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createWeatherAnswers } from "./weather-answers";
@@ -126,6 +126,8 @@ let pumpReadinessState: any = null, drainageRain: any = null, drainageRainError 
 const drainageTraces = new Map<string, { record: any; result: any; radius: number; start: string | null; base: any[] }>();
 let privateScope = "";
 let privateCamera = false;
+/** Where to return to while the wide weather view is open, and whether the camera has got out there yet. */
+let wideReturn: Camera | null = null, wideReached = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
@@ -152,7 +154,10 @@ const weather = createCommandWeather({
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   county,
   onProductChange:()=>inspector.clearReading(),
-  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);requestAnimationFrame(()=>map?.resize());},
+  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);
+    const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
+    if (mode === "off") setWide(false);
+    $("map-wide").hidden = !reaches && !wideReturn;requestAnimationFrame(()=>map?.resize());},
 });
 window.addEventListener('resize',()=>{
   layout.refresh();
@@ -1253,7 +1258,12 @@ async function ensureMap() {
             if (c) select(c.id);
           }
         },
-        onCamera: (camera) => {state.patch({ camera });weather.viewportChanged();},
+        onCamera: (camera) => {
+          // Zoomed back in by hand, or taken to a place: the wide view is over, so the button opens it afresh next time.
+          if (camera.zoom < 5) wideReached = true;
+          else if (wideReturn && wideReached && camera.zoom > 6.2) { wideReturn = null; showWide(false); }
+          state.patch({ camera: wideReturn ?? camera }); // a reload opens at the working view, not out over the ocean
+          weather.viewportChanged();},
         onError: () => {
           $("map-failure").textContent =
             "Some reference map tiles are unavailable. Evidence and Work remain accessible.";
@@ -1312,6 +1322,25 @@ $("map-fit").onclick = () => {
       bearing: 0,
     });
 };
+/** Wide view: out to the Pacific and the Midwest while weather is shown, and back to exactly where the person was. */
+function setWide(on: boolean) {
+  if (on === !!wideReturn || !map) return;
+  if (on) {
+    wideReturn = state.value.camera ?? { center: [-119.65, 36.85], zoom: 7.7, pitch: 30, bearing: 0 };
+    wideReached = false;
+    focus.cancel();
+    void moduleAt("gfs-wide").then(m => { if (wideReturn) map?.focus([...m.WIDE_VIEW] as Bounds, true, 8); });
+  } else { map.restore(wideReturn!, true); wideReturn = null; }
+  showWide(on);
+}
+/** The button says what it does next; the county caption steps aside while the map shows half the continent. */
+function showWide(on: boolean) {
+  const b = $("map-wide");
+  b.setAttribute("text", on ? "Back" : "Wide view"); b.setAttribute("icon", on ? "undo" : "globe");
+  b.setAttribute("aria-label", on ? "Back to the county" : "Wide view: Pacific to Midwest");
+  $("map-panel").classList.toggle("wide", on);
+}
+$("map-wide").onclick = () => setWide(!wideReturn);
 $("map-overhead").onclick = () => {
   focus.cancel();
   const b = $("map-overhead"),

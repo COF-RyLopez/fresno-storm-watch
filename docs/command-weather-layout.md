@@ -16,6 +16,17 @@ The Weather dropdown is replaced by a row of cards above the map, each a questio
 
 Release 0.103.0 replaces the expanding map overlay with a weather strip below the actual map viewport. The map resizes around that strip; weather content cannot grow upward over the map or get clipped by its container.
 
+## Wide view (2026-12-23)
+
+Ryan: "It seems like there is a clear border on our weather forecasts." It was coverage, not speed: each forecast was cut out around California, and the 3D map stopped weather 3 degrees from the county.
+
+- **Wide view** appears in the map tools while rain, wind, radar or forecast snow is open. It frames the Pacific to the Midwest; the same button, now **Back**, returns to the exact earlier view. Zooming by hand works too. The play bar, time and legend are shared: there is no second timeline.
+- **Rain and wind** continue outward from NOAA GFS (`scripts/collect-gfs-wide.py`, 0.25 degree, about 15 miles; 180-85 W, 15-60 N). GFS is shown only for exactly the local map's valid period; a missing period is left out. Near Fresno the WPC and HRRR forecasts stand alone; over the last 2 degrees of their area they fade into GFS. No values are blended, and all numbers on the map and cards still come from the local forecast. The legend and the time line name GFS and its run.
+- **Snow** uses the same NWS grid over the rest of the lower 48. **Radar** is the national mosaic, which ends near the coast: there is no radar far out over the ocean.
+- **Forecast clouds stay local.** The 3D cloud volumes cover central California only, so the button is hidden there.
+- Coast, borders and city names come from `site/data/wide-backdrop.json` (Natural Earth, public domain; US Census states), built by `scripts/build-wide-backdrop.mjs`. It loads only when needed.
+- GFS is optional. If it is missing, over 24 hours old or fails its checksum, the local maps work as before.
+
 ## Operator workflow
 
 - Choose **Rain forecast**, **Gust forecast**, **Observed radar**, **Observed snow cover** or **Snow forecast** in the strip. Keep the valid time and weather legend beside the timeline.

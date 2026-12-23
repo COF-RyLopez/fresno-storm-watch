@@ -5,6 +5,8 @@
 import * as THREE from '../vendor/three-0.187.0/three.module.js';
 import { createCountyScene } from './county3d/core.js';
 import { createDrape } from './county3d/drape.js';
+import { createBackdrop } from './county3d/backdrop.js';
+import { WIDE_CITIES } from './wide-cities.js';
 import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
@@ -61,7 +63,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null, powerNetwork: null };
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
-  const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain', 'gust', 'snowfall'];
+  const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain-wide', 'rain', 'gust-wide', 'gust', 'snowfall-wide', 'snowfall'];
+  const FAR = 1_100_000; // ground metres camera-to-target: beyond this the county is a dot, so only weather, borders and cities show
 
   /** A weather question the person asked is on the map: the answer comes first, so a selected area keeps only its outline. */
   let weatherFocus = false;
@@ -86,9 +89,15 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const r = rasters.get(id);
       if (!r) continue;
       const [nw, , se] = r.coordinates, [ax, ay] = project(nw[0], nw[1]), [bx, by] = project(se[0], se[1]);
-      ctx.globalAlpha = r.opacity; ctx.imageSmoothingEnabled = !r.nearest;
+      // far out the rain is the subject, not something to read streets through (the 2D map does the same)
+      const strong = id.startsWith('rain') && camera.position.distanceTo(controls.target) / k > FAR;
+      ctx.globalAlpha = strong ? 0.9 : r.opacity; ctx.imageSmoothingEnabled = !r.nearest;
       ctx.drawImage(r.bitmap, ax, ay, bx - ax, by - ay);
       ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
+    }
+    if (level.wide) { // the county canvas has the rest; out here one outline says where Fresno County is
+      for (const f of context.counties ?? []) if (f.properties?.GEOID === '06019') polygon(f.geometry, null, '#ffffff', 1.5);
+      return;
     }
     // FEMA flood zones (planning reference) sit under every other outline. Cull to the canvas: thousands of polygons county-wide.
     for (const f of context.floodZones?.features ?? []) {
@@ -148,7 +157,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       if (rings(f.geometry).length) { ctx.globalAlpha = 0.85; polygon(f.geometry, null, '#ffce91', 5); ctx.globalAlpha = 1; }
     }
   }
-  const drape = createDrape({ frame, paint });
+  const drape = createDrape({ frame, paint, wide: [-180, 15, -85, 60] });
 
   let selectedName = '', selectedKind = '';
   const mode = groundMode(), dataRoot = CONFIG.county3dBaseUrl || new URL('../data/county3d/', import.meta.url);
@@ -157,7 +166,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const ground = mode === 'map'
     ? createGround({ sources: CONFIG.county3dGroundExtracts ? extractSources(new URL('base/', dataRoot)) : overtureSources(CONFIG.county3dGroundRelease) })
     : null;
-  const county = createCountyScene({ container: host, bounds: COUNTY_BOUNDS, nightFloor: 0.6,
+  const county = createCountyScene({ container: host, bounds: COUNTY_BOUNDS, nightFloor: 0.6, maxDistance: 9_000_000,
     // Aerial ground: USGS National Map imagery (public domain, NAIP-based; one consistent source, where Esri's composite
     // changes source between zoom levels and shows seams), Esri World Imagery for any tile USGS does not serve.
     terrain: ground ? { decorate: drape.decorate, detail: 0.9, ground }
@@ -208,21 +217,22 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   });
   const stemTex = color => texture(`stem:${color}`, c => { c.width = 16; c.height = 72; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(6.5, 0, 3, 64); g.beginPath(); g.arc(8, 64, 7, 0, 7); g.fill(); });
   const pulseRing = color => texture(`pulse:${color}`, c => { c.width = c.height = 128; const g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 52, 0, 7); g.lineWidth = 9; g.strokeStyle = color; g.stroke(); });
-  let pulses = [], callPulses = [], bubbles = [];
+  let pulses = [], callPulses = [], bubbles = [], cities = [];
   /** @type {{sprite: THREE.Sprite, lon: number, lat: number, px: number, lift: number, record?: object, minDistance?: number}[]} */
   let placed = [];
-  function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false }) {
+  function marker(tex, lon, lat, { px, anchor = [0.5, 0.5], lift = 0, record, maxDistance = Infinity, order = 0, keepInView = false, far = false }) {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }));
     sprite.center.set(anchor[0], anchor[1]); sprite.renderOrder = 10 + order;
     const aspect = tex.image.width / tex.image.height;
     markers.add(sprite);
-    const m = { sprite, lon, lat, px, aspect, lift, record, maxDistance, keepInView, anchorX: anchor[0] };
+    const m = { sprite, lon, lat, px, aspect, lift, record, maxDistance, keepInView, far, anchorX: anchor[0] };
     placed.push(m);
     return m;
   }
   function rebuildMarkers() {
     for (const m of placed) { markers.remove(m.sprite); m.sprite.material.dispose(); }
     placed = []; callPulses = []; bubbles = [];
+    cities = WIDE_CITIES.map(([name, lon, lat]) => marker(label(name, '#ffffff', 12), lon, lat, { px: 22, order: 3, far: true }));
     for (const f of records.features) {
       const p = f.properties || {};
       for (const [lon, lat] of points(f.geometry)) {
@@ -295,7 +305,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const [x, z] = frame.project(m.lon, m.lat), g = county.terrain.groundAt(x, z) ?? 0;
       m.sprite.position.set(x, g + m.lift * k, z);
       m.sprite.scale.set(m.px * m.aspect * unit, m.px * unit, 1);
-      m.sprite.visible = d / k < m.maxDistance;
+      m.sprite.visible = m.far ? d / k > FAR : d / k < Math.min(m.maxDistance, FAR);
       if (m.keepInView) { // slide a wide label sideways so it stays inside the map; its stem still marks the place
         const W = host.clientWidth || 1, x = (screen.copy(m.sprite.position).project(camera).x + 1) * W / 2, half = (m.px * m.aspect) / 2;
         const shift = Math.max(0, half + 8 - x) - Math.max(0, x + half + 8 - W);
@@ -306,12 +316,13 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
 
   // Weather numbers that would overlap: the highest stays, the rest return as the view zooms in.
   county.onFrame(() => {
-    if (bubbles.length < 2) return;
+    const far = camera.position.distanceTo(controls.target) / k > FAR, shown = far ? cities : bubbles;
+    if (shown.length < 2) return;
     const W = host.clientWidth || 1, H = host.clientHeight || 1, kept = [];
-    for (const m of [...bubbles].sort((a, b) => (b.record?.value ?? 0) - (a.record?.value ?? 0))) {
+    for (const m of far ? shown : [...shown].sort((a, b) => (b.record?.value ?? 0) - (a.record?.value ?? 0))) {
       screen.copy(m.sprite.position).project(camera);
       const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect;
-      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < 42);
+      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < (far ? 16 : 42));
       if (m.sprite.visible) kept.push({ x, y, w });
     }
   });
@@ -369,7 +380,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     const W = Math.max(host.clientWidth - 2 * pad, 80), H = Math.max(host.clientHeight - 2 * pad, 80);
     const [x0, z0] = frame.project(w, n), [x1, z1] = frame.project(e, s), spanX = (x1 - x0) / k, spanZ = (z1 - z0) / k;
     const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * (W / H));
-    const pitch = overhead ? 0 : 50;
+    const pitch = overhead ? 0 : spanX > 1_500_000 ? 12 : 50; // a continent reads from above; a county reads tilted
     // fit the footprint; a tilted view needs a little more distance to keep the near edge in frame
     const distance = Math.max(spanX / (2 * Math.tan(hfov / 2)), (spanZ * Math.cos(THREE.MathUtils.degToRad(pitch * 0.6))) / (2 * Math.tan(vfov / 2))) * 1.12 * ((host.clientHeight || H) / H);
     fly(lon, lat, Math.max(distance, 400), pitch, currentCamera().bearing, animate ? 850 : 0);
@@ -467,6 +478,25 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       return true;
     } catch (error) { onError?.(error); return false; }
   }
+
+  /** A local image and, when it has one, the wide image that continues it. */
+  const setPair = async (id, image, opacity, nearest) => (await Promise.all([setRaster(`${id}-wide`, image?.wide ?? null, opacity), setRaster(id, image, opacity, nearest)])).every(Boolean);
+
+  // ---------- wide views: a flat backdrop past the terrain, and the wide weather canvas ----------
+  let backdrop = null, backdropAsked = false;
+  county.onFrame(() => {
+    const d = camera.position.distanceTo(controls.target) / k;
+    drape.showWide(rasters.size > 0 || d > 400_000);
+    if (backdropAsked || rasters.size === 0 && d < 300_000) return;
+    backdropAsked = true;
+    createBackdrop({ frame, decorate: drape.decorate, url: new URL('../data/wide-backdrop.json', import.meta.url) }).then(made => {
+      if (destroyed) { made.dispose(); return; }
+      backdrop = made; scene.add(made.mesh);
+      const { outline } = county.terrain, u = drape.uniforms;
+      u.uBackdrop.value = made.texture; u.uBackdropRect.value.set(made.rect.x, made.rect.z, made.rect.width, made.rect.height);
+      u.uGroundRect.value.set(outline.x, outline.z, outline.width, outline.height); u.uFadeGround.value = 1;
+    }).catch(error => console.warn('Wide view backdrop', error.message)); // weather still draws on the county terrain
+  });
 
   // ---------- GOES-18 cloud-top surface at its retrieved altitude (observation) ----------
   // vertices: Float32Array of lon, lat, geopotential height (m) per vertex, three vertices per triangle. Coloured by the
@@ -589,14 +619,17 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const powerGlow = createPowerGlow({ scene, county, frame, k, camera, controls });
   const windLines = new THREE.Mesh(windGeom, windMaterial);
   windLines.frustumCulled = false; windLines.visible = false; windLines.renderOrder = 6; scene.add(windLines);
-  const windNote = Object.assign(document.createElement('div'), { textContent: 'Lines: HRRR 10 m wind for this forecast hour · motion sped up to show direction' });
-  windNote.style.cssText = 'position:absolute;left:6px;bottom:4px;max-width:calc(100% - 12px);font:11px system-ui;color:#dfe7ea;background:rgba(23,33,38,.72);padding:2px 6px;border-radius:3px;pointer-events:none';
+  const WIND_NOTE = source => `Lines: ${source} for this forecast hour · motion sped up to show direction`;
+  const windNote = document.createElement('div');
+  windNote.style.cssText = 'position:absolute;left:6px;bottom:26px;max-width:calc(100% - 12px);font:11px system-ui;color:#dfe7ea;background:rgba(23,33,38,.72);padding:2px 6px;border-radius:3px;pointer-events:none';
   windNote.hidden = true; host.append(windNote);
   const wind = { field: null, lon: new Float32Array(WIND_N), lat: new Float32Array(WIND_N), age: new Float32Array(WIND_N), life: new Float32Array(WIND_N),
     hist: new Float32Array(WIND_N * TRAIL * 3), speed: new Float32Array(WIND_N) };
   const MERC_R = 6378137;
   function windAt(lon, lat) {
-    const f = wind.field;
+    return gridWind(wind.field, lon, lat) ?? (wind.field.wide ? gridWind(wind.field.wide, lon, lat) : null);
+  }
+  function gridWind(f, lon, lat) {
     if (f.vectors) return sampleForecastWind(f, MERC_R * lon * Math.PI / 180, MERC_R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)));
     const { x0, y0, dx, dy, width, height } = f.grid;
     const c = (lon - x0) / dx, r = (lat - y0) / dy;
@@ -671,6 +704,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     field = windSources.forecast || windSources.gust; windAlpha = windSources.forecast ? 0.5 : 1;
     const changed = !!field !== !!wind.field;
     wind.field = field;
+    windNote.textContent = WIND_NOTE(wind.field?.wide ? 'HRRR 10 m wind, GFS beyond the region,' : 'HRRR 10 m wind');
     windNote.hidden = !wind.field || reduced();
     if (changed && wind.field) { windBounds = windArea(2 * (camera.position.distanceTo(controls.target) / k) * tan() * ((host.clientWidth || 1) / (host.clientHeight || 1))); for (let i = 0; i < WIND_N; i++) { windSpawn(i, windBounds); wind.age[i] = Math.random() * wind.life[i]; } }
   }
@@ -745,7 +779,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       overhead = value; const c = currentCamera();
       fly(c.center[0], c.center[1], camera.position.distanceTo(controls.target) / k, value ? 0 : 50, c.bearing, reduced() ? 0 : 400);
     },
-    restore(view) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, 0); },
+    restore(view, animate = false) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, animate ? 850 : 0); },
     resize() {},
     watershed(feature) { basin = feature || null; drape.invalidate(); },
     context({ key, counties, cities, burnScars, floodZones = null, powerNetwork = null }) {
@@ -770,10 +804,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const lons = out.map(p => p[0]), lats = out.map(p => p[1]);
       return [Math.max(-180, Math.min(...lons)), Math.max(-85, Math.min(...lats)), Math.min(180, Math.max(...lons)), Math.min(85, Math.max(...lats))];
     },
-    rain(image) { return setRaster('rain', image, 0.55); },
-    gust(image) { setWind(image?.wind ?? null, 'gust'); return setRaster('gust', image, 0.42, true); },
+    rain(image) { return setPair('rain', image, 0.55); },
+    gust(image) { setWind(image?.wind ? { ...image.wind, wide: image.wideWind ?? null } : null, 'gust'); return setPair('gust', image, 0.42, true); },
     snowCover(image) { setRaster('snow-cover', image, 0.6, true); },
-    snowfall(image) { return setRaster('snowfall', image, 0.65, true); },
+    snowfall(image) { return setPair('snowfall', image, 0.65, true); },
     regionalRadar(image) { return setRaster('regional-radar', image, 0.65); },
     cloud(image) { setRaster('goes', image, 0.55); },
     cloudTops, radarVolume,
@@ -785,7 +819,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     radar: noop,
     destroy() {
       if (destroyed) return; destroyed = true;
-      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); buildings.dispose(); powerGlow.dispose();
+      clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); backdrop?.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
       cloudTops(null); radarVolume(null); forecastCloudLayer.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();

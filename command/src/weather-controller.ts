@@ -81,6 +81,13 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let placePoints: any[] = [], places: Promise<any[]> | undefined;
   const loadPlaces = async () => (places ??= moduleAt("weather-answers").then(m => m.loadPlaces(AbortSignal.timeout(15000)))
     .catch(() => { places = undefined; return []; }));
+  /** Continues rain and wind past the local forecast, from the Pacific to the Midwest; the local image alone when it cannot. */
+  let wideWeather: Promise<ReturnType<Modules["gfs-wide"]["createWideWeather"]>> | undefined;
+  const widen = async (kind: "rain" | "gust", image: any, valid = 0): Promise<any> => {
+    try { return await (await (wideWeather ??= moduleAt("gfs-wide").then(m => m.createWideWeather())))[kind](image, valid); }
+    catch { wideWeather = undefined; return image; } // optional: the local forecast never waits on or fails with it
+  };
+  const WIDE_NOTE = "Away from California: NOAA GFS, a coarser model (about 15 miles)";
   const drawPlaces = (features: any[]) => {
     if (!features.length && !placePoints.length) return;
     placePoints = features;
@@ -548,7 +555,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         onError: forecast.provider === 'hrrr' ? () => void showGust(epoch,advisory,true,false) : undefined,
         load: async (step: any, signal: AbortSignal) => {
           if (forecast.provider === 'hrrr') {
-            const [image, sites, answers] = await Promise.all([source.loadGustImage(manifest, step.entry, signal), loadPlaces(), moduleAt("weather-answers")]);
+            const [local, sites, answers] = await Promise.all([source.loadGustImage(manifest, step.entry, signal), loadPlaces(), moduleAt("weather-answers")]);
+            const image: any = await widen("gust", local, step.start);
             return {image, points: image.sample ? answers.gustPlaces(sites, image.sample, localForecastTime.format(step.start), source.gustColor) : []};
           }
           const features = source.gustPointFeatures(snapshot, step.start);
@@ -571,9 +579,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             $("weather-issued").textContent=`Valid ${valid} · NWS samples, earliest issue ${localForecastTime.format(issued)}`;
           } else {
             info.textContent = `Wind gusts · ${short}`;
-            $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}`;
+            $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}${value.image.wide ? ` · GFS run ${localForecastTime.format(value.image.wideRun)}` : ''}`;
           }
-          colors(source.gustLegend,forecast.provider === 'nws' ? "Sample gusts · mph" : "Surface gusts · mph");
+          colors(source.gustLegend,forecast.provider === 'nws' ? "Sample gusts · mph" : "Surface gusts · mph", value.image?.wide ? WIDE_NOTE : "");
         },
       });
       if (destroyed || epoch!==weatherEpoch || request.signal.aborted) return;
@@ -668,10 +676,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
           load:async(w: any,signal: AbortSignal)=>{
             const rain: any = await currentDelivery.load(w.layer===""?null:w,signal);
-            if (!rain.blob) return rain;
+            if (!rain.blob) return widen("rain", rain);
             try {
               const [sites, answers] = await Promise.all([loadPlaces(), moduleAt("weather-answers")]);
-              return {...rain, points: answers.rainPlaces(sites, rain, await answers.rainPixels(rain.blob), source.rainLegend, localForecastTime.formatRange(rain.cycle.start,rain.cycle.end))};
+              return {...await widen("rain", rain), points: answers.rainPlaces(sites, rain, await answers.rainPixels(rain.blob), source.rainLegend, localForecastTime.formatRange(rain.cycle.start,rain.cycle.end))};
             } catch { return rain; } // the map still shows the rain without numbers
           },
           validate:(rain: any,w: any)=>currentDelivery.validate(rain,w.layer===""?null:w,request.signal),
@@ -689,8 +697,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             lastRain=rain;
             drawPlaces(rain.points ?? []);
             info.textContent=`${rain.cycle.hours}-hour rain · ${stripRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · none mapped'}${previousWindow&&!retained?' · Previous window no longer published':''}`;
-            $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}`;
-            colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,advisory?'Gauges show current observations.':'');
+            $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}${rain.wide ? ` · GFS run ${localForecastTime.format(rain.wideRun)}` : ''}`;
+            colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '));
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
               el("p",rain.delivery?.method==='prepared' ? "Prepared from WPC · "+date(rain.delivery.preparedAt)+" · source revision checked" : "Direct WPC delivery · prepared data unavailable or superseded"),
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));

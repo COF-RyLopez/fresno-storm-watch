@@ -5,6 +5,7 @@ import {installWatchClouds} from './watch-cloud-ui.js';
 import {loadRadarVolumeTimeline,loadRadarVolumeFrame} from './radar-volume-data.js';
 const stamp=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
+const MOSAIC=[-142,20,-60,54];
 /** Everyday words for common echo strengths. A reading aid, not a warning level. */
 const WORDS={20:'light',30:'moderate',40:'heavy',50:'very heavy'};
 /** Dated NWS mosaic images; one bounded three-frame cache, no volumetric reconstruction. */
@@ -46,8 +47,10 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
  function extendCoverage(){
   const b=session.viewBounds?.();if(!Array.isArray(b)||b.length!==4||b.some(v=>!Number.isFinite(v))||b[0]>=b[2]||b[1]>=b[3])return false;
   if(b[0]>=coverage[0]&&b[1]>=coverage[1]&&b[2]<=coverage[2]&&b[3]<=coverage[3])return false;
-  coverage=[Math.max(-179,Math.min(coverage[0],b[0]-2)),Math.max(-79,Math.min(coverage[1],b[1]-2)),Math.min(179,Math.max(coverage[2],b[2]+2)),Math.min(79,Math.max(coverage[3],b[3]+2))];
-  return true;
+  // The mosaic covers the lower 48 and nearby waters. Asking beyond it would only spend the picture's pixels on nothing.
+  const wider=[Math.max(MOSAIC[0],Math.min(coverage[0],b[0]-2)),Math.max(MOSAIC[1],Math.min(coverage[1],b[1]-2)),Math.min(MOSAIC[2],Math.max(coverage[2],b[2]+2)),Math.min(MOSAIC[3],Math.max(coverage[3],b[3]+2))];
+  if(wider.every((v,i)=>v===coverage[i]))return false;
+  coverage=wider;return true;
  }
  function report(phase='paused'){
   previous.disabled=index<=0;next.disabled=index>=frames.length-1||!frames.length;
