@@ -50,7 +50,7 @@ For the published preview use `https://cof-rylopez.github.io/fresno-storm-watch/
 | Pump readiness and assignments | Private inventory in Watch; records preserved; direct existing form/action links | Migrate all readiness-specific review and task actions into Work |
 | `pump-readiness.html`, `zone-population.html` | Preserved focused external entry points | Shared visual polish; retain direct URLs |
 | `flood-scenario.html`, `flood-scenario-3js.html`, `scenario-guide.html` | Preserved outside primary operator navigation | Contextual comparison when a usable product covers selection |
-| `river-3d.html`, `map-pilot.html`, `reported-locations.html` | Retained specialist/benchmark routes, absent from normal menus | Remove only after equivalent coverage is accepted |
+| `river-3d.html`, `reported-locations.html` (`map-pilot.html` retired 2026-12-23) | Retained specialist/benchmark routes, absent from normal menus | Remove only after equivalent coverage is accepted |
 | `planning.html` | Retained detailed reference; technical qualifications move into Details | Complete maintainer/operator content split |
 | `eoc-guide.html` | Account → access/help | Keep current help and workflow links |
 | `setup.html`, `terrain.html`, `pump-inventory.html`, `pump-refresh-setup.html`, `pump-readiness-test.html` | Retained setup/maintenance routes, absent from operator navigation | Maintainer directory and county ownership review |

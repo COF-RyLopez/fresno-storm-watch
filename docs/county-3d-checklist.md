@@ -27,7 +27,7 @@ Two reasons not to start deleting:
 | River surge (`river-3d.html`) | County engine (three.js) | Done (SceneView version already gone) | Keep | Google 3D tiles only return once the engine loads 3D Tiles (optional) |
 | County scene (`county-3d.html`) | County engine | Test bed | Keep as a developer page. Take it out of Command's Views menu once 3D is Command's default | |
 | Weather delivery lab (`weather-delivery.html`) | three.js default, MapLibre at `?renderer=maplibre` | Done (PR #163) | **Default swapped to 3D** (PR #164). The toggle stays so both renderers can still be timed | |
-| Map comparison pilot (`map-pilot.html`) | MapLibre + ArcGIS | In progress in the "Migrate the next screen to 3D" thread | Add three.js there, then **retire** once Command's default is settled, since its job is comparing engines | Command default decided |
+| ~~Map comparison pilot (`map-pilot.html`)~~ | — | Retired | **Removed** 2026-12-23 (Ryan's okay), no redirect. Its data bundle and shared modules stay for Command | |
 | Evacuation-zone population (`zone-population.html`) | ArcGIS | 2D by design | **Keep 2D** (labels, print, CSV) | |
 | Reported problem locations (`reported-locations.html`) | Leaflet | 2D by design | **Keep 2D** (printable review list) | |
 | Pump readiness, rehearsal, inventory (`pump-*.html`) | ArcGIS (sign-in, location confirm) | 2D by design | **Keep 2D** (forms) | |
@@ -140,7 +140,7 @@ Where MapLibre is still the map, in the order it can be retired:
 - [ ] **Phones.** Command uses MapLibre on touch screens under 600 px (`command/src/renderer.ts`). Check the 3D view on a real iPhone and Android phone (frame rate, touch camera, layout at 390x844 and 844x390), then remove the phone rule. Needs Ryan with the phones; the cloud container has no GPU
 - [ ] **Fallback on weak or failing machines.** Command falls back to MapLibre without hardware WebGL2 or when the scene fails to start. After the visible-pane fps run and staff acceptance on county desktops (see "Making 3D Command's default"), replace the fallback with a plain note that the 3D map needs a newer browser or GPU, and point to the 2D pages that stay
 - [x] **Classic Storm Watch.** Deleted 2026-12-04 (delete-classic PR). `watch-terrain-map.js` is now only Command's phone and fallback map
-- [ ] **Comparison pages.** Retire `map-pilot.html` once the renderer decision is final, and drop the `?renderer=maplibre` option from the weather delivery lab (`weather-delivery-renderer.js`)
+- [ ] **Comparison pages.** ~~Retire `map-pilot.html`~~ (done 2026-12-23). Still to do once the renderer decision is final: drop the `?renderer=maplibre` option from the weather delivery lab (`weather-delivery-renderer.js`)
 
 When all four are ticked, in one PR:
 
@@ -170,3 +170,4 @@ Record each page removed or redirected, with the PR and Ryan's okay.
 - 2026-12-04, delete-classic PR (Ryan's okay): deleted `site/classic.html`, `site/app.js`, `site/scenario-config.js`, Classic's stylesheets and the 48 modules in `site/lib` only Classic used, with their 16 tests. No redirect; links in the guide pages now open Command. 46 Classic-era modules stay because tests of kept code still import them; prune them separately.
 - 2026-11-29, PR #167: DWR flood-fight supplies and offices moved into Command.
 - 2026-11-30, PR #168: reservoir release and downstream gauge trends moved into Command; river records stop linking to Classic.
+- 2026-12-23, retire-map-pilot PR: deleted `map-pilot.html`, `map-pilot.js` and `map-pilot.css` (MapLibre / ArcGIS comparison page). No redirect. Ryan's okay in the project chat. The `map-pilot-latest.json` bundle, its collector and the shared `pilot-*.js` modules stay because Command reads them.
