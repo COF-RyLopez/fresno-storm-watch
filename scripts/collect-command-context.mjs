@@ -116,22 +116,21 @@ function countyQuery(county){
   return {geometry:JSON.stringify({rings,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPolygon',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',returnGeometry:'true',maxAllowableOffset:'0.0003',geometryPrecision:'5',f:'json'};
 }
 
-/** Collect atomically: any failed source retains the entire validated previous snapshot. */
+/** Each publisher stands alone: when one fails, its own validated records return from the previous snapshot with their own check date.
+ *  With no previous records for it, or a result that fails validation, the whole previous snapshot is retained. */
 export async function collectCommandContext({county,fetchImpl=fetch,now=Date.now(),previous=null}){
   try{
-    const query=countyQuery(county),checkedAt=new Date(now).toISOString();
-    const jobs=[
-      getJson(SOURCES.cities.url+'?f=json',fetchImpl),
-      getJson(SOURCES.cities.url+'/query',fetchImpl,{...query,where:"STATE='06'",outFields:'GEOID,BASENAME,NAME'}),
-      getJson(SOURCES.calfire.url+'/query',fetchImpl,{...query,where:'YEAR_ >= 2024',outFields:'FIRE_NAME,YEAR_,GlobalID,IRWINID,ALARM_DATE,CONT_DATE'}),
-      getJson(SOURCES.nifc.url+'/query',fetchImpl,{...query,where:"attr_IncidentTypeCategory='WF'",outFields:'poly_IncidentName,poly_IRWINID,GlobalID,attr_FireDiscoveryDateTime,poly_DateCurrent'}),
-      ...MODELS.map(m=>getJson(SOURCES.usgs.url+'/query',fetchImpl,{where:"Fire_ID='"+m.fireId+"'",outFields:'Fire_ID,assessment_date,Rainfall',returnGeometry:'false',f:'json'}))
-    ];
-    const settled=await Promise.allSettled(jobs),failed=settled.find(r=>r.status==='rejected');
-    if(failed)throw failed.reason;
-    const [metadata,cityRaw,fireRaw,nifcRaw,...modelRaw]=settled.map(r=>r.value);
-    if(!metadata.description?.includes('vintage'))throw Error('Census vintage missing');
-    const warnings=[];
+    const query=countyQuery(county),checkedAt=new Date(now).toISOString(),prior=previous&&structuredClone(validateCommandContext(previous)),warnings=[],retained=new Map();
+    const part=async(key,collect,keep)=>{
+      try{return await collect();}
+      catch(error){
+        const source=prior?.sources.find(s=>s.id===SOURCES[key].id);
+        if(!source)throw error;
+        retained.set(key,source);warnings.push(`${SOURCES[key].publisher} unavailable; retained its records checked ${source.checkedAt}. ${error.message}`);
+        return keep(prior);
+      }
+    };
+    const kept=key=>doc=>doc.burnScars.features.filter(f=>f.properties.source===SOURCES[key].id);
     const normalizeDisplay=async(raw,provider,normalizer,where,outFields)=>{
       try{return normalizer(raw);}
       catch(error){
@@ -143,26 +142,48 @@ export async function collectCommandContext({county,fetchImpl=fetch,now=Date.now
         return features;
       }
     };
-    const cities=await normalizeDisplay(cityRaw,'cities',normalizeCities,"STATE='06'",'GEOID,BASENAME,NAME');
-    const fires=await normalizeDisplay(fireRaw,'calfire',r=>normalizeBurnScars(r,'calfire'),'YEAR_ >= 2024','FIRE_NAME,YEAR_,GlobalID,IRWINID,ALARM_DATE,CONT_DATE');
-    const recent=await normalizeDisplay(nifcRaw,'nifc',r=>normalizeBurnScars(r,'nifc'),"attr_IncidentTypeCategory='WF'",'poly_IncidentName,poly_IRWINID,GlobalID,attr_FireDiscoveryDateTime,poly_DateCurrent');
-    for(let i=0;i<MODELS.length;i++){
-      const m=MODELS[i],raw=modelRaw[i];
-      if(raw.exceededTransferLimit||raw.features?.length!==1)throw Error('Incomplete USGS assessment metadata');
-      const a=raw.features[0].attributes;
-      if(a.Fire_ID!==m.fireId||timestamp(a.assessment_date)==null||a.Rainfall!==(i===0?'30mm':'34mm'))throw Error('USGS model identity/scenario changed');
+    let vintage='';
+    const [cities,fires,recent,issued]=await Promise.all([
+      part('cities',async()=>{
+        const where="STATE='06'",outFields='GEOID,BASENAME,NAME';
+        const [metadata,raw]=await Promise.all([getJson(SOURCES.cities.url+'?f=json',fetchImpl),getJson(SOURCES.cities.url+'/query',fetchImpl,{...query,where,outFields})]);
+        if(!metadata.description?.includes('vintage'))throw Error('Census vintage missing');
+        vintage=metadata.description;
+        return normalizeDisplay(raw,'cities',normalizeCities,where,outFields);
+      },doc=>doc.cities.features),
+      part('calfire',async()=>{
+        const where='YEAR_ >= 2024',outFields='FIRE_NAME,YEAR_,GlobalID,IRWINID,ALARM_DATE,CONT_DATE';
+        return normalizeDisplay(await getJson(SOURCES.calfire.url+'/query',fetchImpl,{...query,where,outFields}),'calfire',r=>normalizeBurnScars(r,'calfire'),where,outFields);
+      },kept('calfire')),
+      part('nifc',async()=>{
+        const where="attr_IncidentTypeCategory='WF'",outFields='poly_IncidentName,poly_IRWINID,GlobalID,attr_FireDiscoveryDateTime,poly_DateCurrent';
+        return normalizeDisplay(await getJson(SOURCES.nifc.url+'/query',fetchImpl,{...query,where,outFields}),'nifc',r=>normalizeBurnScars(r,'nifc'),where,outFields);
+      },kept('nifc')),
+      part('usgs',()=>Promise.all(MODELS.map(async(m,i)=>{
+        const raw=await getJson(SOURCES.usgs.url+'/query',fetchImpl,{where:"Fire_ID='"+m.fireId+"'",outFields:'Fire_ID,assessment_date,Rainfall',returnGeometry:'false',f:'json'});
+        if(raw.exceededTransferLimit||raw.features?.length!==1)throw Error('Incomplete USGS assessment metadata');
+        const a=raw.features[0].attributes;
+        if(a.Fire_ID!==m.fireId||timestamp(a.assessment_date)==null||a.Rainfall!==(i===0?'30mm':'34mm'))throw Error('USGS model identity/scenario changed');
+        return a.assessment_date;
+      })),doc=>MODELS.map(m=>{
+        const date=doc.burnScars.features.find(f=>f.properties.assessment?.fireId===m.fireId)?.properties.assessment.issued;
+        if(date==null)throw Error('No retained USGS assessment for '+m.name);
+        return date;
+      }))
+    ]);
+    MODELS.forEach((m,i)=>{
       const match=fires.find(f=>f.properties.name.toUpperCase()===m.name&&f.properties.year===m.year);
       if(!match)throw Error('Priority fire perimeter missing: '+m.name);
-      match.properties.assessment={source:m.archive,issued:a.assessment_date,fireId:m.fireId,storm:m.storm,note:NOTE};
-    }
+      match.properties.assessment={source:m.archive,issued:issued[i],fireId:m.fireId,storm:m.storm,note:NOTE};
+    });
     const seen=new Set(fires.map(f=>f.properties.id));
     for(const fire of recent){if(seen.has(fire.properties.id)){warnings.push('Duplicate incident across providers retained once: '+fire.properties.id);continue;}seen.add(fire.properties.id);fires.push(fire);}
     const sources=[
-      {...SOURCES.cities,checkedAt,coverage:metadata.description+'; whole incorporated-place polygons intersecting Fresno County; neighboring-place intersection may occur.'},
+      {...SOURCES.cities,checkedAt,coverage:vintage+'; whole incorporated-place polygons intersecting Fresno County; neighboring-place intersection may occur.'},
       {...SOURCES.calfire,checkedAt,coverage:'firep25_1 historical wildfires 2024–2025; county polygon intersection; incomplete inventory and minimum mapping criteria apply.'},
       {...SOURCES.nifc,checkedAt,coverage:'2026 discovery-year wildfire perimeters to date; approved/public/visible IRWIN polygons; provisional and incomplete incident coverage.'},
       {...SOURCES.usgs,checkedAt,coverage:'Basin 2024-07-29 v1.0 and Garnet 2025-09-24 v1.0 assessment metadata only; different design storms; immediate-postfire conditions.'}
-    ];
+    ].map(source=>[...retained.values()].find(s=>s.id===source.id)??source);
     return validateCommandContext({schemaVersion:1,generatedAt:checkedAt,cities:fc(cities),burnScars:fc(unique(fires,'fire')),sources,warnings});
   }catch(error){
     if(!previous)throw error;
@@ -180,7 +201,9 @@ export async function main(args=process.argv.slice(2)){
       const published=validateCommandContext(await getJson('https://cof-rylopez.github.io/fresno-storm-watch/data/command-context.json',fetch));
       const age=Date.now()-Date.parse(published.generatedAt);
       if(age>=0&&(!previous||Date.parse(published.generatedAt)>Date.parse(previous.generatedAt)))previous=published;
-      if(age>=0&&age<86400000){await writeAtomic(output,JSON.stringify(published)+'\n');console.log('Reused published command context '+published.generatedAt);return published;}
+      // A copy holding any retained source is retried hourly instead of daily.
+      const complete=published.sources.every(s=>s.checkedAt===published.generatedAt);
+      if(age>=0&&age<(complete?86400000:3600000)){await writeAtomic(output,JSON.stringify(published)+'\n');console.log('Reused published command context '+published.generatedAt);return published;}
     }catch(error){console.warn('Published context unavailable: '+error.message);}
   }
   const county=JSON.parse(await readFile(new URL('../site/data/reported-locations/county.geojson',import.meta.url),'utf8'));

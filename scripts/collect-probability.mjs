@@ -46,6 +46,6 @@ async function main(){
   const keep=new Set([...images.keys()].map(f=>f.split('/').at(-1)));
   for(const name of await readdir(folder))if(/^[a-f0-9]{64}\.png$/.test(name)&&!keep.has(name))await unlink(new URL(name,folder));
   console.log(JSON.stringify({event:'wpc-probability-collection',checkedAt:snapshot.checkedAt,cycle:snapshot.cycle,images:images.size,bytes:[...images.values()].reduce((n,b)=>n+b.length,0),durationMs:Date.now()-start,error:snapshot.error}));
-  if(snapshot.error)console.warn('Probability overlay withheld; official portal remains available.');
+  if(snapshot.error){console.warn('Probability overlay withheld; official portal remains available.');process.exitCode=1;}
 }
 if(import.meta.main)await main();

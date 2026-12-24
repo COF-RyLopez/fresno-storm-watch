@@ -170,6 +170,9 @@ group assignments and two-account acceptance remain pending.
 For a manual reservoir refresh/deployment: Actions -> Verify and deploy Storm
 Watch -> Run workflow -> main. Normal collection targets 15-minute intervals;
 GitHub scheduling can be delayed. Check source and collection times in the app.
+A failed collection step never stops the deploy: scripts/keep-published.mjs puts back
+the last published copy with its original dates, and the run lists what failed. A new
+collection step needs an id, continue-on-error, a time limit and a FEEDS entry there.
 
 CLASSIC SETUP (LEGACY)
 Open site/setup.html for the complete GitHub and optional ArcGIS sign-in guide.

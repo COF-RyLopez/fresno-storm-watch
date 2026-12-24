@@ -125,4 +125,5 @@ if __name__ == "__main__":
             OUTPUT.mkdir(parents=True, exist_ok=True)
             previous.write_text(json.dumps({"schemaVersion": 1, "error": f"MRMS collection failed: {type(error).__name__}",
                                 "generatedAt": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
-        print(f"::warning title=MRMS feed unavailable::{type(error).__name__}; the app will hide observed rainfall")
+        print(f"::warning title=MRMS feed unavailable::{type(error).__name__}; the last published hours are kept if there are any")
+        raise SystemExit(1)
