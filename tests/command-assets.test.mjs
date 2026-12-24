@@ -23,8 +23,11 @@ const facilityMetadata = {
 };
 const facilityAttributes = {OBJECTID: 1, [facility.fields.id]: 'private-original-id', [facility.fields.name]: 'Exercise facility'};
 const pumpSpec = DRAINAGE_LAYERS.find(row => row.kind === 'pump');
-const testPump = drainageRecord(pumpSpec, {attributes: {OBJECTID: 941, DA: 'Exercise pump', SUBTYPE: 1}, geometry: {x: -119.5, y: 36.5}}, 'OBJECTID');
+// 14 digits: longer than a millisecond timestamp (13) or any run in a UUID (12), so finding it can only mean a leak.
+const privatePumpId = 94127358206417;
+const testPump = drainageRecord(pumpSpec, {attributes: {OBJECTID: privatePumpId, DA: 'Exercise pump', SUBTYPE: 1}, geometry: {x: -119.5, y: 36.5}}, 'OBJECTID');
 const copy = await preparePumpCopy([testPump]);
+assert.ok(JSON.stringify(copy).includes(privatePumpId), 'the source must carry the private number for the leak check to mean anything');
 const fakeResponse = (url, query) => {
   if (url === facility.url) return {layers: [{id: 0, name: 'Facilities'}]};
   if (url === facility.url + '/0') return facilityMetadata;
@@ -62,10 +65,7 @@ test('authorized sites are opt-in, county AGOL only, private, opaque and read-on
   const opaqueId = /^authorized-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   assert.ok(assets.state.concerns.every(row => row.private && opaqueId.test(row.id) && !row.links.length));
   assert.ok(assets.state.features.every(feature => feature.properties.private));
-  // A random opaque UUID can legitimately contain 941; inspect source leakage outside those IDs.
-  const withoutOpaqueIds = JSON.stringify(assets.state, (_key, value) =>
-    typeof value === 'string' && opaqueId.test(value) ? 'opaque-id' : value);
-  assert.doesNotMatch(withoutOpaqueIds, /private-original-id|941|offline-test-token/);
+  assert.doesNotMatch(JSON.stringify(assets.state), new RegExp(`private-original-id|${privatePumpId}|offline-test-token`));
   const ids = assets.state.concerns.map(row => row.id);
   await assets.load(county);
   assert.deepEqual(assets.state.concerns.map(row => row.id), ids);

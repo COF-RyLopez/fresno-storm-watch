@@ -70,7 +70,8 @@ test('one failed source is explicitly unassessed, while closing or expiry reject
 });
 test('map symbols distinguish pipes, inlets, outfalls and classification; clearing removes all graphics',()=>{
   const layers=[],map=createDrainageDetailMap({GraphicsLayer,Graphic,registerLayer:(key,l)=>layers.push({key,l}),setLayerEligibility(){},focusGeometry(){}});
-  map.set([drainageDetailRecord(spec,feature(),'OBJECTID'),drainageDetailRecord(outfall,feature(outfall,2,{SUBTYPE:null}),'OBJECTID'),drainageDetailRecord(inlet,feature(inlet,3,{AS_BUILT:'2027'}),'OBJECTID')]);
+  const nextYear=String(new Date().getFullYear()+1); // planned means dated after this year, whenever the test runs
+  map.set([drainageDetailRecord(spec,feature(),'OBJECTID'),drainageDetailRecord(outfall,feature(outfall,2,{SUBTYPE:null}),'OBJECTID'),drainageDetailRecord(inlet,feature(inlet,3,{AS_BUILT:nextYear}),'OBJECTID')]);
   assert.equal(layers[0].l.graphics[0].symbol.type,'cim');assert.equal(layers[1].l.graphics[0].symbol.style,'diamond');assert.equal(layers[2].l.graphics[0].symbol.style,'square');
   map.clear();assert(layers.every(({l})=>l.graphics.length===0));
 });
