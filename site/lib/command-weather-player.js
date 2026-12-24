@@ -8,7 +8,7 @@ import {createWeatherFrameCache} from './weather-frame-cache.js';
  */
 export function createForecastPlayback({frames,load,render,validate=async()=>{},changed=()=>{},available=()=>true,
   reducedMotion=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-  dwell=1800,firstPlayable=0,schedule=setTimeout,cancel=clearTimeout}) {
+  dwell=1800,firstPlayable=0,startAt=firstPlayable,schedule=setTimeout,cancel=clearTimeout}) {
   const cache=createWeatherFrameCache(3);
   let generation=0,selectionVersion=0,index=-1,playing=false,destroyed=false,timer,presenting;
   const report=(status,error)=>changed({status,error,playing,index,count:frames.length});
@@ -60,7 +60,7 @@ export function createForecastPlayback({frames,load,render,validate=async()=>{},
       pause();const run=generation;playing=true;report('buffering');
       // Pause may finish one in-flight visual transition. Resume from its committed frame.
       if(presenting){try{await presenting;}catch{/* show owns presentation errors. */}if(!valid(run)||!playing)return false;}
-      if(index<firstPlayable||index>=frames.length-1){if(!await show(firstPlayable,run)){if(valid(run))playing=false;return false;}}
+      if(index<firstPlayable||index>=frames.length-1){if(!await show(startAt,run)){if(valid(run))playing=false;return false;}}
       return prepare(run);
     },
     pause,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {countyEcho,echoNote,radarAnswer,rainAnswer,gustAnswer,snowAnswer,shortTime,shortPlace,gustPlaces,rainPlaces} from '../site/lib/weather-answers.js';
+import {countyEcho,echoNote,radarAnswer,rainAnswer,gustAnswer,snowAnswer,shortTime,shortPlace,gustPlaces,rainPlaces,skyNote,skyAnswer,countyRainNote} from '../site/lib/weather-answers.js';
 import {quietGauge} from '../site/lib/command-gauge.js';
 import {RAIN_BANDS} from '../site/lib/rain-presentation.js';
 import {createWeatherAnswers,openOptions,CARDS} from '../command/src/weather-answers.ts';
@@ -72,13 +72,13 @@ test('gauges with news keep their cards',()=>{
 test('cards: a failed source leaves the others, a tap opens the answer at its time, a second tap closes it',async()=>{
  await withGlobals({document:{createElement:tag=>new FakeElement(tag)}},async()=>{
   const host=new FakeElement(),snowViews=new FakeElement(),opened=[];let closed=0;
-  const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
+  const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadSkyAnswer:async()=>({state:'none',headline:'Clear to 7 PM',detail:'d',at:null}),loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
    snowAnswer:()=>({state:'none',headline:'No snow expected',detail:'d',at:null}),unavailable:()=>({state:'gap',headline:'Not available',detail:'d',at:null})};
   const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:source,host,snowViews,
    open:(...a)=>opened.push(a),close:()=>closed++,county:Promise.resolve({}),schedule:()=>0});
   await ui.refresh();
   const state=()=>Object.fromEntries(host.children.map(c=>[c.dataset.answer,c.dataset.state]));
-  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'none',clouds:'open',snow:'none'});
+  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'none',clouds:'none',snow:'none'});
   host.children[0].onclick();assert.deepEqual(opened,[['rain',{at:5,autoplay:true}]]);
   ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,true);
   host.children[0].onclick();assert.equal(closed,1);
@@ -89,6 +89,8 @@ test('cards: a failed source leaves the others, a tap opens the answer at its ti
  assert.deepEqual(openOptions(card('wind'),{state:'expected',at:9}),{at:9,autoplay:false});
  assert.deepEqual(openOptions(card('rain'),{state:'none',at:null}),{},'dry frames are not played through');
  assert.deepEqual(openOptions(card('radar')),{autoplay:true});
+ assert.deepEqual(openOptions(card('clouds'),{state:'none',at:null}),{},'a clear sky is not played through');
+ assert.equal(openOptions(card('clouds'),{state:'expected',at:9}).autoplay,true);
 });
 
 test('radar: share of the county with rain-strength echoes; a few stray pixels are not called rain',()=>{
@@ -102,4 +104,23 @@ test('radar: share of the county with rain-strength echoes; a few stray pixels a
  assert.equal(radarAnswer(read(px(120,[0,200,0])),now-5*60000,now).detail,'About 12% of the county, 9:55 AM');
  assert.equal(radarAnswer({kind:'none'},now,now).headline,'Nothing on radar');
  assert.equal(radarAnswer({kind:'none'},now-2*H,now).state,'gap','an old empty scan is not an answer');
+});
+
+test('clouds: an empty map is called clear only when the forecast says so',()=>{
+ const run=skies=>({frames:skies.map((sky,i)=>({valid:now+i*H,sky}))}),clear={cloud:0,fog:0};
+ assert.equal(skyNote(clear),'clear over the county');assert.equal(skyNote({cloud:.05,fog:0}),'mostly clear over the county');
+ assert.equal(skyNote({cloud:.6,fog:0}),'clouds over about 60% of the county');assert.equal(skyNote({cloud:.6,fog:.18}),'fog over about 18% of the county');
+ for(const unknown of [undefined,null,{},{cloud:0},{cloud:null,fog:0}])assert.equal(skyNote(unknown),'','unknown is not clear');
+ const none=skyAnswer(run([clear,clear,clear]),now);
+ assert.equal(none.state,'none');assert.match(none.headline,/^Clear to /);
+ const later=skyAnswer(run([clear,clear,{cloud:.5,fog:.2}]),now);
+ assert.equal(later.at,now+2*H);assert.match(later.headline,/^Fog by /);assert.match(later.detail,/about 20%/);
+ assert.equal(skyAnswer(run([{cloud:.5,fog:0},clear]),now).headline,'Clouds now');
+ assert.equal(skyAnswer(run([clear,undefined]),now).state,'gap','one unread hour cannot be promised clear');
+ assert.equal(skyAnswer(run([]),now).state,'gap');
+});
+test('rain: a picture that paints nothing in the county says so; any real patch does not',()=>{
+ const px=(painted,total)=>Uint8ClampedArray.from(Array.from({length:total},(_,i)=>[1,1,1,i<painted?65:0]).flat());
+ assert.equal(countyRainNote(px(0,1000),1000),'none mapped over the county');
+ assert.equal(countyRainNote(px(20,1000),1000),'');assert.equal(countyRainNote(px(0,0),0),'','no county, no claim');
 });

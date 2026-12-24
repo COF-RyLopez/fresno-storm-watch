@@ -76,7 +76,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
   let rainPreparation: AbortController | undefined;
   let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
-  let snowDraw: (()=>void) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
+  let snowDraw: (()=>void | Promise<boolean | undefined>) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
+  /** False only when the newest snow picture could not be shown; one replaced or hidden meanwhile is not a failure. */
+  let snowTurn = 0;
+  const drawSnow = async () => { const turn = ++snowTurn, shown = await snowDraw?.(); return shown !== false || weatherSuspended || turn !== snowTurn; };
   /** Numbers at the nine named places, for the frame on screen. */
   let placePoints: any[] = [], places: Promise<any[]> | undefined;
   const loadPlaces = async () => (places ??= moduleAt("weather-answers").then(m => m.loadPlaces(AbortSignal.timeout(15000)))
@@ -161,9 +164,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           const snow = await source.loadSnowCover(request.signal);
           if (!active()) return;
           snowDraw = () => {
-            if (!weatherSuspended && active()) getMap()?.snowCover(snow);
+            if (!weatherSuspended && active()) return getMap()?.snowCover(snow);
           };
-          snowDraw();
+          // Say it is there once it is on the map, not once it has arrived.
+          if (!await drawSnow()) throw Error("Snow cover could not be displayed");
+          if (!active()) return;
           info.textContent = "Snow cover · source file " + date(snow.fileTime);
           colors([{ label: "Mapped snow", color: "#eef8ff" }]);
         } else {
@@ -276,6 +281,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       const entry = snapshot?.days.find((d: any) => String(d.valid) === dayPicker.value);
       if (!snapshot || !entry) return;
       const { coordinates, legend, stale } = snapshot, turn = ++drawing, change = view.value === "change";
+      info.textContent = "Loading…";
       const when = change ? localForecastTime.formatRange(entry.valid - 24 * 3600000, entry.valid) : localForecastTime.format(entry.valid);
       const file = change ? entry.change : entry.water;
       if (!file) { clear("No 24-hour change for this day · the day before is missing from NOAA"); return; }
@@ -284,14 +290,15 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         if (!active() || turn !== drawing) return;
         snowDraw = () => {
           if (weatherSuspended || !active()) return;
-          void getMap()?.snowfall(image);
           getMap()?.snowPoints(source.snowpackPoints(entry, change ? "change" : "water"));
+          return getMap()?.snowfall(image);
         };
-        snowDraw();
-        info.textContent = (change ? "Estimated snow depth change · " : "Estimated water held in snow · ") + when +
-          (stale ? " · Old: NOAA has not posted a newer day" : "") +
-          ` · Snow water ${change ? "change" : "total"}: ` + source.snowpackSummary(entry, change ? "change" : "water");
-        $("weather-issued").textContent = "NOAA SNODAS · latest day " + localForecastTime.format(snapshot.days.at(-1)!.valid);
+        if (!await drawSnow()) throw Error("Snowpack picture could not be displayed");
+        if (!active() || turn !== drawing) return;
+        // One short line in the strip. The watershed totals are on the map, and in full in Details with the exact period.
+        info.textContent = (change ? "Snow depth change" : "Water held in snow") + (stale ? " · Old estimate" : "") + " · to " + stripTime.format(entry.valid).replace(",","");
+        $("weather-issued").textContent = (change ? "Estimated change · " : "Estimated total · ") + when + (stale ? " · NOAA has not posted a newer day" : "") +
+          ` · Snow water ${change ? "change" : "total"}: ` + source.snowpackSummary(entry, change ? "change" : "water") + " · NOAA SNODAS, latest day " + localForecastTime.format(snapshot.days.at(-1)!.valid);
         colors(change ? legend.change : legend.water, change ? "Snow depth change · inches" : "Water in the snow · inches", "Clear where there is no snow or no estimate");
       } catch {
         if (active() && turn === drawing) clear("Snowpack map unavailable for this day");
@@ -352,7 +359,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (weatherMode === "rain" && drainRainRefresh?.()) return;
     if (weatherMode === "clouds") cloudView?.resume();
     if (resumeFrame?.(weatherMode === "rain")) return;
-    snowDraw?.();
+    void drawSnow();
     gustDraw?.();
     if (weatherMode === "rain" && lastRain) {
       if (lastRain.cycle.end > Date.now()) {void getMap()?.rain(lastRain); if (placePoints.length) getMap()?.gustPoints(placePoints);}
@@ -423,7 +430,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if(note)box.append(el('small',note));
   }
 
-  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0}: {
+  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable}: {
     frames: Frame[]; picker: HTMLInputElement | HTMLSelectElement; key(frame: Frame): string;
     load(frame: Frame, signal: AbortSignal): Promise<Value>;
     render(value: Value, frame: Frame, index: number): void | Promise<void>;
@@ -431,7 +438,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     epoch: number; autoplay?: boolean; onError?: () => void;
     onSettled?: () => void;
     onRequested?: (frame: Frame) => void;
-    firstPlayable?: number;
+    firstPlayable?: number; startAt?: number;
   }) {
     forecastPlayer?.destroy();
     let requestedIndex = frames.findIndex(frame => key(frame) === picker.value), renderedIndex = -1;
@@ -464,7 +471,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const previous=stepButton('Previous forecast frame','chevron-left',-1),next=stepButton('Next forecast frame','chevron-right',1);
     const status = el("span", undefined, "forecast-playback-status");
     status.setAttribute("role", "status");
-    const player = createForecastPlayback({frames,load,validate,firstPlayable,
+    const player = createForecastPlayback({frames,load,validate,firstPlayable,startAt,
       available: () => epoch === weatherEpoch && !weatherSuspended && visible(),
       changed: ({playing,status: phase,index}: any) => {
         if (epoch !== weatherEpoch) return;
@@ -607,6 +614,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const active = () => !destroyed && epoch === weatherEpoch;
     let updating = false, queued = false;
     let desiredWindow = at === undefined ? currentRainWindow : null;
+    const rainStart = at; // Play from the overview begins with the rain the card named, not with dry hours
     const sourceKey = () => JSON.stringify(precipitationTimeline(getTimeline(),Date.now()).windows
       .map((w: NonNullable<typeof currentRainWindow>) => [w.layer,w.issue,w.start,w.end]));
     let knownSourceKey = sourceKey();
@@ -674,12 +682,15 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         controls.replaceChildren(choose);
         const frames = [...(!advisory?[{layer:"",start:0,end:0}]:[]),...windows];
         await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
+          startAt:advisory?0:Math.max(1,rainStart===undefined?1:frames.findIndex((w: any)=>w.layer!==""&&w.end>rainStart)),
           load:async(w: any,signal: AbortSignal)=>{
             const rain: any = await currentDelivery.load(w.layer===""?null:w,signal);
             if (!rain.blob) return widen("rain", rain);
             try {
               const [sites, answers] = await Promise.all([loadPlaces(), moduleAt("weather-answers")]);
-              return {...await widen("rain", rain), points: answers.rainPlaces(sites, rain, await answers.rainPixels(rain.blob), source.rainLegend, localForecastTime.formatRange(rain.cycle.start,rain.cycle.end))};
+              // The picture never waits on the note: it joins the title when the county outline is there to read against.
+              const note = Promise.resolve(county).then(shape => shape ? answers.readCountyRain(rain, shape) : "").catch(() => "");
+              return {...await widen("rain", rain), note, points: answers.rainPlaces(sites, rain, await answers.rainPixels(rain.blob), source.rainLegend, localForecastTime.formatRange(rain.cycle.start,rain.cycle.end))};
             } catch { return rain; } // the map still shows the rain without numbers
           },
           validate:(rain: any,w: any)=>currentDelivery.validate(rain,w.layer===""?null:w,request.signal),
@@ -696,7 +707,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             currentRainWindow = w.layer===""?null:w;
             lastRain=rain;
             drawPlaces(rain.points ?? []);
-            info.textContent=`${rain.cycle.hours}-hour rain · ${stripRange(rain.cycle.start,rain.cycle.end)}${rain.legend.length?'':' · none mapped'}${previousWindow&&!retained?' · Previous window no longer published':''}`;
+            const title=(note: string)=>{info.textContent=`${rain.cycle.hours}-hour rain · ${stripRange(rain.cycle.start,rain.cycle.end)}${!rain.legend.length?' · none mapped':note&&` · ${note}`}${previousWindow&&!retained?' · Previous window no longer published':''}`;};
+            title("");
+            void rain.note?.then((note: string)=>{if(note&&currentRequest()&&lastRain===rain)title(note);});
             $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}${rain.wide ? ` · GFS run ${localForecastTime.format(rain.wideRun)}` : ''}`;
             colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '));
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
@@ -726,7 +739,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
    *  (a ray-marched volume on the 3D county scene, a custom layer on MapLibre). */
   async function showClouds(epoch: number, autoplay = false) {
     if (!cloudView) {
-      const mod = await moduleAt("watch-forecast-cloud-ui");
+      const [mod, answers] = await Promise.all([moduleAt("watch-forecast-cloud-ui"), moduleAt("weather-answers")]);
       if (destroyed || epoch !== weatherEpoch) return;
       cloudView = mod.installForecastClouds({
         // The map can be rebuilt (3D failure falls back to MapLibre), so look it up on every call.
@@ -734,7 +747,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           forecastClouds: (volume: any, onFailure?: () => void, options?: any) => getMap()?.forecastClouds(volume, undefined, onFailure, options),
           forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
         },
-        info: $("weather-time"), items: $("weather-source"), source: link, visible,
+        info: $("weather-time"), items: $("weather-source"), source: link, visible, describe: answers.skyNote,
       });
     }
     $("weather-controls").append(cloudView.controls);

@@ -38,3 +38,13 @@ test('cloud slots stay below the first radar slot regardless of slot order',()=>
   assert.equal(weatherLayerBefore(map,'watch-regional-radar','roads'),'roads');
  }
 });
+
+test('a picture is announced again once it is opaque, so terrain redraws it without the map being moved',async()=>{
+ const h=harness(),redrawn=[];const add=h.map.addSource;
+ h.map.addSource=(id,value)=>{add(id,value);h.sources.get(id).setCoordinates=c=>redrawn.push([id,c,h.layers.get(id).paint['raster-opacity']]);};
+ const first=h.raster.set(h.image,{'raster-opacity':.4});h.ready();await first;
+ assert.deepEqual(redrawn,[['rain-0',h.image.coordinates,.4]]);
+ const second=h.raster.set(h.image,{'raster-opacity':.4});h.ready();await second;
+ assert.deepEqual(redrawn.slice(1).map(([id,,opacity])=>[id,opacity]),[['rain-1',.4],['rain-0',0]],'and the one it replaced is cleared');
+ h.raster.destroy();
+});

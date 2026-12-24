@@ -68,6 +68,7 @@ Done in PR #165 for desktops. Still needed before calling it accepted:
 
 - [ ] Snapshot image of the 3D view in briefings (today the camera is captured, not the picture)
 - [x] Wide weather view, Pacific to Midwest: GFS rain and wind around the local forecasts, national snow grid and radar, coast and border backdrop (branch `feat/wide-weather`; see `command-weather-layout.md`)
+- [x] Third phone recording: snow pictures that waited for a touch, tile banner, clear-sky and no-rain wording, stronger light rain, labelled way back (branch `fix/phone-weather-clarity`)
 - [ ] Wide view on a real iPhone: frame rate, and pinching out in 3D
 - [x] HRRR forecast cloud volume: "Forecast clouds" in Command's Weather picker, ray-marched on the county scene (MapLibre keeps its own layer), with classic Watch's hour player (PR to follow this branch, `feat/command-3d-forecast-clouds`)
 - [x] Raw KHNX radar samples (`radar`): dropped on the 3D map on purpose; the KHNX reflectivity volume shows the same scan. Stays a no-op

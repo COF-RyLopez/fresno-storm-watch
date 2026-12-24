@@ -19,6 +19,8 @@ export interface TerrainOptions {
   container: string | HTMLElement;
   onSelect: (record: {id?: string; [key: string]: unknown}) => void;
   onError: (error: unknown) => void;
+  /** Something is missing from the map background, in words for the person looking at it; null once it is whole again. */
+  onNotice?: (notice: {kind: "tiles" | "context"; text: string} | null) => void;
   onCamera?: (camera: Camera) => void;
   onInspect?: (value: {name?:string;readout:string}) => void;
 }
@@ -35,6 +37,8 @@ export interface PlaybackOptions<Frame = unknown, Value = unknown> {
   reducedMotion?: () => boolean;
   dwell?: number;
   firstPlayable?: number;
+  /** Where Play begins from the overview or the end; the first playable frame when left out. */
+  startAt?: number;
   schedule?: typeof setTimeout;
   cancel?: typeof clearTimeout;
 }

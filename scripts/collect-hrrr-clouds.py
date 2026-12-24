@@ -34,6 +34,8 @@ CHANNELS = ("cloud", "rain", "snow")
 SHAPE = (len(CENTERS), 96, 104)
 HEIGHT = 16_000
 RADIUS = 6378137
+CLOUD_PATH = 1.  # g/m2 overhead
+FOG_WATER = .017  # g/m3 at the ground
 BOUNDS = (-121.5, 35.5, -117.7, 38.65)
 HOURS = range(1, 13)
 MAX_MESSAGE = 6_000_000
@@ -136,6 +138,35 @@ def water_volumes(fields: dict) -> np.ndarray:
     return np.minimum(cells, 252).astype("uint8")
 
 
+def county_mask(grid: tuple[np.ndarray, np.ndarray], geoid: str = "06019") -> np.ndarray:
+    """Output cells whose centre is inside the county outline the maps draw (even-odd rule over its rings)."""
+    features = json.loads((OUTPUT.parent / "counties.geojson").read_text(encoding="utf-8"))["features"]
+    shape = next(f["geometry"] for f in features if f["properties"]["GEOID"] == geoid)
+    rings = shape["coordinates"] if shape["type"] == "Polygon" else [r for part in shape["coordinates"] for r in part]
+    x, y = np.degrees(grid[0] / RADIUS), np.degrees(np.arctan(np.sinh(grid[1] / RADIUS)))
+    inside = np.zeros(x.shape, dtype=bool)
+    for ring in rings:
+        points = np.asarray(ring, dtype=float)[:, :2]
+        for (x1, y1), (x2, y2) in zip(points[:-1], points[1:]):
+            if y1 != y2:
+                inside ^= ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
+    if not inside.any():
+        raise ValueError("County outline is outside the cloud grid")
+    return inside
+
+
+def sky_summary(fields: dict, county: np.ndarray) -> dict:
+    """Shares of the county with cloud overhead, and with fog (cloud at the lowest model level), so a map with nothing on
+    it can be called clear. CLOUD_PATH is thin but visible cloud; FOG_WATER cuts visibility to about 1 km (Kunkel 1984)."""
+    heights = np.stack([fields["HGT", level] for level in LEVEL_NAMES])
+    water = np.stack([fields["CLMR", level] + CLOUD_ICE_WEIGHT * fields["CIMIXR", level] for level in LEVEL_NAMES])
+    mass = 1000 * air_density(heights) * np.maximum(water, 0)
+    path = ((mass[1:] + mass[:-1]) / 2 * np.diff(heights, axis=0)).sum(axis=0)
+    ground = 1000 * air_density(heights[0]) * np.maximum(fields["CLMR", next(iter(LEVEL_NAMES))], 0)
+    return {"cloud": round(float((path[county] >= CLOUD_PATH).mean()), 3),
+            "fog": round(float((ground[county] >= FOG_WATER).mean()), 3)}
+
+
 def grid_relative_wind(data: bytes) -> bool:
     """Read the vector convention from GRIB2 Lambert grid template 3.30, octet 47."""
     offset = 16
@@ -197,7 +228,7 @@ class Sampler:
 
 
 def collect_frame(cycle: datetime, hour: int,
-                  grid: tuple[np.ndarray, np.ndarray], pool: ThreadPoolExecutor) -> dict:
+                  grid: tuple[np.ndarray, np.ndarray], pool: ThreadPoolExecutor, county: np.ndarray) -> dict:
     url, ranges = download(cycle, hour)
     valid = cycle + timedelta(hours=hour)
     first = read(url, MAX_MESSAGE, ranges["HGT", "surface"])
@@ -241,7 +272,7 @@ def collect_frame(cycle: datetime, hour: int,
     (OUTPUT / name).write_bytes(body)
     LOG.info("HRRR %s +%dh, %s bytes, %s occupied cells", cycle, hour, len(body), np.count_nonzero(cells))
     return {"file": name, "sha256": checksum, "bytes": len(body), "lead": hour,
-            "valid": valid.isoformat(), "wind": bool(wind)}
+            "valid": valid.isoformat(), "wind": bool(wind), "sky": sky_summary(fields, county)}
 
 
 def save_manifest(manifest: dict) -> None:
@@ -280,6 +311,7 @@ def collect(reuse_url: str | None) -> None:
     cycle -= timedelta(hours=cycle.hour % 3)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     bounds, grid = region_grid()
+    county = county_mask(grid)
     previous = None
     if reuse_url:
         try:
@@ -290,14 +322,14 @@ def collect(reuse_url: str | None) -> None:
         for candidate in (cycle, cycle - timedelta(hours=3)):
             if (reuse_url and isinstance(previous, dict) and previous.get("run") == candidate.isoformat()
                     and previous.get("version") == OUTPUT_VERSION
-                    and all(frame.get("wind") for frame in previous.get("frames", ()))):
+                    and all(frame.get("wind") and frame.get("sky") for frame in previous.get("frames", ()))):
                 try:
                     reuse_snapshot(reuse_url, previous, candidate, bounds)
                     return
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     LOG.info("Prior HRRR cloud snapshot did not verify: %s", error)
             try:
-                frames = [collect_frame(candidate, hour, grid, pool) for hour in HOURS]
+                frames = [collect_frame(candidate, hour, grid, pool, county) for hour in HOURS]
                 break
             except (OSError, ValueError) as error:
                 LOG.info("HRRR run %s unavailable; checking the earlier run: %s", candidate, error)

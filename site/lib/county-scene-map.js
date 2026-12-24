@@ -804,9 +804,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const lons = out.map(p => p[0]), lats = out.map(p => p[1]);
       return [Math.max(-180, Math.min(...lons)), Math.max(-85, Math.min(...lats)), Math.min(180, Math.max(...lons)), Math.min(85, Math.max(...lats))];
     },
-    rain(image) { return setPair('rain', image, 0.55); },
+    rain(image) { return setPair('rain', image, 0.75); },
     gust(image) { setWind(image?.wind ? { ...image.wind, wide: image.wideWind ?? null } : null, 'gust'); return setPair('gust', image, 0.42, true); },
-    snowCover(image) { setRaster('snow-cover', image, 0.6, true); },
+    snowCover(image) { return setRaster('snow-cover', image, 0.6, true); },
     snowfall(image) { return setPair('snowfall', image, 0.65, true); },
     regionalRadar(image) { return setRaster('regional-radar', image, 0.65); },
     cloud(image) { setRaster('goes', image, 0.55); },

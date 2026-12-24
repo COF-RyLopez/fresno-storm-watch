@@ -4,12 +4,12 @@ import type { WeatherMode } from "./weather-controller.ts";
 /** The first questions people ask, answered before anything is opened. A card is also the way into that layer: one tap
  *  shows it on the map at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
 export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string }
-interface Card { id: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" }
+interface Card { id: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" | "sky" }
 export const CARDS: readonly Card[] = [
   { id: "rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
   { id: "wind", mode: "gust", question: "How windy?", icon: "wind", headline: "Checking…", detail: "NWS forecast", load: "gust" },
   { id: "radar", mode: "radar", question: "Raining now?", icon: "radar", headline: "Checking…", detail: "NWS radar", load: "radar" },
-  { id: "clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Clouds & fog", detail: "Watch the next 12 hours" },
+  { id: "clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Checking…", detail: "HRRR forecast", load: "sky" },
   { id: "snow", mode: "snow-forecast", question: "Snow coming?", icon: "snow", headline: "Checking…", detail: "NWS forecast", load: "snow" },
 ];
 export const SNOW_VIEWS: readonly [WeatherMode, string][] = [["snow-forecast", "Forecast"], ["snow-now", "On the ground"], ["snow-pack", "Snowpack"]];
@@ -20,7 +20,7 @@ const REFRESH = 15 * 60000;
  *  "None expected" opens the overview without playing through empty frames. */
 export function openOptions(card: Card, answer?: Answer) {
   if (!card.load || card.id === "radar") return { autoplay: true };
-  if (answer?.state === "expected" && answer.at !== null) return { at: answer.at, autoplay: card.id === "rain" };
+  if (answer?.state === "expected" && answer.at !== null) return { at: answer.at, autoplay: card.id === "rain" || card.id === "clouds" };
   return {};
 }
 
@@ -68,6 +68,7 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, c
         ["wind", () => source.loadGustAnswer(request.signal)],
         ["radar", async () => source.loadRadarAnswer(request.signal,
           await Promise.race([county, new Promise((_, fail) => setTimeout(() => fail(Error("County outline not loaded")), 25000))]))],
+        ["clouds", () => source.loadSkyAnswer(request.signal)],
         ["snow", async () => source.snowAnswer(await snow.loadSnowForecast(request.signal))],
       ] as [string, () => Promise<Answer>][]).map(async ([id, load]) => {
         // One source failing leaves the other answers up, and never leaves an old answer standing as if just checked.

@@ -138,22 +138,59 @@ export function countyEcho(pixels,area,ramp){
 const portion=share=>share<.01?'under 1%':`about ${Math.round(share*100)}%`;
 export const echoNote=echo=>echo.kind==='rain'?`rain over ${portion(echo.rain)} of the county`:echo.kind==='faint'?'faint echoes over the county':'nothing over the county';
 
-/** Cut a radar image to the county outline and read it. @param {any} image @param {any[]} ramp @param {any} shape GeoJSON geometry */
-export async function readCountyEcho(image,ramp,shape){
- if(!ramp.length)throw Error('Radar colour scale unavailable');
+/** Cut a map picture to the county outline. @param {any} image @param {any} shape GeoJSON geometry */
+async function cutToCounty(image,shape){
  const bitmap=await createImageBitmap(image.blob);
  const [[west,north],,[east,south]]=image.coordinates,y=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)),W=bitmap.width,H=bitmap.height;
  const px=(lon,lat)=>[(lon-west)/(east-west)*W,(y(north)-y(lat))/(y(north)-y(south))*H];
  const rings=shape.type==='Polygon'?shape.coordinates:shape.coordinates.flat(),points=rings.flat().map(p=>px(...p));
  const x0=Math.max(0,Math.floor(Math.min(...points.map(p=>p[0])))),y0=Math.max(0,Math.floor(Math.min(...points.map(p=>p[1]))));
  const w=Math.min(W,Math.ceil(Math.max(...points.map(p=>p[0]))))-x0,h=Math.min(H,Math.ceil(Math.max(...points.map(p=>p[1]))))-y0;
- if(!(w>0&&h>0))throw Error('Radar image does not cover the county');
+ if(!(w>0&&h>0))throw Error('Image does not cover the county');
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
  const g=canvas.getContext('2d',{willReadFrequently:true});
  g.beginPath();for(const ring of rings){ring.forEach((p,i)=>{const [a,b]=px(...p);i?g.lineTo(a-x0,b-y0):g.moveTo(a-x0,b-y0);});g.closePath();}
  g.fill('evenodd');const mask=g.getImageData(0,0,w,h).data;let area=0;for(let i=3;i<mask.length;i+=4)if(mask[i]>127)area++;
  g.globalCompositeOperation='source-in';g.drawImage(bitmap,-x0,-y0);bitmap.close?.();
- return countyEcho(g.getImageData(0,0,w,h).data,area,ramp);
+ return {pixels:g.getImageData(0,0,w,h).data,area};
+}
+/** @param {any} image @param {any[]} ramp @param {any} shape */
+export async function readCountyEcho(image,ramp,shape){
+ if(!ramp.length)throw Error('Radar colour scale unavailable');
+ const {pixels,area}=await cutToCounty(image,shape);
+ return countyEcho(pixels,area,ramp);
+}
+/** Whether a rain picture paints anything inside the county. Unpainted can be dry, under 0.01 in or missing, so the words
+ *  are about the map, not a promise of dry weather. @param {Uint8ClampedArray} pixels @param {number} area */
+export function countyRainNote(pixels,area){
+ let painted=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>20)painted++;
+ return area&&painted/area<SPECKLE?'none mapped over the county':'';
+}
+/** @param {any} rain @param {any} shape */
+export async function readCountyRain(rain,shape){const {pixels,area}=await cutToCounty(rain,shape);return countyRainNote(pixels,area);}
+
+const FOG_SHARE=.02,CLOUD_SHARE=.1;
+/** What the HRRR hour says about the sky over the county. `sky` holds shares of the county: any cloud overhead, and cloud at
+ *  the ground thick enough to cut visibility under about a kilometre. Null when the hour was collected without them. */
+export function skyNote(sky){
+ if(!Number.isFinite(sky?.cloud)||!Number.isFinite(sky?.fog))return '';
+ return sky.fog>=FOG_SHARE?`fog over ${portion(sky.fog)} of the county`:sky.cloud>=CLOUD_SHARE?`clouds over ${portion(sky.cloud)} of the county`
+  :sky.cloud>=SPECKLE?'mostly clear over the county':'clear over the county';
+}
+/** @param {any} catalog loadForecastClouds() */
+export function skyAnswer(catalog,now=Date.now()){
+ const hours=(catalog?.frames||[]).filter(f=>f.valid>now-HOUR/2);
+ if(!hours.length||hours.some(f=>!skyNote(f.sky)))return gap();
+ const until=`HRRR forecast to ${shortTime(hours.at(-1).valid,now)}`,most=(of)=>hours.reduce((a,b)=>b.sky[of]>a.sky[of]?b:a);
+ const when=f=>f.valid<=now+HOUR/2?'now':`by ${shortTime(f.valid,now)}`;
+ const fog=hours.find(f=>f.sky.fog>=FOG_SHARE),cloud=hours.find(f=>f.sky.cloud>=CLOUD_SHARE);
+ if(fog)return {state:'expected',headline:`Fog ${when(fog)}`,detail:`Up to ${portion(most('fog').sky.fog)} of the county · ${until}`,at:fog.valid};
+ if(cloud)return {state:'expected',headline:`Clouds ${when(cloud)}`,detail:`Up to ${portion(most('cloud').sky.cloud)} of the county · ${until}`,at:cloud.valid};
+ return {state:'none',headline:`${hours.some(f=>f.sky.cloud>=SPECKLE)?'Mostly clear':'Clear'} to ${shortTime(hours.at(-1).valid,now)}`,detail:'No fog in the HRRR forecast',at:null};
+}
+export async function loadSkyAnswer(signal){
+ const {loadForecastClouds}=await import('./forecast-cloud-data.js');
+ return skyAnswer(await loadForecastClouds(signal));
 }
 export function radarAnswer(echo,time,now=Date.now()){
  if(now-time>60*60000)return gap('No recent radar scan');
