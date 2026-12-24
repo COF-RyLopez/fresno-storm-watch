@@ -55,3 +55,14 @@ The legacy map inspection behavior remains available to callers that do not opt 
 - Independent review findings (stale reading after product switch, late empty-state overwrite and close focus) were reproduced in failing tests and corrected.
 
 Staff acceptance on their own phones and screen readers remains part of the pilot. Rollback is redeploying the prior app version; no data migration is involved.
+
+## Week ahead (2026-12-24)
+
+Ryan shared an NWS Hanford storm briefing that County OES passes on: "these are what we are trying to highlight in our app. Or at least give them a realtime data to work against."
+
+- **Week ahead?** is the sixth weather card. It opens a table over the map and leaves the current map layer alone. Nothing loads until it is opened; while open it refreshes every 15 minutes.
+- **Table:** 12 Fresno County places by six-hour block, for rain, snow, gusts, thunder and snow level. Values are the NWS Hanford grid cell at each place (`api.weather.gov/gridpoints`). Blocks are the forecast's own (00, 06, 12, 18 UTC). A missing value is a dash and withholds the total; it is never zero.
+- **Gusts** are the strongest in the block. NWS briefing tables show the block average, so the two will differ.
+- **Snow level** is the expected level. The last column counts only blocks with precipitation in the forecast.
+- **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC/CPC hazard areas for days 3 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
+- **Not covered:** best and worst case snow levels, chance of 47 mph gusts, and the briefing's 2 and 6 inch snow chances (WPC publishes 4, 8 and 12).

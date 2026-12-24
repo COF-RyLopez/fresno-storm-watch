@@ -4,6 +4,7 @@ import type { Bounds, Camera, TerrainMap } from "./module-contracts";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createWeatherAnswers } from "./weather-answers";
+import { createWeekAhead } from "./week-ahead";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
@@ -137,7 +138,9 @@ let countyLoaded: (shape: any) => void = () => {};
 const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 /** The person opened a weather question, so a selected alert is drawn as an outline under it. */
 let weatherAsked = false;
+const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const weatherAnswers = createWeatherAnswers({
+  openWeek: () => weekAhead.open(),
   moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.

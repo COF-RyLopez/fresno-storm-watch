@@ -24,9 +24,9 @@ export function openOptions(card: Card, answer?: Answer) {
   return {};
 }
 
-export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, county, schedule = setTimeout }: {
+export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, openWeek, county, schedule = setTimeout }: {
   county?: Promise<any>; moduleAt: ModuleLoader; host: HTMLElement; snowViews: HTMLElement;
-  open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; schedule?: typeof setTimeout;
+  open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; openWeek?(): void; schedule?: typeof setTimeout;
 }) {
   const request = new AbortController(), answers = new Map<string, Answer>();
   let mode: WeatherMode = "off", timer: ReturnType<typeof setTimeout> | undefined, loading = false;
@@ -43,7 +43,13 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, c
     node.onclick = () => { if (cardFor(mode) === card) close(); else open(card.mode, openOptions(card, answers.get(card.id))); };
     return { card, node, headline, detail };
   });
-  host.replaceChildren(...cards.map(c => c.node));
+  // Not a map layer: the seven-day table opens over the map and leaves the current layer alone.
+  const week = document.createElement("button") as HTMLButtonElement, weekIcon = document.createElement("span");
+  week.type = "button"; week.className = "answer-card"; week.dataset.answer = "week"; week.dataset.state = "open"; week.setAttribute("aria-haspopup", "dialog");
+  weekIcon.className = "answer-icon"; weekIcon.dataset.icon = "week"; weekIcon.setAttribute("aria-hidden", "true");
+  week.append(weekIcon, text("span", "Week ahead?", "answer-question"), text("strong", "7-day table", "answer-headline"), text("small", "Rain, snow, wind, thunder", "answer-detail"));
+  week.onclick = () => openWeek?.();
+  host.replaceChildren(...cards.map(c => c.node), ...(openWeek ? [week] : []));
   const views = SNOW_VIEWS.map(([value, name]) => {
     const node = text("button", name, "") as HTMLButtonElement;
     node.type = "button"; node.onclick = () => { if (mode !== value) open(value, {}); };

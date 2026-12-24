@@ -24,6 +24,7 @@ const exportsByModule = {
   "forecast-timeline": ["createForecastTimeline"],
   "sdk": ["loadCoreSdk"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
+  "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
   "watch-forecast-cloud-ui": ["installForecastClouds"],
   "watch-terrain-map": ["createWatchTerrain"],
