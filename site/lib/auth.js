@@ -1,12 +1,10 @@
 import { loadSdk } from './sdk.js';
-/** ArcGIS keeps the token per tab (sessionStorage) unless the person ticks "Keep me signed in", so a second tab (Map and EOC
- * side by side) started signed out. Tokens still stay per tab; only a non-secret flag is shared: a tab that opens while the
- * flag is set signs itself in through the County portal (no password while the portal session lasts), and signing out
- * anywhere clears the flag and signs out every open tab. */
-const SIGNED_IN='frog-county-signin',AUTO_TRIED='frog-county-signin-tried';
+/** Opening a page never sends anyone to the ArcGIS login; only pressing the sign-in button does. ArcGIS keeps the token per tab
+ * (sessionStorage) unless the person ticks "Keep me signed in", so each new tab asks for its own click. Tabs share only a
+ * non-secret flag: signing out anywhere clears it and signs out every open tab. The flag outlives the ArcGIS session, so it
+ * must never start a sign-in by itself. */
+const SIGNED_IN='frog-county-signin';
 const storage=(area,fn)=>{try{return fn(window[area]);}catch{return null;}};
-/** @returns {boolean} Whether this tab should try the portal on load: flag set and no attempt in the last 2 minutes (a cancel never loops). */
-export function shouldAutoSignIn(flag,tried,now=Date.now()){return flag==='1'&&!(now-Number(tried)<120000);}
 /** Shared PKCE sign-in. Private controllers clear memory before sign-out or expiry. */
 /** @param {any} config @param {boolean} exercise @param {(session: import("../../command/src/module-contracts.ts").CountySession | null) => void} [onChange] @param {{loadSdk?: typeof loadSdk}} [options] */
 export async function setupAuth(config,exercise,onChange=()=>{},{loadSdk:openSdk=loadSdk}={}) {
@@ -25,14 +23,12 @@ export async function setupAuth(config,exercise,onChange=()=>{},{loadSdk:openSdk
         await identity.checkSignInStatus(`${config.portalUrl}/sharing`);
         if(epoch!==generation)return false;
         if(!portal){const p=new Portal({url:config.portalUrl,authMode:'immediate'});await p.load();if(epoch!==generation)return false;portal=p;onChange({portal,username:p.user.username,getToken:async()=>{const c=identity.findCredential(`${config.portalUrl}/sharing`);if(!c?.token||c.expires<=Date.now())throw Error('County sign-in expired.');return c.token;}});}
-        status.textContent=`Signed in as ${portal.user.username}`;label('Sign out');storage('localStorage',s=>s.setItem(SIGNED_IN,'1'));storage('sessionStorage',s=>s.removeItem(AUTO_TRIED));return true;
+        status.textContent=`Signed in as ${portal.user.username}`;label('Sign out');storage('localStorage',s=>s.setItem(SIGNED_IN,'1'));return true;
       }catch{if(epoch===generation)clear('Sign-in required · private workspace cleared');return false;}finally{checking=null;}})();return checking;
     };
     const signOut=message=>{clear(message);identity.destroyCredentials();};
-    if(!await check()&&shouldAutoSignIn(storage('localStorage',s=>s.getItem(SIGNED_IN)),storage('sessionStorage',s=>s.getItem(AUTO_TRIED)))){
-      storage('sessionStorage',s=>s.setItem(AUTO_TRIED,String(Date.now())));status.textContent='Signing in with your County session…';
-      try{await identity.getCredential(`${config.portalUrl}/sharing`);await check();}catch{/* Cancelled or failed: the button stays available. */}
-    }
+    // Restores a session ArcGIS still holds or completes the return from its login; never redirects.
+    if(!await check())status.textContent='Not signed in · sign in for private work';
     button.removeAttribute('disabled');
     window.addEventListener('storage',e=>{if(e.key!==SIGNED_IN)return;
       if(!e.newValue&&portal)signOut('Signed out in another tab · private workspace cleared');
