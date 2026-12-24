@@ -54,12 +54,24 @@ test('deduplicates the same incident across providers using IRWIN identity, not 
   const result=await collectCommandContext({county,fetchImpl,now});
   assert.equal(result.burnScars.features.length,2); assert.match(result.warnings.join(' '),/duplicate/i);
 });
-test('a partial source failure rejects a new bundle; a valid previous bundle retains its timestamp',async()=>{
-  await assert.rejects(collectCommandContext({county,fetchImpl:fixtureFetch('YearToDate'),now}),/source failure/);
-  const previous=await collectCommandContext({county,fetchImpl:fixtureFetch(),now:now-3600000});
-  const result=await collectCommandContext({county,fetchImpl:fixtureFetch('YearToDate'),now,previous});
-  assert.equal(result.generatedAt,previous.generatedAt); assert.deepEqual(result.sources,previous.sources);
-  assert.match(result.warnings.join(' '),/retained|previous/i);
+test('one failed publisher keeps its own last good records and date; the others still refresh',async()=>{
+  await assert.rejects(collectCommandContext({county,fetchImpl:fixtureFetch('YearToDate'),now}),/source failure/,'nothing to retain on a first run');
+  const previous=await collectCommandContext({county,fetchImpl:fixtureFetch(),now:now-3600000}),before=structuredClone(previous);
+  for(const [failing,id] of [['YearToDate','nifc-2026'],['/ls/pwfdf/','usgs-postfire'],['California_Historic','calfire-frap'],['TIGERweb','census-places']]){
+    const result=await collectCommandContext({county,fetchImpl:fixtureFetch(failing),now,previous});
+    assert.equal(Date.parse(result.generatedAt),now);
+    for(const source of result.sources)assert.equal(Date.parse(source.checkedAt),source.id===id?now-3600000:now,`${failing}: ${source.id}`);
+    assert.deepEqual(result.burnScars,previous.burnScars);assert.deepEqual(result.cities,previous.cities);
+    assert.equal(result.warnings.length,1);assert.match(result.warnings[0],/unavailable; retained its records checked 2026-11-19T19/);
+  }
+  assert.deepEqual(previous,before,'the previous snapshot is not modified');
+});
+test('when what remains cannot be trusted, the whole previous snapshot is retained',async()=>{
+  const previous=await collectCommandContext({county,fetchImpl:fixtureFetch(),now:now-3600000}),base=fixtureFetch();
+  const fetchImpl=async(u,o)=>String(u)===SOURCES.calfire.url+'/query'?{ok:true,json:async()=>response([garnet])}:base(u,o);
+  const result=await collectCommandContext({county,fetchImpl,now,previous});
+  assert.equal(result.generatedAt,previous.generatedAt);assert.deepEqual(result.sources,previous.sources);
+  assert.match(result.warnings.join(' '),/Priority fire perimeter missing/);
 });
 test('rejects invalid stored bundle dates, duplicate features, and invalid geometry',async()=>{
   const result=await collectCommandContext({county,fetchImpl:fixtureFetch(),now});

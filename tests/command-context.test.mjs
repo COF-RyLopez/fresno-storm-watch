@@ -13,6 +13,15 @@ test('recent perimeters become reference records and never an invented current h
  assert.ok(rows[1].links.some(link=>link.url==='https://example.org/usgs'));
  assert.ok(rows[1].details.some(text=>text.includes('Jul 29, 2024')),'date-only assessment must not shift to prior local day');
 });
+test('a perimeter is dated by its own publisher check, not by when the file was written',()=>{
+ const data=fixture(),day=86400000,at=n=>new Date(now-n*day).toISOString(),shape=data.burnScars.features[0];
+ data.sources=[{id:'calfire-frap',url:'https://example.org/a',publisher:'CAL FIRE',checkedAt:at(0)},{id:'nifc-2026',url:'https://example.org/b',publisher:'NIFC',checkedAt:at(15)}];
+ data.burnScars.features=[['a','calfire-frap'],['b','nifc-2026']].map(([id,source])=>({...shape,properties:{...shape.properties,id:'burn-scar:'+id,source}}));
+ const [all,fresh,kept]=module.contextRecords(data,now);
+ assert.equal(fresh.time,now);assert.doesNotMatch(fresh.quality,/overdue/);
+ assert.equal(kept.time,now-15*day);assert.match(kept.quality,/overdue/);
+ assert.equal(all.time,now-15*day);assert.match(all.quality,/overdue/);
+});
 test('old copies and missing future context retain explicit limits rather than indicating no burn risk',()=>{
  const rows=module.contextRecords(fixture(),now+3*86400000);assert.match(rows[0].quality,/overdue/i);
  assert.throws(()=>module.contextRecords({...fixture(),generatedAt:new Date(now+86400000).toISOString()},now),/timestamp|future/i);

@@ -162,4 +162,5 @@ if __name__ == "__main__":
             OUTPUT.mkdir(parents=True, exist_ok=True)
             previous.write_text(json.dumps({"schemaVersion": 1, "error": f"HRRR collection failed: {type(error).__name__}",
                                 "generatedAt": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
-        print(f"::warning title=HRRR feed unavailable::{type(error).__name__}; the app will hide the unavailable HRRR field")
+        print(f"::warning title=HRRR feed unavailable::{type(error).__name__}; the last published run is kept if there is one")
+        raise SystemExit(1)

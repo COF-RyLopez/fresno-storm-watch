@@ -55,39 +55,69 @@ jobs:
           python3 -m venv work/goes-env
           work/goes-env/bin/python -m pip install --disable-pip-version-check -r scripts/goes-cloud-tops-requirements.txt
           work/goes-env/bin/python -m unittest discover -s tests -p 'test_goes_cloud_tops.py'
+      # A feed must never stop the deploy: every collection step has an id and continue-on-error, and keep-published.mjs
+      # puts back the last published copy of any that failed (tests/keep-published.test.mjs checks this file).
       - name: Collect public CDEC reservoir readings
+        id: reservoirs
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:reservoirs -- --published
       - name: Collect public WPC watershed timing and RISE outlet reports
+        id: watershed-timeline
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: node --use-system-ca scripts/collect-watershed-timeline.mjs
       - name: Collect public county sandbag references
+        id: sandbags
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:sandbags -- --published
       - name: Refresh public burn-perimeter and city-boundary references when daily check is due
+        id: command-context
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
         run: npm run collect:command-context -- --published
       - name: Collect public PG&E and SCE power records
+        id: power
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:power -- --published
       - name: Refresh public utility network references when daily check is due
+        id: power-network
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
         run: npm run collect:power-network -- --published
       - name: Collect public NWS wind and gust forecasts
+        id: wind
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:wind -- --published
       - name: Collect county Waze partner reports (skips without the secret; publishes only when WAZE_PUBLISH is 'true')
+        id: waze
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         env:
           WAZE_FEED_URL: ${{ secrets.WAZE_FEED_URL }}
           WAZE_PUBLISH: ${{ vars.WAZE_PUBLISH }}
         run: npm run collect:waze -- --published
       - name: Collect public CHP and Fresno Fire storm calls for service
+        id: calls
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:calls -- --published
       - name: Prepare regional public HRRR winds and gusts
+        id: hrrr
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         timeout-minutes: 8
         run: |
           python3 -m venv work/hrrr-env
@@ -95,6 +125,7 @@ jobs:
           work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_hrrr_collector.py'
           work/hrrr-env/bin/python scripts/collect-hrrr.py
       - name: Prepare regional public HRRR forecast cloud volumes
+        id: hrrr-clouds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 8
@@ -102,6 +133,7 @@ jobs:
           work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_hrrr_clouds.py'
           work/hrrr-env/bin/python scripts/collect-hrrr-clouds.py --reuse-published
       - name: Prepare NOAA GFS rain and wind for the wide weather view
+        id: gfs-wide
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 4
@@ -109,32 +141,27 @@ jobs:
           work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_gfs_wide.py'
           work/hrrr-env/bin/python scripts/collect-gfs-wide.py --reuse-published
       - name: Prepare regional public MRMS observed rainfall
+        id: mrms
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         timeout-minutes: 5
         run: |
           work/hrrr-env/bin/python -m unittest discover -s tests -p 'test_mrms_collector.py'
           work/hrrr-env/bin/python scripts/collect-mrms.py
       - name: Refresh Planning questions from public data when the daily rebuild is due
+        id: planning-questions
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         timeout-minutes: 5
         run: work/exposure-env/bin/python scripts/build-planning-questions.py --published
       - name: Collect public NWS and Dynamical river-area comparisons
+        id: comparisons
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: npm run collect:comparisons
-      - name: Collect shared public MapLibre and ArcGIS pilot inputs
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: npm run collect:map-pilot
-      - name: Prepare public recorded weather-delivery comparison
         continue-on-error: true
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        timeout-minutes: 3
-        run: |
-          if node --use-system-ca scripts/capture-weather-replay.mjs && node scripts/publish-weather-replay.mjs; then
-            echo "Published a verified public recording."
-          else
-            echo "::warning::Public WPC recording unavailable; retaining the dated public replay bundled with this release."
-          fi
+        timeout-minutes: 4
+        run: npm run collect:comparisons
       - name: Collect six-hour NWS snowfall grids
+        id: ndfd-snow
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 4
@@ -143,6 +170,7 @@ jobs:
           work/ndfd-env/bin/python -m pip install --disable-pip-version-check -r scripts/ndfd-snow-requirements.txt
           work/ndfd-env/bin/python scripts/collect-ndfd-snow.py
       - name: Prepare daily NOAA SNODAS Sierra snowpack (downloads only days not already published)
+        id: snodas
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 4
@@ -150,13 +178,22 @@ jobs:
           work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_snodas.py'
           work/ndfd-env/bin/python scripts/collect-snodas.py --reuse-published
       - name: Collect public NWS Hanford briefing
+        id: briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
         run: npm run collect:briefing -- --published
       - name: Collect public WPC rainfall-probability map images
+        id: probability
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
         run: npm run collect:probability
       - name: Render public briefing page previews
+        id: briefing-previews
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
         run: |
           python3 -m venv work/briefing-render-env
           work/briefing-render-env/bin/python -m pip install --disable-pip-version-check -r scripts/briefing-render-requirements.txt
@@ -164,29 +201,65 @@ jobs:
           work/briefing-render-env/bin/python -m unittest discover -s tests -p 'test_briefing_renderer.py'
           node --test tests/briefing.test.mjs tests/briefing-impacts.test.mjs tests/briefing-context.test.mjs
       - name: Write the public Google Map Tiles browser key (skipped until GOOGLE_MAP_TILES_KEY exists as a variable or secret)
+        id: google-tiles
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         env:
           # A browser key is public by design; Google Cloud API and website restrictions are what protect it.
           # Accepted from either a repository variable or a secret; a secret only keeps it out of run logs.
           GOOGLE_MAP_TILES_KEY: ${{ vars.GOOGLE_MAP_TILES_KEY || secrets.GOOGLE_MAP_TILES_KEY }}
         run: node -e "const k=(process.env.GOOGLE_MAP_TILES_KEY||'').trim();if(!k){console.log('No GOOGLE_MAP_TILES_KEY; 3D page uses Esri imagery.');process.exit(0)}if(!/^[A-Za-z0-9_-]{20,100}$/.test(k))throw new Error('GOOGLE_MAP_TILES_KEY is not an API key');require('fs').writeFileSync('site/data/google-tiles.json',JSON.stringify({key:k}));console.log('Google Map Tiles key written.')"
       - name: Collect recent NOAA GOES-18 cloud-top heights
+        id: cloud-tops
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        timeout-minutes: 3
         continue-on-error: true
+        timeout-minutes: 3
         run: work/goes-env/bin/python scripts/collect-goes-cloud-tops.py --reuse-url https://cof-rylopez.github.io/fresno-storm-watch/data/goes-cloud-tops/
       - name: Prepare experimental regional Hanford Zarr volumes
+        id: radar-volume
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        timeout-minutes: 3
         continue-on-error: true
+        timeout-minutes: 3
         run: node --use-system-ca scripts/collect-radar-volume.mjs
       - name: Prepare current public WPC rainfall for Command
+        id: prepared-rain
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 4
         run: |
           if ! node --use-system-ca scripts/collect-prepared-weather.mjs; then
             echo "::warning::Prepared rainfall unavailable; Command will use current publisher services."
+          fi
+      - name: Keep the last published copy of any feed that failed
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: node scripts/keep-published.mjs
+      - name: Collect shared public MapLibre and ArcGIS pilot inputs
+        id: map-pilot
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:map-pilot
+      - name: Keep the last published map bundle if it failed
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: node scripts/keep-published.mjs map-pilot
+      - name: Prepare public recorded weather-delivery comparison
+        id: weather-replay
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          if node --use-system-ca scripts/capture-weather-replay.mjs && node scripts/publish-weather-replay.mjs; then
+            echo "Published a verified public recording."
+          else
+            echo "::warning::Public WPC recording unavailable; retaining the dated public replay bundled with this release."
           fi
       - name: Configure Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

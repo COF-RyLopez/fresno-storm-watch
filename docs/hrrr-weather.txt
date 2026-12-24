@@ -62,6 +62,8 @@ python -m unittest discover -s tests -p test_hrrr_collector.py
 python scripts/collect-hrrr.py
 npm test
 npm run check
+If the collector fails it exits 1, and the workflow keeps the last published run
+(scripts/keep-published.mjs); the app hides wind older than its own age limit.
 The data/hrrr directory is generated and excluded from Git. GitHub Actions
 rebuilds it before upload. The optional-feed CLI boundary logs the actual
 exception and emits a workflow warning plus an explicit unavailable manifest

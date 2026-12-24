@@ -64,3 +64,4 @@ for(let i=0;i<WPC_INTERVALS.length;i+=3){
 const data={schemaVersion:1,generatedAt:new Date(now).toISOString(),windows,failed,riseOutlet:await riseTask};
 await writeAtomic(new URL('../site/data/watershed-timeline.json',import.meta.url),JSON.stringify(data,null,2)+'\n');
 console.log(`Collected ${windows.length} WPC intervals, ${failed.length} unavailable, ${data.riseOutlet?.length??0} RISE reports`);
+if(!windows.length&&failed.length)process.exitCode=1; // nothing usable: pages.yml keeps the last published copy
