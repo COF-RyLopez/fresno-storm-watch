@@ -1,25 +1,25 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-24T12:12:26.187Z",
+ "generatedAt": "2026-12-24T12:26:53.048Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
  "gauges": {
   "JAMC1": {
    "units": "ft",
-   "issues": 10,
+   "issues": 11,
    "peak72h": {
-    "issues": 10,
+    "issues": 11,
     "meanError": 1.83,
     "meanAbsError": 1.83,
     "meanTimingHours": 0,
-    "ranHigh": 10
+    "ranHigh": 11
    },
    "buckets": [
     {
      "fromHours": 0,
      "toHours": 24,
-     "issues": 10,
-     "pairs": 238,
+     "issues": 11,
+     "pairs": 262,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -29,19 +29,8 @@
     {
      "fromHours": 24,
      "toHours": 48,
-     "issues": 10,
-     "pairs": 240,
-     "meanError": 1.83,
-     "meanAbsError": 1.83,
-     "baselineMeanAbsError": 0,
-     "beatBaselineShare": 0,
-     "enough": true
-    },
-    {
-     "fromHours": 48,
-     "toHours": 72,
-     "issues": 10,
-     "pairs": 240,
+     "issues": 11,
+     "pairs": 264,
      "meanError": 1.831,
      "meanAbsError": 1.831,
      "baselineMeanAbsError": 0.001,
@@ -49,10 +38,21 @@
      "enough": true
     },
     {
+     "fromHours": 48,
+     "toHours": 72,
+     "issues": 11,
+     "pairs": 264,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0,
+     "beatBaselineShare": 0,
+     "enough": true
+    },
+    {
      "fromHours": 72,
      "toHours": 96,
-     "issues": 10,
-     "pairs": 240,
+     "issues": 11,
+     "pairs": 264,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -62,8 +62,8 @@
     {
      "fromHours": 96,
      "toHours": 120,
-     "issues": 10,
-     "pairs": 186,
+     "issues": 11,
+     "pairs": 206,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
