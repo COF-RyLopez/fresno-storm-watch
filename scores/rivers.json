@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-25T12:56:26.275Z",
+ "generatedAt": "2026-12-25T13:11:38.502Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
  "gauges": {
@@ -278,22 +278,22 @@
   },
   "LTDC1": {
    "units": "ft",
-   "issues": 11,
+   "issues": 12,
    "peak72h": {
-    "issues": 11,
-    "meanError": 3.655,
-    "meanAbsError": 3.655,
+    "issues": 12,
+    "meanError": 3.656,
+    "meanAbsError": 3.656,
     "meanTimingHours": 0,
-    "ranHigh": 11
+    "ranHigh": 12
    },
    "buckets": [
     {
      "fromHours": 0,
      "toHours": 24,
-     "issues": 11,
-     "pairs": 171,
-     "meanError": 3.655,
-     "meanAbsError": 3.655,
+     "issues": 12,
+     "pairs": 194,
+     "meanError": 3.657,
+     "meanAbsError": 3.657,
      "baselineMeanAbsError": 0.002,
      "beatBaselineShare": 0,
      "enough": true
@@ -301,10 +301,10 @@
     {
      "fromHours": 24,
      "toHours": 48,
-     "issues": 11,
-     "pairs": 185,
-     "meanError": 3.661,
-     "meanAbsError": 3.661,
+     "issues": 12,
+     "pairs": 208,
+     "meanError": 3.663,
+     "meanAbsError": 3.663,
      "baselineMeanAbsError": 0.006,
      "beatBaselineShare": 0,
      "enough": true
@@ -312,10 +312,10 @@
     {
      "fromHours": 48,
      "toHours": 72,
-     "issues": 11,
-     "pairs": 195,
-     "meanError": 3.666,
-     "meanAbsError": 3.666,
+     "issues": 12,
+     "pairs": 212,
+     "meanError": 3.667,
+     "meanAbsError": 3.667,
      "baselineMeanAbsError": 0.01,
      "beatBaselineShare": 0,
      "enough": true
@@ -323,10 +323,10 @@
     {
      "fromHours": 72,
      "toHours": 96,
-     "issues": 11,
-     "pairs": 206,
-     "meanError": 3.67,
-     "meanAbsError": 3.67,
+     "issues": 12,
+     "pairs": 220,
+     "meanError": 3.671,
+     "meanAbsError": 3.671,
      "baselineMeanAbsError": 0.013,
      "beatBaselineShare": 0,
      "enough": true
@@ -334,10 +334,10 @@
     {
      "fromHours": 96,
      "toHours": 120,
-     "issues": 11,
-     "pairs": 150,
-     "meanError": 3.674,
-     "meanAbsError": 3.674,
+     "issues": 12,
+     "pairs": 169,
+     "meanError": 3.676,
+     "meanAbsError": 3.676,
      "baselineMeanAbsError": 0.018,
      "beatBaselineShare": 0,
      "enough": true
