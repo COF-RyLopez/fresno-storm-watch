@@ -185,6 +185,14 @@ jobs:
         run: |
           work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_satellite_water.py'
           work/ndfd-env/bin/python scripts/collect-satellite-water.py --reuse-published
+      - name: Prepare ground saturation from the National Water Model and the NWS rain forecast
+        id: soil-saturation
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_soil_saturation.py'
+          work/ndfd-env/bin/python scripts/collect-soil-saturation.py
       - name: Collect public NWS Hanford briefing
         id: briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

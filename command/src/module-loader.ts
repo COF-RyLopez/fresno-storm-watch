@@ -24,6 +24,7 @@ const exportsByModule = {
   "forecast-timeline": ["createForecastTimeline"],
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
+  "soil-saturation": ["loadSoil", "loadSoilImage", "soilPoints", "soilFlagPoints", "soilTrends", "soilAnswer", "soilFlagSummary", "soakingAhead"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
