@@ -22,6 +22,7 @@ const exportsByModule = {
   "eoc-model": ["current"],
   "gfs-wide": ["createWideWeather"],
   "forecast-timeline": ["createForecastTimeline"],
+  "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],

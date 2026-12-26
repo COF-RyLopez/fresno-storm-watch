@@ -60,7 +60,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   const frame = createFrame(COUNTY_BOUNDS), k = frame.k;
 
   // ---------- state shown on the map ----------
-  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null, powerNetwork: null };
+  let records = empty, triggers = [], snowPts = [], gustPts = [], basin = null, context = { counties: [], cities: null, burnScars: null, floodZones: null, satelliteWater: null, powerNetwork: null };
   let contextKey, countiesRef, destroyed = false, overhead = false;
   const rasters = new Map(); // id -> {bitmap, coordinates, opacity}
   const RASTER_ORDER = ['snow-cover', 'goes', 'regional-radar', 'rain-wide', 'rain', 'gust-wide', 'gust', 'snowfall-wide', 'snowfall'];
@@ -100,7 +100,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       return;
     }
     // FEMA flood zones (planning reference) sit under every other outline. Cull to the canvas: thousands of polygons county-wide.
-    for (const f of context.floodZones?.features ?? []) {
+    // Satellite-observed water is drawn after them, so the two can be compared.
+    for (const f of [...context.floodZones?.features ?? [], ...context.satelliteWater?.features ?? []]) {
       const b = zoneBox(f), [ax, ay] = project(b[0], b[3]), [bx, by] = project(b[2], b[1]);
       if (bx < 0 || by < 0 || ax > level.canvasPx || ay > level.canvasPx) continue;
       const p = f.properties || {};
@@ -782,10 +783,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     restore(view, animate = false) { if (destroyed || !view) return; const [lon, lat] = view.center; fly(lon, lat, distanceFor(view.zoom, lat), view.pitch ?? 0, view.bearing ?? 0, animate ? 850 : 0); },
     resize() {},
     watershed(feature) { basin = feature || null; drape.invalidate(); },
-    context({ key, counties, cities, burnScars, floodZones = null, powerNetwork = null }) {
+    context({ key, counties, cities, burnScars, floodZones = null, satelliteWater = null, powerNetwork = null }) {
       if (destroyed || (key === contextKey && counties === countiesRef)) return;
       const powerChanged = powerNetwork !== context.powerNetwork;
-      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones, powerNetwork }; drape.invalidate();
+      contextKey = key; countiesRef = counties; context = { counties: counties || [], cities, burnScars, floodZones, satelliteWater, powerNetwork }; drape.invalidate();
       if (powerChanged) powerGlow.set(powerNetwork);
     },
     highlightTriggers(features) { triggers = features || []; rebuildMarkers(); drape.invalidate(); },
