@@ -30,6 +30,7 @@ export const FEEDS={
   'ndfd-snow':{index:'ndfd-snow/manifest.json',files:doc=>doc.frames.flatMap(f=>[{file:f.file},...(f.wideFile?[{file:f.wideFile}]:[])])},
   snodas:{index:'snodas/latest.json',files:doc=>doc.days.flatMap(d=>[d.change,d.water]).filter(Boolean).map(file=>({file}))},
   'satellite-water':{index:'satellite-water/latest.json'},
+  'soil-saturation':{index:'soil-saturation/latest.json',files:doc=>[...doc.days,...(doc.flag?[doc.flag]:[])].map(d=>({file:d.file}))},
   briefing:{index:'hanford-briefing.json',files:doc=>doc.document?[{file:'hanford-briefing-current.pdf',sha256:doc.document.sha256},
     ...(doc.document.previews??[]).map(p=>({file:p.path.replace(/^\.\/data\//,'')}))]:[]},
   probability:{index:'precip-probability.json',files:doc=>doc.records.map(r=>({file:r.file,sha256:r.sha256}))},

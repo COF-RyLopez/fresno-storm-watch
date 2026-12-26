@@ -74,12 +74,14 @@ test('cards: a failed source leaves the others, a tap opens the answer at its ti
   const host=new FakeElement(),snowViews=new FakeElement(),opened=[];let closed=0;
   const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadSkyAnswer:async()=>({state:'none',headline:'Clear to 7 PM',detail:'d',at:null}),loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
    snowAnswer:()=>({state:'none',headline:'No snow expected',detail:'d',at:null}),unavailable:()=>({state:'gap',headline:'Not available',detail:'d',at:null})};
-  const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:source,host,snowViews,
+  const soil={loadSoil:async()=>({}),soilAnswer:()=>({state:'expected',headline:'Very wet by Wed 10 PM',detail:'d',at:7})};
+  const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:name==='soil-saturation'?soil:source,host,snowViews,
    open:(...a)=>opened.push(a),close:()=>closed++,county:Promise.resolve({}),schedule:()=>0});
   await ui.refresh();
   const state=()=>Object.fromEntries(host.children.map(c=>[c.dataset.answer,c.dataset.state]));
-  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'none',clouds:'none',snow:'none'});
+  assert.deepEqual(state(),{rain:'expected',wind:'gap',radar:'none',clouds:'none',snow:'none',ground:'expected'});
   host.children[0].onclick();assert.deepEqual(opened,[['rain',{at:5,autoplay:true}]]);
+  host.children[5].onclick();assert.deepEqual(opened.pop(),['ground',{at:7}]);
   ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,true);
   host.children[0].onclick();assert.equal(closed,1);
   ui.mode('snow-pack');assert.equal(host.children[4].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,false);

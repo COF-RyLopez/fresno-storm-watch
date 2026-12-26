@@ -483,6 +483,31 @@ test('Sierra snowpack switches view and day, drops late images and clears when a
   assert.equal(last('snowfall'),null);assert.deepEqual(last('snowPoints'),[]);
 });
 
+test('ground saturation opens on marked rain or the day a card names, and clears when closed',async t=>{
+  const valid=Date.now()-2*3600000,soaked=valid+5*24*3600000,legend={wetness:[{label:'w',color:'#111111'}],flag:[{label:'f',color:'#222222'}]};
+  const days=[{valid,forecast:false,file:'now',wetPercent:2},{valid:soaked,forecast:true,file:'soaked',wetPercent:66}];
+  let flag={file:'flag',start:valid,end:soaked,issued:valid,first:valid,countyPercent:7};
+  const soil={SOIL_SOURCE:'https://example.test/nwm',soilTrends:()=>['Reedley: 63% full.'],soilFlagSummary:()=>'Rain on wet ground',
+    soilPoints:(s,d)=>['wet:'+d.file],soilFlagPoints:()=>['rain'],loadSoil:async()=>({valid,days,flag,legend,coordinates:[],stale:false}),loadSoilImage:async file=>({blob:file})};
+  const h=setup(t,async name=>name==='soil-saturation'?soil:snowNow);
+  const last=method=>h.calls.filter(([m])=>m===method).at(-1)[1];
+  await h.owner.select('ground');
+  assert.equal(last('snowfall').blob,'flag');assert.deepEqual(last('snowPoints'),['rain']);
+  const [view,day]=h.nodes.get('weather-controls').children[0].children;
+  assert.equal(day.hidden,true,'the marked rain covers all five days');
+  view.value='wetness';view.onchange();await flush();
+  assert.equal(last('snowfall').blob,'now');assert.equal(day.hidden,false);
+  await h.owner.select('ground',{at:soaked});
+  assert.equal(last('snowfall').blob,'soaked');assert.match(h.nodes.get('weather-time').textContent,/forecast/);
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last('snowfall'),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last('snowfall').blob,'soaked');
+  flag=null;await h.owner.select('ground');
+  assert.equal(last('snowfall').blob,'now');
+  h.nodes.get('weather-controls').children[0].children[0].value='flag';h.nodes.get('weather-controls').children[0].children[0].onchange();await flush();
+  assert.equal(last('snowfall'),null);assert.match(h.nodes.get('weather-time').textContent,/not checked/);
+  await h.owner.select('off');assert.deepEqual(last('snowPoints'),[]);
+});
+
 test('an answer opens the rain at its own period with place numbers, and closing clears both',async t=>{
  const now=Date.now(),base=Math.floor(now/(6*3600000))*6*3600000;
  const windows=[0,1,2,3].map(i=>({layer:14+i,issue:now-60000,start:base+i*6*3600000,end:base+(i+1)*6*3600000}));

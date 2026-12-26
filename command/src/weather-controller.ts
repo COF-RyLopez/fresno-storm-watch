@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast";
+export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","gust","radar","clouds","snow-now","snow-pack","snow-forecast"].includes(value);
+  ["off","rain","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -332,6 +332,94 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     await update();
   }
 
+  /** NOAA National Water Model: how wet the top 16 inches are against past winters, and where forecast rain meets wet ground. */
+  async function showGround(epoch: number, at?: number) {
+    const source = await moduleAt("soil-saturation");
+    if (destroyed || epoch !== weatherEpoch) return;
+    const info = $("weather-time"), controls = $("weather-controls");
+    const request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    const view = el("select") as HTMLSelectElement, dayPicker = el("select") as HTMLSelectElement;
+    view.setAttribute("aria-label", "Ground view");
+    view.append(new Option("How wet it is", "wetness"), new Option("Rain on wet ground", "flag"));
+    dayPicker.setAttribute("aria-label", "Ground estimate day");
+    let snapshot: Awaited<ReturnType<typeof source.loadSoil>> = null, drawing = 0, followNow = true;
+    const clear = (message: string) => {
+      snowDraw = null;
+      getMap()?.snowfall(null);
+      getMap()?.snowPoints([]);
+      $("weather-legend").hidden = true;
+      $("weather-issued").textContent = "";
+      info.textContent = message;
+    };
+    const draw = async () => {
+      if (!snapshot) return;
+      const { coordinates, legend, flag, days, stale } = snapshot, turn = ++drawing, rain = view.value === "flag";
+      const day = days.find((d: any) => String(d.valid) === dayPicker.value);
+      dayPicker.hidden = rain;
+      info.textContent = "Loading…";
+      if (rain && !flag) { clear("Rain on wet ground not checked · no current NWS rain forecast"); return; }
+      if (!rain && !day) { clear("No ground estimate for this day"); return; }
+      try {
+        const image = await source.loadSoilImage(rain ? flag!.file : day!.file, coordinates, request.signal);
+        if (!active() || turn !== drawing) return;
+        snowDraw = () => {
+          if (weatherSuspended || !active()) return;
+          getMap()?.snowPoints(rain ? source.soilFlagPoints(snapshot) : source.soilPoints(snapshot, day));
+          return getMap()?.snowfall(image);
+        };
+        if (!await drawSnow()) throw Error("Ground picture could not be displayed");
+        if (!active() || turn !== drawing) return;
+        const old = stale ? " · Old estimate" : "";
+        info.textContent = rain ? source.soilFlagSummary(flag!) + old
+          : `Ground wetness · ${day!.forecast ? "forecast " : ""}${stripTime.format(day!.valid).replace(",", "")}${old}`;
+        $("weather-issued").textContent = rain
+          ? `${localForecastTime.formatRange(flag!.start, flag!.end)} · NWS rain forecast issued ${localForecastTime.format(flag!.issued)} · ground estimate ${localForecastTime.format(snapshot!.valid)}`
+          : `${day!.forecast ? "Model forecast for" : "Estimate for"} ${localForecastTime.format(day!.valid)} · ${Math.round(day!.wetPercent)}% of Fresno County in its wettest quarter`;
+        if (rain) colors(legend.flag, "Forecast rain in 24 hours, on wet ground", "Clear: under 1 inch, or ground not in its wettest quarter by then");
+        else colors(legend.wetness, "Compared with the same spot on past winter days", "Clear where there is no soil estimate");
+      } catch {
+        if (active() && turn === drawing) clear("Ground saturation map unavailable");
+      }
+    };
+    view.onchange = () => void draw();
+    dayPicker.onchange = () => { followNow = dayPicker.value === String(snapshot?.valid); void draw(); };
+    const update = async () => {
+      try {
+        const next = await source.loadSoil(request.signal);
+        if (!active()) return;
+        if (!next) throw Error("Ground saturation not published");
+        const chosen = dayPicker.value, first = !snapshot;
+        snapshot = next;
+        dayPicker.replaceChildren(...[...next.days].reverse().map((d: any) => new Option(
+          `${d.valid === next.valid ? "Now" : d.forecast ? "Forecast" : "Past"} · ${stripTime.format(d.valid).replace(",", "")}`, String(d.valid))));
+        dayPicker.value = !followNow && next.days.some((d: any) => String(d.valid) === chosen) ? chosen : String(next.valid);
+        $("weather-source").replaceChildren(
+          ...source.soilTrends(next).map((line: string) => el("p", line)),
+          el("p", "NOAA National Water Model estimate for the top 16 inches of soil on a 1 km grid, not a sensor reading. Soils differ, so compare a spot with its own past winters (1993 to 2023), not one town with another."),
+          el("p", "Rain on wet ground marks 1 inch or more of NWS forecast rain in 24 hours, within five days, where the ground is forecast to be wetter by then than on 3 of 4 past winter days. In winter 2022–23, places forecast to get that much rain had a flood or slide report about three times as often on wet ground as on drier ground. Most marked places still had none."),
+          el("p", "High in the Sierra some of this falls as snow and does not run off right away. Hard rain can still flood pavement, burn scars and clogged drains on dry ground. The NWS flash flood guidance is not used, because for this area it is a fixed number that does not change as the ground gets wetter."),
+          link("NOAA National Water Model", source.SOIL_SOURCE));
+        if (first) {
+          // A card can ask for the day the ground is forecast to be soaked. Otherwise marked rain comes first.
+          if (at !== undefined && next.days.some((d: any) => d.valid === at)) { dayPicker.value = String(at); followNow = false; }
+          else view.value = next.flag?.first != null ? "flag" : "wetness";
+          const row = el("div", undefined, "snowpack-controls");
+          row.append(view, dayPicker);
+          controls.replaceChildren(row);
+          $("weather-extra").replaceChildren(button("Fit county", () => { getMap()?.focus(source.SOIL_VIEW, true); pane("map"); }));
+        }
+        await draw();
+      } catch {
+        if (!active()) return;
+        if (!snapshot) { controls.replaceChildren(); clear("Ground saturation unavailable"); }
+      }
+      if (active()) snowTimer = setTimeout(() => void update(), 15 * 60000);
+    };
+    await update();
+  }
+
   function suspendWeather() {
     if (weatherSuspended) return;
     weatherSuspended = true;
@@ -340,7 +428,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (weatherMode === "clouds") cloudView?.suspend();
     if (weatherMode === "rain") {getMap()?.rain(null); if (placePoints.length) getMap()?.gustPoints([]);}
     if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
-    if (weatherMode.startsWith("snow-")) {
+    if (weatherMode.startsWith("snow-") || weatherMode === "ground") {
         getMap()?.snowCover(null);
       getMap()?.snowfall(null);
       getMap()?.snowPoints([]);
@@ -791,6 +879,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       : mode === "rain" ? "Expected rainfall during this alert" : "Expected new snowfall during this alert";
     if (mode === "snow-pack") {
       await showSnowpack(epoch);
+      return;
+    }
+    if (mode === "ground") {
+      await showGround(epoch, at);
       return;
     }
     if (mode.startsWith("snow-")) {
