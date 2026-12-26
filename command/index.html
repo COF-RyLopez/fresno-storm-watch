@@ -142,6 +142,7 @@
             </button>
             <button id="explore-burn-scars">Burn scars &amp; rainfall</button>
             <button id="explore-flood-zones">FEMA flood zones</button>
+            <button id="explore-satellite-water">Satellite-observed water &amp; 2023 replay</button>
             <button id="explore-sandbags">Sandbag sites</button>
             <button id="explore-dwr">DWR flood-fight supplies</button>
             <button id="explore-cameras">River-area cameras</button>
@@ -265,6 +266,14 @@
               <div id="flood-zone-key" hidden>
                 <div id="flood-zone-colors"></div>
                 <p id="flood-zone-note"></p>
+              </div>
+              <label><input id="show-satellite-water" type="checkbox"> Satellite-observed water</label>
+              <div id="satellite-water-key" hidden>
+                <calcite-label>Satellite pass
+                  <calcite-select id="satellite-water-pass" label="Satellite pass" scale="s"></calcite-select>
+                </calcite-label>
+                <div id="satellite-water-colors"></div>
+                <div id="satellite-water-notes" role="status"></div>
               </div>
               <label><input id="show-power-network" type="checkbox"> Utility lines &amp; substations (planning reference)</label>
               <p id="power-network-note" hidden></p>

@@ -29,6 +29,7 @@ export const FEEDS={
   'map-pilot':{index:'map-pilot-latest.json'},
   'ndfd-snow':{index:'ndfd-snow/manifest.json',files:doc=>doc.frames.flatMap(f=>[{file:f.file},...(f.wideFile?[{file:f.wideFile}]:[])])},
   snodas:{index:'snodas/latest.json',files:doc=>doc.days.flatMap(d=>[d.change,d.water]).filter(Boolean).map(file=>({file}))},
+  'satellite-water':{index:'satellite-water/latest.json'},
   briefing:{index:'hanford-briefing.json',files:doc=>doc.document?[{file:'hanford-briefing-current.pdf',sha256:doc.document.sha256},
     ...(doc.document.previews??[]).map(p=>({file:p.path.replace(/^\.\/data\//,'')}))]:[]},
   probability:{index:'precip-probability.json',files:doc=>doc.records.map(r=>({file:r.file,sha256:r.sha256}))},

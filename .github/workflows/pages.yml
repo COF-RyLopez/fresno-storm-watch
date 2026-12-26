@@ -177,6 +177,14 @@ jobs:
         run: |
           work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_snodas.py'
           work/ndfd-env/bin/python scripts/collect-snodas.py --reuse-published
+      - name: Prepare satellite-observed water from Copernicus GFM (rebuilt only when a new pass pair is out)
+        id: satellite-water
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_satellite_water.py'
+          work/ndfd-env/bin/python scripts/collect-satellite-water.py --reuse-published
       - name: Collect public NWS Hanford briefing
         id: briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

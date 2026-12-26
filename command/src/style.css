@@ -1280,8 +1280,8 @@ button {
 }
 .camera-evidence img[hidden],
 .camera-evidence video[hidden] { display: none; }
-#flood-zone-key { margin-top: .4rem; }
-#flood-zone-note { font-size: .85em; opacity: .85; }
+#flood-zone-key, #satellite-water-key { margin-top: .4rem; }
+#flood-zone-note, #satellite-water-notes { font-size: .85em; opacity: .85; }
 
 /* Paired release and downstream-gauge trends in Details. */
 .release-trend figure { margin: .5rem 0 .75rem; }

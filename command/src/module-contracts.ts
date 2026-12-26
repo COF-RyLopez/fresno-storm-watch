@@ -73,6 +73,7 @@ export interface Modules {
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "gfs-wide": typeof import("../../site/lib/gfs-wide.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
+  "satellite-water": typeof import("../../site/lib/satellite-water.js");
   "sdk": typeof import("../../site/lib/sdk.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");

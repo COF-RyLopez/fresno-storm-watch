@@ -93,6 +93,14 @@ let floodZonePreference = false,
   floodZones: any = null,
   floodZoneError = "",
   floodZoneLoading: Promise<void> | undefined;
+// Satellite-observed water: off by default. "" is the latest pass pair; otherwise the file of a 2023 replay date.
+const satelliteTools = moduleAt("satellite-water");
+let satellitePreference = false,
+  satelliteChoice = "",
+  satelliteDays: any[] = [],
+  satelliteWater: any = null,
+  satelliteNote = "",
+  satelliteRequest = 0;
 let powerNetworkPreference = false,
   powerNetwork: any = null,
   powerNetworkError = "",
@@ -1196,8 +1204,10 @@ function updateMap() {
   const selectedBurns = new Set(c?.features.filter(f=>f.properties?.kind === "burn-scar").map(f=>f.properties.id));
   renderFloodZoneKey();
   renderPowerNetworkNote();
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
+  const satellite = satellitePreference ? satelliteWater : null;
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,satellite?.passes,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
     floodZones:floodZonePreference?floodZones:null,
+    satelliteWater:satellite,
     powerNetwork:powerNetworkPreference&&powerNetwork?(powerLineCollection()):null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
@@ -1222,6 +1232,7 @@ function updateMap() {
       : `${model.advisoryProfile(c.name).label} · mapped overlap, not confirmed impacts`
     : c
     ? [c.change, "nearby records shown"].filter(Boolean).join(" · ")
+    : satellite ? satellite.caption
     : "Reference terrain · major waterways");
   if (focus.pending && c) {
     const loadingWatershed = feeds.watershedPending === true;
@@ -1471,6 +1482,17 @@ $("explore-flood-zones").onclick = () => {
   pane("map");
   void ensureMap().then(() => map?.focus([-120.92, 35.9, -118.36, 37.59], true));
 };
+$<HTMLInputElement>("show-satellite-water").onchange = () => setSatelliteWater($<HTMLInputElement>("show-satellite-water").checked);
+$("satellite-water-pass").addEventListener("calciteSelectChange", () => {
+  satelliteChoice = $<HTMLSelectElement>("satellite-water-pass").value;
+  void loadSatellite(true);
+});
+$("explore-satellite-water").onclick = () => {
+  setSatelliteWater(true);
+  inspector.show("key");
+  pane("map");
+  void Promise.all([ensureMap(), satelliteTools]).then(([, tools]) => map?.focus(tools.SATELLITE_WATER_VIEW, true));
+};
 $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
@@ -1532,6 +1554,35 @@ function setFloodZones(on: boolean) {
       .finally(() => { floodZoneLoading = undefined; renderFloodZoneKey(); updateMap(); });
   }
   renderFloodZoneKey();
+  updateMap();
+}
+function setSatelliteWater(on: boolean) {
+  satellitePreference = on;
+  if (on && !satelliteWater) void loadSatellite();
+  renderSatelliteKey();
+  updateMap();
+}
+/** Load the chosen pass. The old picture is cleared first, so a time and a picture never belong to different passes. */
+async function loadSatellite(move = false) {
+  const request = ++satelliteRequest, choice = satelliteChoice;
+  satelliteWater = null;
+  satelliteNote = "Loading satellite water…";
+  renderSatelliteKey();
+  updateMap();
+  try {
+    const tools = await satelliteTools;
+    if (!satelliteDays.length) satelliteDays = await tools.loadSatelliteReplay().catch(() => []);
+    const day = satelliteDays.find(d => d.file === choice);
+    const water: any = day ? await tools.loadSatelliteReplayDay(day) : await tools.loadSatelliteWater();
+    if (request !== satelliteRequest) return;
+    satelliteWater = water && { ...water, day, caption: tools.satelliteWaterCaption(water, !!day) };
+    satelliteNote = water ? "" : "No recent satellite pass has been prepared yet. The 2023 dates still work.";
+    if (move && satellitePreference) map?.focus(day ? tools.TULARE_LAKE_VIEW : tools.SATELLITE_WATER_VIEW, true);
+  } catch (e: any) {
+    if (request !== satelliteRequest) return;
+    satelliteNote = e?.name === "TimeoutError" ? "Satellite water request timed out." : `${e?.message || "Satellite water unavailable"}.`;
+  }
+  renderSatelliteKey();
   updateMap();
 }
 function loadNetwork() {
@@ -1862,6 +1913,37 @@ function renderFloodZoneKey() {
     : floodZoneError ? `${floodZoneError}. Check the FEMA Map Service Center directly.`
     : floodZones ? `${floodZones.features.length.toLocaleString("en-US")} mapped zones${floodZones.limited ? " (first part only; coverage incomplete)" : ""} · loaded ${date(floodZones.checked)}. Effective FEMA maps via Esri Living Atlas, simplified for display. A planning reference, not a flood forecast or current extent; other zones are not shown.`
     : "";
+}
+function renderSatelliteKey() {
+  $<HTMLInputElement>("show-satellite-water").checked = satellitePreference;
+  $("satellite-water-key").hidden = !satellitePreference;
+  if (!satellitePreference) return;
+  void satelliteTools.then(tools => {
+    const select = $<HTMLSelectElement>("satellite-water-pass");
+    if (select.childElementCount !== satelliteDays.length + 1) {
+      const option = (value: string, text: string) => {
+        const item = el("calcite-option", text) as HTMLOptionElement;
+        item.value = value;
+        item.selected = value === satelliteChoice;
+        return item;
+      };
+      select.replaceChildren(option("", "Latest pass"), ...satelliteDays.map(d => option(d.file,
+        `Tulare Lake, ${new Date(d.date + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}`)));
+    }
+    if (!$("satellite-water-colors").childElementCount) {
+      for (const { label, color } of Object.values(tools.SATELLITE_WATER_KINDS)) {
+        const item = el("span", undefined, "legend-band"), swatch = el("i", undefined, "legend-swatch");
+        swatch.style.backgroundColor = color;
+        item.append(swatch, document.createTextNode(label));
+        $("satellite-water-colors").append(item);
+      }
+    }
+    const notes = satelliteWater ? tools.satelliteWaterNotes(satelliteWater, satelliteWater.day) : [satelliteNote];
+    const text = notes.join("\n");
+    if ($("satellite-water-notes").dataset.text === text) return;
+    $("satellite-water-notes").dataset.text = text;
+    $("satellite-water-notes").replaceChildren(...notes.map((note: string) => el("p", note)), link("Copernicus Global Flood Monitoring", tools.SATELLITE_WATER_SOURCE));
+  });
 }
 const collector = data.createCommandFeeds({
   baseUrl: root,
