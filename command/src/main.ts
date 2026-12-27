@@ -101,6 +101,14 @@ let satellitePreference = false,
   satelliteWater: any = null,
   satelliteNote = "",
   satelliteRequest = 0;
+// Mill Creek flood areas: a trial model result, off by default. null draws every modeled flow in its own color.
+const millCreekTools = moduleAt("mill-creek-flood-areas");
+let millCreekPreference = false,
+  millCreekSize: number | null = null,
+  millCreekAreas: any = null,
+  millCreekPicture: any = null,
+  millCreekError = "",
+  millCreekLoading: Promise<void> | undefined;
 let powerNetworkPreference = false,
   powerNetwork: any = null,
   powerNetworkError = "",
@@ -1205,9 +1213,12 @@ function updateMap() {
   renderFloodZoneKey();
   renderPowerNetworkNote();
   const satellite = satellitePreference ? satelliteWater : null;
-  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,satellite?.passes,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
+  const millCreek = millCreekPreference ? millCreekPicture : null;
+  renderMillCreekKey();
+  map.context({key:[feeds.mapContext?.generatedAt,showBurns,c?.id,floodZonePreference,floodZones?.checked,satellite?.passes,millCreek?.caption,powerNetworkPreference,powerNetwork?.generatedAt,powerLinesVersion].join("|"),counties:feeds.counties,
     floodZones:floodZonePreference?floodZones:null,
     satelliteWater:satellite,
+    floodAreas:millCreek,
     powerNetwork:powerNetworkPreference&&powerNetwork?(powerLineCollection()):null,
     cities:feeds.mapContext?.cities,
     burnScars:showBurns?{type:"FeatureCollection",features:burnFeatures.filter(f=>!selectedBurns.has(f.properties.id))}:null});
@@ -1232,6 +1243,7 @@ function updateMap() {
       : `${model.advisoryProfile(c.name).label} · mapped overlap, not confirmed impacts`
     : c
     ? [c.change, "nearby records shown"].filter(Boolean).join(" · ")
+    : millCreek ? millCreek.caption
     : satellite ? satellite.caption
     : "Reference terrain · major waterways");
   if (focus.pending && c) {
@@ -1493,6 +1505,20 @@ $("explore-satellite-water").onclick = () => {
   pane("map");
   void Promise.all([ensureMap(), satelliteTools]).then(([, tools]) => map?.focus(tools.SATELLITE_WATER_VIEW, true));
 };
+$<HTMLInputElement>("show-mill-creek").onchange = () => {
+  setMillCreek($<HTMLInputElement>("show-mill-creek").checked);
+  if (millCreekPreference) focusMillCreek();
+};
+$("mill-creek-size").addEventListener("calciteSelectChange", () => {
+  millCreekSize = Number($<HTMLSelectElement>("mill-creek-size").value) || null;
+  setMillCreek(true);
+});
+$("explore-mill-creek").onclick = () => {
+  setMillCreek(true);
+  inspector.show("key");
+  pane("map");
+  focusMillCreek();
+};
 $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
@@ -1561,6 +1587,26 @@ function setSatelliteWater(on: boolean) {
   if (on && !satelliteWater) void loadSatellite();
   renderSatelliteKey();
   updateMap();
+}
+/** The stretch is only about three miles long, so it can't be found from the county view. */
+function focusMillCreek() {
+  void Promise.all([ensureMap(), millCreekTools]).then(([, tools]) => map?.focus(tools.MILL_CREEK_VIEW, true));
+}
+function setMillCreek(on: boolean) {
+  millCreekPreference = on;
+  if (on && !millCreekAreas && !millCreekLoading) {
+    millCreekError = "";
+    millCreekLoading = millCreekTools
+      .then(tools => tools.loadMillCreekFloodAreas())
+      .then(value => { millCreekAreas = value; })
+      .catch((e: any) => { millCreekError = e?.name === "TimeoutError" ? "Mill Creek flood areas timed out" : e?.message || "Mill Creek flood areas unavailable"; })
+      .finally(() => { millCreekLoading = undefined; setMillCreek(millCreekPreference); });
+  }
+  void millCreekTools.then(tools => {
+    millCreekPicture = millCreekAreas && tools.millCreekPicture(millCreekAreas, millCreekSize);
+    updateMap();
+    renderMillCreekKey();
+  });
 }
 /** Load the chosen pass. The old picture is cleared first, so a time and a picture never belong to different passes. */
 async function loadSatellite(move = false) {
@@ -1943,6 +1989,35 @@ function renderSatelliteKey() {
     if ($("satellite-water-notes").dataset.text === text) return;
     $("satellite-water-notes").dataset.text = text;
     $("satellite-water-notes").replaceChildren(...notes.map((note: string) => el("p", note)), link("Copernicus Global Flood Monitoring", tools.SATELLITE_WATER_SOURCE));
+  });
+}
+function renderMillCreekKey() {
+  $<HTMLInputElement>("show-mill-creek").checked = millCreekPreference;
+  $("mill-creek-key").hidden = !millCreekPreference;
+  if (!millCreekPreference) return;
+  void millCreekTools.then(tools => {
+    const select = $<HTMLSelectElement>("mill-creek-size"), picture = millCreekPicture;
+    if (millCreekAreas && !select.childElementCount) {
+      select.replaceChildren(...[null, ...millCreekAreas.sizes.map((s: any) => s.cfs)].map(cfs => {
+        const item = el("calcite-option", cfs ? `${cfs.toLocaleString("en-US")} cfs` : "All sizes") as HTMLOptionElement;
+        item.value = cfs ? String(cfs) : "all";
+        item.selected = cfs === millCreekSize;
+        return item;
+      }));
+    }
+    const gauge = feeds.bundle?.input.entries.find((e: any) => e.id === tools.MILL_CREEK_GAUGE)?.gauge;
+    const notes = millCreekAreas ? tools.millCreekNotes(millCreekAreas, millCreekSize, gauge)
+      : [millCreekError ? `${millCreekError}.` : "Loading Mill Creek flood areas…"];
+    const text = [picture?.caption, ...notes].join("\n");
+    if ($("mill-creek-notes").dataset.text === text) return;
+    $("mill-creek-notes").dataset.text = text;
+    $("mill-creek-colors").replaceChildren(...(picture?.bands ?? []).map(({ label, color }: any) => {
+      const item = el("span", undefined, "legend-band"), swatch = el("i", undefined, "legend-swatch");
+      swatch.style.backgroundColor = color;
+      item.append(swatch, document.createTextNode(label));
+      return item;
+    }));
+    $("mill-creek-notes").replaceChildren(...notes.map((note: string) => el("p", note)), link("Mill Creek river forecast", tools.MILL_CREEK_FORECAST_URL));
   });
 }
 const collector = data.createCommandFeeds({

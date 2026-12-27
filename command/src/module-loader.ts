@@ -22,6 +22,7 @@ const exportsByModule = {
   "eoc-model": ["current"],
   "gfs-wide": ["createWideWeather"],
   "forecast-timeline": ["createForecastTimeline"],
+  "mill-creek-flood-areas": ["loadMillCreekFloodAreas", "millCreekPicture", "millCreekNotes"],
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
   "soil-saturation": ["loadSoil", "loadSoilImage", "soilPoints", "soilFlagPoints", "soilTrends", "soilAnswer", "soilFlagSummary", "soakingAhead"],
