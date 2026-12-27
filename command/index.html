@@ -83,6 +83,7 @@
       ><button id="phone-nws" class="phone-nws" type="button" data-tone="neutral">NWS · checking</button>
     </div>
     <div id="important" class="important" role="status" hidden></div>
+    <nav id="day-cards" class="day-cards" aria-label="Forecast by day" hidden></nav>
     <nav id="weather-answers" class="weather-answers" aria-label="Weather at a glance"></nav>
     </div>
     <main id="command-main">
@@ -98,6 +99,7 @@
               <calcite-icon icon="refresh" scale="s"></calcite-icon>
             </button>
           <div class="panel-content">
+          <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
           <form id="search" role="search">
             <label for="find-place" class="sr-only"
               >Find a place or concern</label

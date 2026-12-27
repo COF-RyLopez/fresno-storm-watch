@@ -19,6 +19,7 @@ const exportsByModule = {
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
   "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
   "command-weather-player": ["createForecastPlayback"],
+  "day-cards": ["dayCards", "dayMap", "dayLook"],
   "eoc-model": ["current"],
   "gfs-wide": ["createWideWeather"],
   "forecast-timeline": ["createForecastTimeline"],

@@ -70,6 +70,7 @@ export interface Modules {
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");
+  "day-cards": typeof import("../../site/lib/day-cards.js");
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "gfs-wide": typeof import("../../site/lib/gfs-wide.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");

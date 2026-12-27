@@ -112,7 +112,7 @@ export function readGrid(place,body,now=Date.now()){
  const p=body?.properties,issued=Date.parse(p?.updateTime),ring=body?.geometry?.coordinates?.[0];
  if(!Array.isArray(ring)||!holds(ring,place.at))throw Error('Forecast grid moved');
  if(!Number.isFinite(issued)||issued>now+HOUR||now-issued>ISSUE_MAX)throw Error('Recent forecast unavailable');
- return {...place,error:null,issued,rows:Object.fromEntries(WEEK_VIEWS.map(v=>[v.id,gridRows(p[v.field],v.uom)]))};
+ return {...place,error:null,issued,high:gridRows(p.maxTemperature,'wmoUnit:degC'),rows:Object.fromEntries(WEEK_VIEWS.map(v=>[v.id,gridRows(p[v.field],v.uom)]))};
 }
 export async function json(url,signal,init={}){
  const r=await fetch(url,{credentials:'omit',cache:'no-store',...init,signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});

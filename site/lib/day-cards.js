@@ -1,0 +1,62 @@
+/** The week as day cards: what each day brings and what to look for, from the same NWS grid as the Week ahead table, the
+ *  flash flood outlook and the official alerts. A day runs 4 AM to 4 AM in winter (12 UTC to 12 UTC), which is also the flash
+ *  flood outlook's day. A day with a hole in its forecast shows no amount, never a smaller one. */
+import {WEEK_VIEWS,blockValue,weekBlocks,weekDays} from './week-ahead.js';
+import {alertStage,rankAlerts} from './alert-list.js';
+import {shortTime} from './weather-answers.js';
+const HOUR=3600000,BLOCK=6*HOUR,ZONE='America/Los_Angeles';
+/** How far each forecast map reaches. */
+const REACH={rain:72*HOUR,'snow-forecast':72*HOUR,gust:48*HOUR};
+const view=id=>WEEK_VIEWS.find(v=>v.id===id),name=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'long',month:'short',day:'numeric'});
+const clock=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hour:'numeric'}),dayKey=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE});
+export const depth=v=>v<.01?'0 in':v<.1?'under 0.1 in':v<10?`${v.toFixed(1)} in`:`${Math.round(v)} in`;
+
+/** The place with the most of one thing on one day, and its strongest six hours. Null when no place has the whole day. */
+function most(places,blocks,id,now){
+ const v=view(id),rows=places.filter(p=>!p.error&&(!v.sierra||p.sierra)).flatMap(p=>{
+  const values=blocks.map(b=>blockValue(p.rows[id],b,v.block,now));
+  if(values.includes(null))return [];
+  const shown=values.map(v.convert),peak=shown.reduce((m,x,i)=>x>shown[m]?i:m,0);
+  return [{name:p.name,value:v.block==='sum'?shown.reduce((a,b)=>a+b,0):shown[peak],at:blocks[peak]}];
+ });
+ return rows.length?rows.reduce((a,b)=>b.value>a.value?b:a):null;
+}
+/** Rain only: the forecast's amounts count melted snow too, so a place with new snow that day is left to the snow line. */
+const rainy=(places,blocks,now)=>places.filter(p=>!p.error&&blocks.map(b=>blockValue(p.rows.snow,b,'sum',now)).every(v=>v!==null)&&blocks.reduce((t,b)=>t+blockValue(p.rows.snow,b,'sum',now),0)<2.54);
+/** @param {any[]} places loadWeek() places @param {{alerts?:any[],outlook?:any}} [around] @param {number} [now] */
+export function dayCards(places,{alerts=[],outlook=null}={},now=Date.now()){
+ const blocks=weekBlocks(now),fresno=places.filter(p=>p.name==='Fresno');let at=0;
+ return weekDays(blocks).slice(0,7).map((d,i)=>{
+  const own=blocks.slice(at,at+=d.span),start=own[0],end=own.at(-1)+BLOCK,middle=start+(end-start)/2;
+  const high=fresno[0]?.high?.find(r=>r.start<=Math.max(middle,start)&&r.end>start&&dayKey.format(Math.max(r.start,start))===d.key)?.value;
+  const flood=outlook?.days.find(x=>x.key===d.key)??null;
+  return {key:d.key,label:i?d.label.split(',')[0]:'Today',title:name.format(start),start,end,high:Number.isFinite(high)?Math.round(high*9/5+32):null,
+   rain:most(rainy(places,own,now),own,'rain',now),fresno:most(fresno,own,'rain',now),snow:most(places,own,'snow',now),gust:most(places,own,'gust',now),thunder:most(places,own,'thunder',now),flood,
+   alerts:rankAlerts(alerts.filter(a=>(a.alertTiming?.start??now)<end&&(a.alertTiming?.end??Infinity)>Math.max(start,now)),now)};
+ }).map(d=>({...d,icon:!d.rain&&!d.gust?'week':d.rain?.value>=.1?'rain':d.gust?.value>=35?'wind':d.rain?'dry':'week',
+  summary:d.rain?d.rain.value<.01?'No rain':`${depth(d.rain.value)} rain`:'Rain not available'})).map(d=>({...d,summary:d.snow?.value>=.1?`${d.summary}, ${depth(d.snow.value)} snow`:d.summary}));
+}
+/** Which maps can show this day, and at which moment. The first is what a click opens. */
+export function dayMap(day,now=Date.now()){
+ const maps=[['rain','Rain map',day.rain,.01],['snow-forecast','Snow map',day.snow,.1],['gust','Wind map',day.gust,0]];
+ return maps.filter(([mode,,m,least])=>m&&m.value>=least&&Math.max(m.at,now)<now+REACH[mode]-(mode==='gust'?0:BLOCK)).map(([mode,label,m])=>({mode,label,at:Math.max(m.at,now)}));
+}
+const span=m=>`${clock.format(m.at)} to ${clock.format(m.at+BLOCK)}`;
+/** What to look for, plainly: official alerts first, then the flash flood outlook, then the forecast's own peaks. */
+export function dayLook(day,{alertsChecked=true,outlook=null}={},now=Date.now()){
+ const lines=[],seen=new Set();
+ for(const a of day.alerts){
+  const {start=null,end=null}=a.alertTiming||{},when=alertStage(a,now)==='now'?end===null?'in effect':`until ${shortTime(end,now)}`:`${shortTime(start,now)}${end===null?'':` to ${shortTime(end,now)}`}`,text=`${a.name}: ${when}`;
+  if(!seen.has(text)){seen.add(text);lines.push({text,alert:a.id});}
+ }
+ if(!alertsChecked)lines.push({text:'Official alerts could not be checked.'});
+ if(day.flood)lines.push({text:`Flash flood outlook: ${day.flood.level.toLowerCase()}, ${day.flood.chance} somewhere in the county.`});
+ else if(outlook?.missing&&day.start<now+5*24*HOUR)lines.push({text:'Flash flood outlook could not be fully checked.'});
+ const {rain,fresno,snow,gust,thunder}=day;
+ if(rain?.value>=.01)lines.push({text:`Rain: most without snow at ${rain.name}, ${depth(rain.value)}, heaviest ${span(rain)}.${fresno&&fresno.name!==rain.name?` Fresno ${depth(fresno.value)}.`:''}`});
+ else lines.push({text:rain?'No rain in the forecast.':'Rain amounts are not available for the whole day.'});
+ if(snow?.value>=.1)lines.push({text:`Snow: most at ${snow.name}, ${depth(snow.value)}, heaviest ${span(snow)}.`});
+ if(gust)lines.push({text:`Gusts: to ${Math.round(gust.value)} mph at ${gust.name}, ${span(gust)}.${day.alerts.some(a=>/\bwind\b/i.test(a.name))?' The wind alert may expect more than this forecast grid.':''}`});
+ if(thunder?.value>=10)lines.push({text:`Thunder: up to ${Math.round(thunder.value)}% chance at ${thunder.name}.`});
+ return lines;
+}
