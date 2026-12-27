@@ -143,6 +143,7 @@
             <button id="explore-burn-scars">Burn scars &amp; rainfall</button>
             <button id="explore-flood-zones">FEMA flood zones</button>
             <button id="explore-satellite-water">Satellite-observed water &amp; 2023 replay</button>
+            <button id="explore-mill-creek">Mill Creek flood areas (trial)</button>
             <button id="explore-sandbags">Sandbag sites</button>
             <button id="explore-dwr">DWR flood-fight supplies</button>
             <button id="explore-cameras">River-area cameras</button>
@@ -275,6 +276,14 @@
                 </calcite-label>
                 <div id="satellite-water-colors"></div>
                 <div id="satellite-water-notes" role="status"></div>
+              </div>
+              <label><input id="show-mill-creek" type="checkbox"> Mill Creek flood areas (trial estimate)</label>
+              <div id="mill-creek-key" hidden>
+                <calcite-label>Creek flow
+                  <calcite-select id="mill-creek-size" label="Creek flow" scale="s"></calcite-select>
+                </calcite-label>
+                <div id="mill-creek-colors"></div>
+                <div id="mill-creek-notes" role="status"></div>
               </div>
               <label><input id="show-power-network" type="checkbox"> Utility lines &amp; substations (planning reference)</label>
               <p id="power-network-note" hidden></p>
