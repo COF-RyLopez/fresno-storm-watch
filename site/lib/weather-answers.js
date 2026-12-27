@@ -4,7 +4,7 @@
  *  "after" the period starts; nothing is interpolated and no action threshold is implied. */
 import {hrrrAt} from './hrrr-model.js';
 const HOUR=3600000,ZONE='America/Los_Angeles';
-export const ANSWER_HOURS=72,GUST_HOURS=48;
+export const ANSWER_HOURS=72,GUST_HOURS=48,WEEK_HOURS=168;
 const ISSUE_MAX=24*HOUR,CHECK_CURRENT=45*60000,CHECK_MAX=6*HOUR;
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hour:'numeric',minute:'2-digit'});
 const weekday=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'short'});
@@ -29,43 +29,60 @@ function covered(rows,now,hours){
 }
 const issuedNow=(issued,now)=>Number.isFinite(issued)&&issued<=now+5*60000&&now-issued<=ISSUE_MAX;
 
-/** Shared by rain and snow: when it starts, and the most any place gets. */
-function amounts(places,now,least,format,what){
- const totals=places.map(p=>({...p,rows:covered(p.rows,now,ANSWER_HOURS)})).filter(p=>p.rows)
-  .map(p=>({name:p.name,total:p.rows.reduce((sum,r)=>sum+r.value,0),first:p.rows.find(r=>r.value>=least),end:p.rows.at(-1).end}));
+/** The whole storm when its end is known and published that far, otherwise the usual window. */
+function toStormEnd(until,now,hours,answer){
+ const storm=Number.isFinite(until)?Math.min((until-now)/HOUR,WEEK_HOURS):0;
+ if(storm<=hours)return answer(hours);
+ const whole=answer(storm);
+ return whole.state==='gap'?answer(hours):whole;
+}
+/** Shared by rain and snow: when it starts, the most any place gets and, for a storm, its heaviest six hours there. */
+const amounts=(places,now,least,format,what,until)=>toStormEnd(until,now,ANSWER_HOURS,hours=>amountsFor(places,now,least,format,what,hours,Number.isFinite(until)));
+function amountsFor(places,now,least,format,what,hours,storm){
+ const totals=places.map(p=>({...p,rows:covered(p.rows,now,hours)})).filter(p=>p.rows)
+  .map(p=>({name:p.name,total:p.rows.reduce((sum,r)=>sum+r.value,0),first:p.rows.find(r=>r.value>=least),peak:p.rows.reduce((a,b)=>b.value>a.value?b:a),end:p.rows.at(-1).end}));
  if(!totals.length)return gap();
  const wet=totals.filter(p=>p.first);
  if(!wet.length)return {state:'none',headline:`No ${what.toLowerCase()} expected`,detail:`Through ${shortTime(Math.min(...totals.map(p=>p.end)),now)}`,at:null,places:totals.length};
  const first=wet.reduce((a,b)=>b.first.start<a.first.start?b:a).first,most=wet.reduce((a,b)=>b.total>a.total?b:a);
  return {state:'expected',headline:`${what} ${first.start<=now?`by ${shortTime(first.end,now)}`:`after ${shortTime(first.start,now)}`}`,
-  detail:`Up to ${format(most.total)} by ${shortTime(most.end,now)}`,place:most.name,at:Math.max(first.start,now),places:totals.length};
+  detail:`Up to ${format(most.total)} by ${shortTime(most.end,now)}`,place:most.name,places:totals.length,
+  // The map reaches 72 hours: a later start opens its overview instead.
+  at:first.start<now+ANSWER_HOURS*HOUR?Math.max(first.start,now):null,
+  ...(storm&&{extra:`Heaviest ${shortTime(Math.max(most.peak.start,now),now)} – ${clock.format(most.peak.end).replace(':00','')}`})};
 }
 
-/** @param {any} snapshot data/comparison-latest.json */
-export function rainAnswer(snapshot,now=Date.now()){
+/** @param {any} snapshot data/comparison-latest.json @param {number} [now] @param {number | null} [stormEnd] */
+export function rainAnswer(snapshot,now=Date.now(),stormEnd=null){
  const checked=Date.parse(snapshot?.generatedAt),age=now-checked;
  if(!Array.isArray(snapshot?.points)||!(age>=-120000&&age<=CHECK_MAX))return gap();
  const places=snapshot.points.flatMap(({point,rows})=>{
   const nws=rows?.find(r=>r.id==='nws');
   return nws&&!nws.error&&issuedNow(nws.issued,now)?[{name:point.name,rows:nws.rain}]:[];
  });
- const answer=amounts(places,now,.01,inches,'Rain');
+ const answer=amounts(places,now,.01,inches,'Rain',stormEnd);
  return answer.state==='gap'||age<=CHECK_CURRENT?answer:{...answer,detail:`${answer.detail} · checked ${shortTime(checked,now)}`};
 }
 
-/** @param {any[]} sites command-snow loadSnowForecast(): new snowfall in mm at two Sierra points */
-export function snowAnswer(sites,now=Date.now()){
+/** @param {any[]} sites command-snow loadSnowForecast(): new snowfall in mm at two Sierra points @param {number} [now] @param {number | null} [stormEnd] */
+export function snowAnswer(sites,now=Date.now(),stormEnd=null){
  const places=(sites||[]).filter(s=>issuedNow(s.issued,now)).map(s=>({name:s.name,rows:s.snow}));
- return amounts(places,now,.254,mm=>`${mm/25.4<1?(mm/25.4).toFixed(1):Math.round(mm/25.4)} in`,'Snow');
+ return amounts(places,now,.254,mm=>`${mm/25.4<1?(mm/25.4).toFixed(1):Math.round(mm/25.4)} in`,'Snow',stormEnd);
 }
 
 /** The last hour the wind map can show, so the card never names a moment a tap cannot open. Null when the HRRR field is not
  *  current: the map then shows the NWS samples themselves, which run past 48 hours. */
 export const gustHorizon=(manifest,now=Date.now())=>manifest&&hrrrAt(manifest,now,now).frame?Date.parse(manifest.frames.at(-1).valid):null;
 
-/** @param {any} snapshot data/wind-latest.json @param {number} [now] @param {number | null} [until] */
-export function gustAnswer(snapshot,now=Date.now(),until=null){
- const hours=Math.min(GUST_HOURS,until===null?GUST_HOURS:(until-now)/HOUR);
+/** @param {any} snapshot data/wind-latest.json @param {number} [now] @param {number | null} [until] @param {number | null} [stormEnd]
+ *  In a storm the card names its strongest gust even past the wind map; a tap then opens the strongest hour the map has. */
+export function gustAnswer(snapshot,now=Date.now(),until=null,stormEnd=null){
+ const mapHours=Math.min(GUST_HOURS,until===null?GUST_HOURS:(until-now)/HOUR),onMap=strongestGust(snapshot,now,mapHours);
+ const storm=toStormEnd(stormEnd,now,mapHours,hours=>strongestGust(snapshot,now,hours));
+ if(storm.state==='gap'||storm.at<=now+mapHours*HOUR)return storm;
+ return {...storm,at:onMap.at};
+}
+function strongestGust(snapshot,now,hours){
  if(!(hours>0))return gap();
  let best=null,places=0;
  for(const site of snapshot?.sites||[]){
@@ -211,11 +228,13 @@ async function read(file,signal){
  if(!r.ok)throw Error(`${file} unavailable`);
  return r.json();
 }
-export const loadRainAnswer=async signal=>rainAnswer(await read('comparison-latest.json',signal));
-export async function loadGustAnswer(signal){
+/** @param {AbortSignal} signal @param {number | null} [stormEnd] */
+export const loadRainAnswer=async(signal,stormEnd=null)=>rainAnswer(await read('comparison-latest.json',signal),Date.now(),stormEnd);
+/** @param {AbortSignal} signal @param {number | null} [stormEnd] */
+export async function loadGustAnswer(signal,stormEnd=null){
  const [snapshot,manifest]=await Promise.all([read('wind-latest.json',signal),read('hrrr/latest.json',signal).catch(()=>null)]);
  const now=Date.now();
- return gustAnswer(snapshot,now,gustHorizon(manifest,now));
+ return gustAnswer(snapshot,now,gustHorizon(manifest,now),stormEnd);
 }
 export const loadPlaces=async signal=>(await read('wind-watchlist.json',signal)).sites;
 export const unavailable=()=>gap();

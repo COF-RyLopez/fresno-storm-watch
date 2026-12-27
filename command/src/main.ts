@@ -5,6 +5,7 @@ import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createWeatherAnswers } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
+import { createStormBrief } from "./storm-brief";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
@@ -66,6 +67,7 @@ const [model, data, privateModel, privateUI, config, eoc] = await Promise.all([
 ]);
 const { current: currentRecord } = await moduleAt("eoc-model");
 const alertList = await moduleAt("alert-list");
+const stormTools = await moduleAt("storm-ahead");
 const state = model.createCommandState();
 const { createForecastPlayback } = await moduleAt("command-weather-player");
 const cameras = new Map<string, any>();
@@ -155,6 +157,7 @@ const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 /** The person opened a weather question, so a selected alert is drawn as an outline under it. */
 let weatherAsked = false;
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
+const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
 const weatherAnswers = createWeatherAnswers({
   openWeek: () => weekAhead.open(),
   moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
@@ -621,10 +624,16 @@ function renderList() {
     return;
   }
   $("list-title").textContent = q ? "Matching places" : "Needs attention";
-  const cards: Concern[][] = alertList.groupAlerts(rows);
+  const now = Date.now(), cards: Concern[][] = alertList.groupAlerts(alertList.rankAlerts(rows, now));
+  let stage = "";
   for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
     const c = card[0];
-    if (c.kind === "alert") { target.append(alertCard(card)); continue; }
+    if (c.kind === "alert") {
+      // The card's first alert is its earliest stage, so a product already in effect is never listed under Inbound.
+      const next = alertList.alertStage(c, now) === "now" ? "In effect now" : "Inbound";
+      if (next !== stage) target.append(el("h3", stage = next, "alert-stage"));
+      target.append(alertCard(card)); continue;
+    }
     const b = button("", () => select(c.id), "concern");
     b.setAttribute("aria-pressed", String(c.id === state.value.selected));
     b.append(
@@ -1091,20 +1100,31 @@ function renderCoverage() {
     due = privateTasks().filter(
       (c) => c.quality === "Overdue" || c.quality === "Conflicting versions" || c.id.startsWith("private-pio:"),
     );
+  const storm = stormTools.stormAhead(warnings), outlook = stormBrief.outlook, floodAhead = !storm && stormTools.floodNotable(outlook);
+  weatherAnswers.storm({ end: storm?.end ?? null, wind: storm?.wind ?? null });
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
   const important = $("important");
   important.replaceChildren();
   // On a phone the NWS badge right above already gives this count and opens the same alert (style.css hides the repeat).
-  important.toggleAttribute("data-repeats-badge", warnings.length > 0 && !["gap", "neutral"].includes($("phone-nws").dataset.tone || "neutral"));
+  important.toggleAttribute("data-repeats-badge", !storm && !floodAhead && warnings.length > 0 && !["gap", "neutral"].includes($("phone-nws").dataset.tone || "neutral"));
   important.hidden =
-    !warnings.length && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
-  if (warnings.length)
+    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
+  important.toggleAttribute("data-storm", !!storm || floodAhead);
+  const alertCount = `${warnings.length} official alert${warnings.length === 1 ? "" : "s"}`;
+  if (storm || floodAhead) {
+    const words = el("div", undefined, "storm-words-strip"), actions = el("div", undefined, "storm-actions");
+    words.append(
+      el("strong", storm ? storm.headline : "Flash flood risk ahead"),
+      el("span", storm ? storm.names.join(", ") : "No storm watch or warning yet"),
+      el("span", stormTools.floodLine(outlook)),
+    );
+    actions.append(button("Key messages", () => stormBrief.open()));
+    if (warnings.length) actions.append(button(`Review ${alertCount}`, () => select(storm?.open ?? alertList.rankAlerts(warnings)[0].id)));
+    important.append(words, actions);
+  } else if (warnings.length)
     important.append(
-      el(
-        "span",
-        `${warnings.length} official alert${warnings.length === 1 ? "" : "s"} · county scope`,
-      ),
-      button("Review", () => select(warnings[0].id)),
+      el("span", `${alertCount} · ${[...new Set(alertList.rankAlerts(warnings).map((c: Concern) => c.name))].join(", ")}`),
+      button("Review", () => select(alertList.rankAlerts(warnings)[0].id)),
     );
   else if (due.length)
     important.append(
@@ -2064,6 +2084,7 @@ pane(state.value.mobile || "attention");
 route();
 void collector.refresh();
 void weatherAnswers.refresh();
+void stormBrief.refresh();
 try {
   if (
     new URLSearchParams(location.search).has("code") ||

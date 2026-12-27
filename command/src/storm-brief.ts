@@ -1,0 +1,61 @@
+import type { ModuleLoader, Modules } from "./module-contracts.ts";
+
+type Source = Modules["storm-ahead"];
+const REFRESH = 15 * 60000;
+const DISCUSSION = "https://forecast.weather.gov/product.php?site=HNX&issuedby=HNX&product=AFD";
+const OUTLOOK = "https://www.wpc.ncep.noaa.gov/qpf/excessive_rainfall_outlook_ero.php";
+
+/** WPC's flash flood outlook for the opening strip, and the forecaster's key messages one tap away. Each source fails on
+ *  its own and says so. Rules for values and quoting live in site/lib/storm-ahead.js. */
+export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt: ModuleLoader; county: Promise<any>; host: HTMLElement; changed(): void }) {
+  const make = (tag: string, value = "", className = "") => {
+    const n = document.createElement(tag); n.textContent = value; if (className) n.className = className; return n;
+  };
+  const link = (text: string, href: string) => {
+    const a = make("a", text) as HTMLAnchorElement; a.href = href; a.target = "_blank"; a.rel = "noopener"; return a;
+  };
+  const when = (time: number) => new Date(time).toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const dialog = document.createElement("calcite-dialog") as HTMLElement & { open: boolean };
+  dialog.id = "storm-brief"; dialog.setAttribute("modal", ""); dialog.setAttribute("heading", "Forecaster's key messages"); dialog.setAttribute("heading-level", "2");
+  dialog.setAttribute("description", "NWS Hanford, in its own words. Covers its whole forecast area, not only Fresno County.");
+  const words = make("section", "", "storm-words"), flood = make("section", "", "storm-words");
+  dialog.append(words, flood); host.append(dialog);
+
+  let lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      lib ??= await moduleAt("storm-ahead");
+      const outline = Promise.race([county, new Promise((_, fail) => setTimeout(() => fail(Error("County outline not loaded")), 25000))]);
+      outlook = await lib.loadFloodOutlook(AbortSignal.timeout(60000), outline);
+    } catch { outlook = { days: [], missing: 5 }; }
+    drawFlood(); changed();
+    timer = setTimeout(() => void refresh(), REFRESH);
+  }
+  function drawFlood() {
+    const list = make("ul"), { days, missing } = outlook!;
+    list.append(...days.map(d => make("li", `${when(d.start)} to ${when(d.end)}: ${d.level}, ${d.chance}`)));
+    if (missing) list.append(make("li", `${missing} of 5 days could not be checked.`));
+    else if (days.length < 5) list.append(make("li", `No area marked in the county on the other ${5 - days.length === 1 ? "day" : `${5 - days.length} days`} of the next 5.`));
+    flood.replaceChildren(make("h3", "Flash flood outlook, highest level in the county"), list,
+      make("p", `Chance of rain heavy enough for flash flooding within 25 miles of a point. Not a warning.${days.length ? ` Issued ${when(Math.max(...days.map(d => d.issued)))}.` : ""}`, "week-note"),
+      link("WPC Excessive Rainfall Outlook", OUTLOOK));
+  }
+  async function drawWords() {
+    const more = link("Read the full forecast discussion", DISCUSSION);
+    words.replaceChildren(make("p", "Loading the key messages…"), more);
+    try {
+      lib ??= await moduleAt("storm-ahead");
+      const { messages, issued, newest } = await lib.loadKeyMessages(AbortSignal.timeout(60000));
+      if (!messages.length) { words.replaceChildren(make("p", "No key messages in the last day's discussions."), more); return; }
+      const list = make("ol"); list.append(...messages.map(m => make("li", m)));
+      words.replaceChildren(make("p", `Issued ${when(issued!)}.${newest > issued! ? ` A newer discussion, ${when(newest)}, has no key messages.` : ""}`, "week-note"), list, more);
+    } catch { words.replaceChildren(make("p", "The key messages could not be loaded."), more); }
+  }
+  return {
+    refresh,
+    get outlook() { return outlook; },
+    open() { dialog.open = true; void drawWords(); },
+  };
+}

@@ -3,7 +3,10 @@ import type { WeatherMode } from "./weather-controller.ts";
 
 /** The first questions people ask, answered before anything is opened. A card is also the way into that layer: one tap
  *  shows it on the map at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
-export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string }
+export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string; extra?: string }
+/** The storm in the official alerts: the cards then cover all of it, and the wind card names its wind alert. */
+export interface StormSpan { end: number | null; wind: string | null }
+const STORM_CARDS = new Set(["rain", "wind", "snow"]);
 interface Card { id: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" | "sky" | "ground" }
 export const CARDS: readonly Card[] = [
   { id: "rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
@@ -32,19 +35,21 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
   open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; openWeek?(): void; schedule?: typeof setTimeout;
 }) {
   const request = new AbortController(), answers = new Map<string, Answer>();
+  let storm: StormSpan = { end: null, wind: null };
   let mode: WeatherMode = "off", timer: ReturnType<typeof setTimeout> | undefined, loading = false;
   const text = (tag: string, value: string, className: string) => {
     const n = document.createElement(tag); n.textContent = value; n.className = className; return n;
   };
   const cards = CARDS.map(card => {
     const node = document.createElement("button") as HTMLButtonElement;
-    const icon = document.createElement("span"), headline = text("strong", card.headline, "answer-headline"), detail = text("small", card.detail, "answer-detail");
+    const icon = document.createElement("span"), headline = text("strong", card.headline, "answer-headline"), detail = text("small", card.detail, "answer-detail"), extra = text("small", "", "answer-extra");
+    extra.hidden = true;
     node.type = "button"; node.className = "answer-card"; node.dataset.answer = card.id; node.dataset.state = card.load ? "checking" : "open";
     icon.className = "answer-icon"; icon.dataset.icon = card.icon; icon.setAttribute("aria-hidden", "true");
-    node.append(icon, text("span", card.question, "answer-question"), headline, detail);
+    node.append(icon, text("span", card.question, "answer-question"), headline, detail, extra);
     node.setAttribute("aria-pressed", "false");
     node.onclick = () => { if (cardFor(mode) === card) close(); else open(card.mode, openOptions(card, answers.get(card.id))); };
-    return { card, node, headline, detail };
+    return { card, node, headline, detail, extra };
   });
   // Not a map layer: the seven-day table opens over the map and leaves the current layer alone.
   const week = document.createElement("button") as HTMLButtonElement, weekIcon = document.createElement("span");
@@ -65,22 +70,28 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
     answers.set(id, answer);
     c.node.dataset.state = answer.state;
     c.headline.textContent = answer.headline; c.detail.textContent = answer.detail;
+    // NWS wind alerts can expect more than the forecast grid shows, so the number never stands alone.
+    const extra = id === "wind" ? storm.wind || "" : answer.extra || "";
+    c.extra.textContent = extra; c.extra.hidden = !extra;
     c.node.title = answer.place ? `Most at ${answer.place} (NWS Hanford grid)` : "";
   }
-  async function refresh() {
-    if (loading || request.signal.aborted) return;
+  async function refresh(only?: Set<string>) {
+    if (request.signal.aborted) return;
+    if (loading) return;
     loading = true; clearTimeout(timer);
+    let read = storm;
     try {
       const source = await moduleAt("weather-answers"), snow = await moduleAt("command-snow");
+      read = storm;
       await Promise.all(([
-        ["rain", () => source.loadRainAnswer(request.signal)],
-        ["wind", () => source.loadGustAnswer(request.signal)],
+        ["rain", () => source.loadRainAnswer(request.signal, storm.end)],
+        ["wind", () => source.loadGustAnswer(request.signal, storm.end)],
         ["radar", async () => source.loadRadarAnswer(request.signal,
           await Promise.race([county, new Promise((_, fail) => setTimeout(() => fail(Error("County outline not loaded")), 25000))]))],
         ["clouds", () => source.loadSkyAnswer(request.signal)],
-        ["snow", async () => source.snowAnswer(await snow.loadSnowForecast(request.signal))],
+        ["snow", async () => source.snowAnswer(await snow.loadSnowForecast(request.signal), Date.now(), storm.end)],
         ["ground", async () => { const soil = await moduleAt("soil-saturation"); return soil.soilAnswer(await soil.loadSoil(request.signal)); }],
-      ] as [string, () => Promise<Answer>][]).map(async ([id, load]) => {
+      ] as [string, () => Promise<Answer>][]).filter(([id]) => !only || only.has(id)).map(async ([id, load]) => {
         // One source failing leaves the other answers up, and never leaves an old answer standing as if just checked.
         let answer: Answer;
         try { answer = await load(); } catch { answer = source.unavailable() as Answer; }
@@ -88,11 +99,18 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
       }));
     } catch { /* The cards still open their layers. */ } finally {
       loading = false;
-      if (!request.signal.aborted) timer = schedule(() => void refresh(), REFRESH);
+      // The storm changed while the cards were loading.
+      if (read !== storm) void refresh(STORM_CARDS);
+      else if (!request.signal.aborted) timer = schedule(() => void refresh(), REFRESH);
     }
   }
   return {
-    refresh,
+    refresh: () => refresh(),
+    /** The official alerts changed: re-read only the cards whose span depends on the storm. */
+    storm(next: StormSpan) {
+      if (next.end === storm.end && next.wind === storm.wind) return;
+      storm = next; void refresh(STORM_CARDS);
+    },
     /** Reflect the layer on the map, whichever control or alert opened it. */
     mode(value: WeatherMode) {
       mode = value;

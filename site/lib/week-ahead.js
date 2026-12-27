@@ -114,7 +114,7 @@ export function readGrid(place,body,now=Date.now()){
  if(!Number.isFinite(issued)||issued>now+HOUR||now-issued>ISSUE_MAX)throw Error('Recent forecast unavailable');
  return {...place,error:null,issued,rows:Object.fromEntries(WEEK_VIEWS.map(v=>[v.id,gridRows(p[v.field],v.uom)]))};
 }
-async function json(url,signal,init={}){
+export async function json(url,signal,init={}){
  const r=await fetch(url,{credentials:'omit',cache:'no-store',...init,signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
  if(!r.ok)throw Error('Source unavailable');
  const body=await r.json();if(body?.error)throw Error('Source rejected the request');
@@ -171,11 +171,13 @@ export function hazards(bodies,now=Date.now()){
  return [...found.values()].sort((a,b)=>a.start-b.start||a.label.localeCompare(b.label)).map(h=>({label:sentence(h.label),dates:dates(h.start,h.end)}));
 }
 
+/** County outline as an ArcGIS query polygon. @param {any} g GeoJSON geometry */
+export const countyRings=g=>({rings:g.type==='Polygon'?g.coordinates:g.coordinates.flat(),spatialReference:{wkid:4326}});
 /** @param {Promise<any>} county outline geometry. Each group fails on its own, so one outage never hides the others. */
 export async function loadOutlooks(signal,county){
  const query=(path,geometry,type,fields)=>json(`${SERVICES}${path}/query`,signal,{method:'POST',body:new URLSearchParams({where:'1=1',geometry:JSON.stringify(geometry),
   geometryType:type,inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:fields,returnDistinctValues:'true',returnGeometry:'false',f:'json'})});
- const fresno={x:-119.7871,y:36.7378},shape=county.then(g=>({rings:g.type==='Polygon'?g.coordinates:g.coordinates.flat(),spatialReference:{wkid:4326}}));
+ const fresno={x:-119.7871,y:36.7378},shape=county.then(countyRings);
  const inCounty=async(path,fields)=>query(path,await shape,'esriGeometryPolygon',fields);
  const days=(path,layers,kind)=>Promise.all(layers.map(async l=>severity(await inCounty(`${path}/MapServer/${l}`,`${kind==='wssi'?'impact':'outlook'},start_time,end_time`),kind)));
  const at=async(path,layer,words)=>outlook(await query(`outlooks/${path}/MapServer/${layer}`,fresno,'esriGeometryPoint','fcst_date,start_date,end_date,prob,cat'),words);
