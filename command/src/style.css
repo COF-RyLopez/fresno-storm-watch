@@ -644,9 +644,9 @@ summary {
 .answer-extra[hidden] { display:none; }
 /* Seven cards across a laptop: the icon moves up beside the question so times and amounts are not cut off. */
 @media (min-width:901px) and (max-width:1700px) {
-  .answer-card { align-content:center; column-gap:6px; }
+  .answer-card { align-content:start; column-gap:6px; }
   .answer-card > :not(.answer-icon,.answer-question) { grid-column:1/-1; }
-  .answer-icon { grid-row:1; width:16px; height:16px; }
+  .answer-card > .answer-icon { grid-row:1; width:16px; height:16px; }
   .answer-card > :is(.answer-detail,.answer-extra) { white-space:normal; }
 }
 .answer-card:hover { border-color:#5f8a93; }
