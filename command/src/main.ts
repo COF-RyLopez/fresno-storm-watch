@@ -2,7 +2,7 @@ import "./style.css";
 import type { Concern, FeedState } from "./contracts";
 import type { Bounds, Camera, TerrainMap } from "./module-contracts";
 import { createModuleLoader } from "./module-loader";
-import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
+import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./weather-controller";
 import { createWeatherAnswers } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
@@ -12,7 +12,7 @@ import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, bindFocusInput } from "./focus";
-import { chooseGround, chooseRenderer, detectEnvironment, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
+import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
 // Existing verified collectors stay separate from this build and its rendering engine.
 const root = new URL("../", document.baseURI);
@@ -90,7 +90,8 @@ let map: TerrainMap | undefined,
 let showAll = false,
   lastEvidence = "";
 const focus = createCommandFocus(model.concernFocusBounds);
-let burnContextPreference = true;
+// Off until asked for (Map key, or Burn scars in the list): the map opens with the storm and the gauges only.
+let burnContextPreference = false;
 // FEMA flood zones: off by default, loaded once on first use (thousands of polygons), drawn as map context only.
 let floodZonePreference = false,
   floodZones: any = null,
@@ -151,28 +152,36 @@ let wideReturn: Camera | null = null, wideReached = false;
 const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
+// The tools can finish loading after the first layout and put back their own direction, so set it again once they are ready.
+void customElements.whenDefined("calcite-action-bar").then(() => ($("map-action-bar") as any).componentOnReady?.()).then(() => layout.refresh());
 const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
 /** Fresno County's outline, shared with the radar reading so a phone downloads it once. */
 let countyLoaded: (shape: any) => void = () => {};
 const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 /** The person opened a weather question, so a selected alert is drawn as an outline under it. */
 let weatherAsked = false;
+/** The person chose something, so the opening rain map no longer opens by itself. */
+let touched = false;
+const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
 const dayCards = createDayCards({
-  moduleAt, host: $("day-cards"), view: $("day-view"), openWeek: () => weekAhead.open(), select: id => select(id),
-  context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook }),
-  show: (mode, at) => void weather.select(mode, { at }),
-  clear: () => void weather.select("off"),
+  moduleAt, host: $("day-cards"), view: $("day-view"), select: id => select(id),
+  context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
+  show: (mode, at) => openWeather(mode, { at }),
+  seek: (mode, at) => { if (!weather.seek(mode, at)) openWeather(mode, { at }); },
+  clear: () => openWeather("off"),
+  // The storm is the first thing on the map: the heaviest six hours it can show, held still.
+  ready: at => { if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
   compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
 });
 window.addEventListener("popstate", e => dayCards.returned(e.state));
-/** An open day sits under the map on a phone and at the top of the Attention pane elsewhere. */
+/** An open day sits under the map on a phone and over its lower left corner elsewhere. */
 function placeDayView() {
-  const view = $("day-view"), home = matchMedia(COMPACT_VIEW_QUERY).matches ? $("map-panel") : $("search").parentElement!;
-  if (view.parentElement === home) return;
-  if (home.id === "map-panel") home.append(view); else home.insertBefore(view, $("search"));
+  const view = $("day-view"), dock = $("forecast-dock"), viewport = document.querySelector<HTMLElement>(".map-viewport")!;
+  if (!matchMedia(COMPACT_VIEW_QUERY).matches) { if (view.parentElement !== viewport) viewport.append(view); }
+  else if (view.nextElementSibling !== dock) dock.before(view);
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
@@ -180,11 +189,11 @@ const weatherAnswers = createWeatherAnswers({
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
-    void weather.select(mode, options);
+    openWeather(mode, options);
   },
-  close: () => void weather.select("off"),
+  close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
-$("weather-close").onclick = () => void weather.select("off");
+$("weather-close").onclick = () => openWeather("off");
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
@@ -192,7 +201,8 @@ const weather = createCommandWeather({
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   county,
   onProductChange:()=>inspector.clearReading(),
-  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);
+  onFrame:time=>dayCards.frame(time),
+  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);dayCards.layer(mode);
     const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
     if (mode === "off") setWide(false);
     $("map-wide").hidden = !reaches && !wideReturn;requestAnimationFrame(()=>map?.resize());},
@@ -223,12 +233,7 @@ function clearPrivateContext() {
   status.clear();
   if (wasPrivate) {
     state.patch({ camera: null });
-    map?.restore({
-      center: [-119.65, 36.85],
-      zoom: 7.7,
-      pitch: 30,
-      bearing: 0,
-    });
+    goHome();
   }
   renderEvidence();
   updateMap();
@@ -276,9 +281,9 @@ const privateController = privateModel.createCommandPrivate({
     renderCoverage();
   },
 });
-// Which map to draw on (renderer.ts): the 3D county scene by default, the standard map on phones, without WebGL2,
-// on ?renderer=maplibre, or when the 3D scene fails to start. The Views menu switches, keeping the place in the hash.
-const rendererChoice: { id: RendererId; reason: RendererReason } = chooseRenderer(location.search, detectEnvironment());
+// Which map to draw on (renderer.ts): the flat standard map, or the 3D county scene on ?renderer=three. The Views menu
+// switches, keeping the place in the hash.
+const rendererChoice: { id: RendererId; reason: RendererReason } = chooseRenderer(location.search);
 function renderRendererToggle() {
   const toggle = $<HTMLAnchorElement>("renderer-toggle");
   toggle.textContent = switchLabel(rendererChoice.id);
@@ -454,7 +459,7 @@ function route() {
   for (const view of ["watch", "work", "briefing"])
     $(view + "-view").hidden = next.view !== view;
   layout.refresh();
-  $("weather-answers").hidden = next.view !== "watch";
+  renderIncident();
   document.querySelector<HTMLElement>(".mobile-panes")!.hidden =
     next.view !== "watch";
   if (next.view !== "watch") weather.suspend();
@@ -486,6 +491,7 @@ document
   .querySelectorAll<HTMLButtonElement>("[data-place]")
   .forEach((b) => (b.onclick = () => select(b.dataset.place!)));
 function select(id: string) {
+  touched = true;
   inspector.show('place',false);
   if(!matchMedia(COMPACT_VIEW_QUERY).matches)pane('details');
   weather.requestAutoplay(id);
@@ -1123,27 +1129,20 @@ function renderCoverage() {
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
   const important = $("important");
   important.replaceChildren();
-  // On a phone the NWS badge right above already gives this count and opens the same alert (style.css hides the repeat).
-  important.toggleAttribute("data-repeats-badge", !storm && !floodAhead && warnings.length > 0 && !["gap", "neutral"].includes($("phone-nws").dataset.tone || "neutral"));
   important.hidden =
     !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
   important.toggleAttribute("data-storm", !!storm || floodAhead);
-  const alertCount = `${warnings.length} official alert${warnings.length === 1 ? "" : "s"}`;
+  // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
-    const words = el("div", undefined, "storm-words-strip"), actions = el("div", undefined, "storm-actions");
-    words.append(
-      el("strong", storm ? storm.headline : "Flash flood risk ahead"),
-      el("span", storm ? storm.names.join(", ") : "No storm watch or warning yet"),
-      el("span", stormTools.floodLine(outlook)),
-    );
-    actions.append(button("Key messages", () => stormBrief.open()));
-    if (warnings.length) actions.append(button(`Review ${alertCount}`, () => select(storm?.open ?? alertList.rankAlerts(warnings)[0].id)));
-    important.append(words, actions);
-  } else if (warnings.length)
-    important.append(
-      el("span", `${alertCount} · ${[...new Set(alertList.rankAlerts(warnings).map((c: Concern) => c.name))].join(", ")}`),
-      button("Review", () => select(alertList.rankAlerts(warnings)[0].id)),
-    );
+    const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
+    words.title = storm ? storm.names.join(", ") : "No storm watch or warning yet";
+    important.append(words, el("span", storm ? storm.when : "No storm watch or warning yet"), ...(flood ? [el("small", flood)] : []),
+      button("Key messages", () => stormBrief.open()));
+  } else if (warnings.length) {
+    const first = alertList.rankAlerts(warnings)[0], more = new Set(warnings.map((c: Concern) => c.name)).size - 1;
+    important.append(el("strong", first.name), el("span", alertList.alertWhen(first) + (more ? ` · ${more} more` : "")),
+      button("Review", () => select(first.id)));
+  }
   else if (due.length)
     important.append(
       el(
@@ -1163,7 +1162,7 @@ function renderCoverage() {
       ),
       button("Coverage", () => {
         navigate("watch");
-        pane("attention");
+        openAttention();
         document.querySelector(".coverage")!.setAttribute('expanded','');
         document
           .querySelector(".coverage")
@@ -1185,6 +1184,8 @@ function renderIncident() {
     : "Activation unconfirmed";
   const p = s.records.periods.find((r: any) => r.id === s.period);
   $("period-context").textContent = p?.payload.label || "Exercise records only";
+  // With no incident chosen the strip says nothing the header does not, so the map gets its height.
+  $("incident-strip").hidden = state.value.view === "watch" && !incident;
 }
 function updateMap() {
   if (!map) return;
@@ -1269,6 +1270,7 @@ function updateMap() {
     : null;
   map.watershed(basin);
   $("map-panel").classList.toggle("placed", !!c);
+  $("map-caption").hidden = !c && !millCreek && !satellite;
   $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
   $("map-scope").textContent = c?.mapGap || (weatherAsked && c?.kind === "alert"
     ? "Outlined while weather is shown"
@@ -1336,15 +1338,15 @@ async function ensureMap() {
       try {
         map = await createWatchTerrain(options);
       } catch (error) {
-        // The 3D scene could not start (no GPU, context refused, driver error): fall back to the standard map unless
-        // the 3D map was asked for by name, so the person can still see what failed.
-        if (rendererChoice.id !== "three" || rendererChoice.reason === "requested") throw error;
+        // The 3D scene could not start (no GPU, context refused, driver error): show the standard map and say so.
+        if (rendererChoice.id !== "three") throw error;
         console.warn("3D map failed to start; using the standard map", error);
         $("command-map").replaceChildren();
         rendererChoice.id = "maplibre"; rendererChoice.reason = "failed";
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
+      showTilt();
       const note = fallbackNote(rendererChoice.reason);
       if (note) mapNotice(note);
       const attribution = $("command-map").querySelector<HTMLDetailsElement>(
@@ -1354,14 +1356,7 @@ async function ensureMap() {
         attribution.open = false;
         attribution.classList.remove("maplibregl-compact-show");
       }
-      map.restore(
-        state.value.camera || {
-          center: [-119.65, 36.85],
-          zoom: 7.7,
-          pitch: 30,
-          bearing: 0,
-        },
-      );
+      if (state.value.camera) map.restore(state.value.camera); else goHome();
       updateMap();
     } catch (e: any) {
       $("map-failure").hidden = false;
@@ -1377,14 +1372,14 @@ $("map-fit").onclick = () => {
   if (current()) {
     focus.request(current()?.id);
     updateMap();
-  } else
-    map?.restore({
-      center: [-119.65, 36.85],
-      zoom: 7.7,
-      pitch: 30,
-      bearing: 0,
-    });
+  } else goHome();
 };
+/** The whole county, whatever the screen. The 3D scene keeps its own working view. */
+const HOME: Bounds = [-120.92, 35.9, -118.36, 37.59];
+function goHome() {
+  if (rendererChoice.id === "three") map?.restore({ center: [-119.65, 36.85], zoom: 7.7, pitch: 30, bearing: 0 });
+  else map?.focus(HOME, false, 20);
+}
 /** A small line at the foot of the map, clear of the numbers and tools. Once dismissed, the same message stays away. */
 let dismissedNotice = "";
 function mapNotice(text?: string | null) {
@@ -1399,7 +1394,7 @@ $("map-notice").querySelector("button")!.onclick = () => {
 function setWide(on: boolean) {
   if (on === !!wideReturn || !map) return;
   if (on) {
-    wideReturn = state.value.camera ?? { center: [-119.65, 36.85], zoom: 7.7, pitch: 30, bearing: 0 };
+    wideReturn = state.value.camera ?? { center: [-119.65, 36.75], zoom: 7.7, pitch: 0, bearing: 0 };
     wideReached = false;
     focus.cancel();
     void moduleAt("gfs-wide").then(m => { if (wideReturn) map?.focus([...m.WIDE_VIEW] as Bounds, true, 8); });
@@ -1415,13 +1410,18 @@ function showWide(on: boolean) {
 }
 $("map-wide").onclick = () => setWide(!wideReturn);
 $("map-back").onclick = () => { setWide(false); $("map-wide").focus(); };
-$("map-overhead").onclick = () => {
+/** The standard map opens flat, like a paper map; tilting shows the terrain. The 3D scene opens tilted. */
+let tilted = rendererChoice.id === "three";
+function showTilt() {
+  if (rendererChoice.id !== "three" && !tilted) map?.overhead(true);
+  $("map-tilt").setAttribute("aria-pressed", String(tilted));
+  $("map-tilt").toggleAttribute("active", tilted);
+}
+$("map-tilt").onclick = () => {
   focus.cancel();
-  const b = $("map-overhead"),
-    pressed = b.getAttribute("aria-pressed") !== "true";
-  b.setAttribute("aria-pressed", String(pressed));
-  b.toggleAttribute('active',pressed);
-  map?.overhead(pressed);
+  tilted = !tilted;
+  map?.overhead(!tilted);
+  showTilt();
 };
 // three.js OrbitControls currently accepts arrows on window; standard-map control clicks also include keyboard activation.
 const unbindFocusInput = bindFocusInput({map:$("command-map"),window,cancel:()=>focus.cancel(),globalArrows:()=>rendererChoice.id==='three'});
@@ -1569,17 +1569,25 @@ $("explore-waze").onclick = () => {
   if (feeds.reference.some(r => r.id === "waze")) select("waze");
   else notify(feeds.errors["Waze reports"] ? "Waze reports could not be loaded. See Coverage." : "Waze reports are still loading.");
 };
-/** Classic's phone NWS badge: always visible in the incident strip on phones (style.css), county scope. */
+/** The list of concerns is closed until asked for: the alert count opens it. */
+function openAttention() {
+  if (state.value.view !== "watch") navigate("watch");
+  pane("attention");
+  requestAnimationFrame(() => $("attention").focus());
+}
+document.querySelector<HTMLElement>(".skip")!.onclick = e => { e.preventDefault(); openAttention(); };
+/** The official alert count, always in the header, county scope. */
 function renderNwsBadge() {
   const b = model.nwsBadge(feeds.concerns, { checked: feeds.checked["NWS alerts"] ?? null, error: feeds.errors["NWS alerts"] ?? null }),
     badge = $("phone-nws");
-  badge.textContent = b.text;
+  // "9 alerts" is enough next to the word it opens; a gap still names who could not be reached.
+  badge.textContent = b.tone === "gap" || b.text === "NWS · checking" ? b.text : b.text.replace("NWS · ", "");
   badge.dataset.tone = b.tone;
   badge.setAttribute("aria-label", b.label);
   badge.title = b.label;
   badge.onclick = () => {
-    if (b.open) select(b.open);
-    else notify(b.tone === "gap" ? "NWS alerts could not be checked. See Coverage." : b.text === "NWS · checking" ? "NWS alerts are still loading." : "No current NWS alerts for Fresno County.");
+    openAttention();
+    if (b.tone === "gap") notify("NWS alerts could not be checked. See Coverage.");
   };
 }
 setInterval(() => { if (!document.hidden) renderNwsBadge(); }, 30000);

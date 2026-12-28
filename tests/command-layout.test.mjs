@@ -22,7 +22,8 @@ test('medium widths show one side at a time; absent details never leaves a blank
 test('controller retains presentation choices on resize and never owns place or weather state',()=>{
  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new FakeElement());return nodes.get(id);};
  let size={width:1920,height:1080};const layout=createCommandLayout({get,viewport:()=>size,resize(){}});
- layout.inspector(true);layout.toggleAttention();assert.equal(get('attention-shell').hidden,true);
+ layout.refresh();assert.equal(get('attention-shell').hidden,true,'the list opens closed');
+ layout.inspector(true);layout.toggleAttention();assert.equal(get('attention-shell').hidden,false);layout.toggleAttention();assert.equal(get('attention-shell').hidden,true);
  size={width:390,height:844};layout.pane('details');layout.refresh();assert.equal(get('evidence').hidden,false);assert.equal(get('map-panel').hidden,true);
  size={width:1920,height:1080};layout.refresh();assert.equal(get('attention-shell').hidden,true);assert.equal(get('map-panel').hidden,false);
  layout.toggleAttention();assert.equal(get('attention-shell').hidden,false);
@@ -42,14 +43,14 @@ test('internal panel navigation notifies the owner so footer and animation visib
  assert.equal(get('map-panel').hidden,false);
 });
 
-test('map tools drop their labels on compact screens so they do not cover the map',()=>{
+test('map tools turn into a row where a column would fill the map',()=>{
  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new FakeElement());return nodes.get(id);};
  let size={width:1920,height:1080};const layout=createCommandLayout({get,viewport:()=>size,resize(){}});
- layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
- size={width:390,height:844};layout.pane('map');assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
+ layout.refresh();
+ size={width:390,height:844};layout.pane('map');
  assert.equal(get('map-action-bar').attributes.get('layout'),'vertical');
  // Inside a phone browser's own bars a column of tools would fill the map.
  size={width:395,height:667};layout.refresh();assert.equal(get('map-action-bar').attributes.get('layout'),'horizontal');
- size={width:844,height:390};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
- size={width:1920,height:1080};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
+ size={width:844,height:390};layout.refresh();
+ size={width:1920,height:1080};layout.refresh();
 });

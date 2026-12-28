@@ -1,5 +1,18 @@
 # Command weather controls and Details
 
+## Calm dark opening (2026-12-28)
+
+Ryan: Command "is still really text heavy and it feels visually overwhelming", then, of two mockups, "I like that calmed down redesign in the dark mode. We can add some of the other elements slowly or as closed panels that we can open as we build this out". Where a later section disagrees with this one, this one is current.
+
+- **Map first.** The flat dark standard map is the default on every device and frames the whole county. The 3D scene is in the Views menu (`?renderer=three`). Tilt map brings the terrain back. Burn perimeters start off (Map key).
+- **One headline**, as text on the map: the storm's title, its dates and the highest flash flood day. Key messages opens the forecaster's words and the outlook for every day. A selected place takes the headline's spot.
+- **One dock below the map.** Layers are one word each; the answer to each question stays in the button for screen readers and its tooltip. The 7-day table is the last item.
+- **One timeline.** Each day has one number and a bar for each six hours, for the layer on the map (rain when the layer has no week of its own). A day's bars are the place with the most that day, so they add up to its number. The lit bar is the time on the map; the orange line is the span of the storm alerts; faded bars are past the end of the forecast maps. A tap or drag on the bars moves the map; a faded bar or the day itself opens What to look for. A day with a hole in its forecast shows a dash and no bars. The layer's own slider stays for the keyboard; radar and clouds keep a visible one.
+- **Opening layer.** When at least 0.05 in of rain falls in some six hours the maps reach, rain opens by itself, held still at the heaviest six hours. It never opens over something the person chose.
+- **Closed until asked for:** the Needs attention list (alert count in the header, or the list tool), the Explore list inside it, Details, the Map key, and the incident strip when no incident is chosen.
+- **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
+- **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
+
 ## Question cards (2026-12-23)
 
 The Weather dropdown is replaced by a row of cards above the map, each a question with its answer: Rain coming?, How windy?, Raining now?, Clouds or fog?, Snow coming?. Prompted by Ryan's recording of a phone weather app: one tap per layer, one timeline, the answer as a number on a place. Taken: that simplicity. Not taken: its look, or controls floating over the map (the timeline, legend and valid time still sit below it).

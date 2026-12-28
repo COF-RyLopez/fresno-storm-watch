@@ -1,14 +1,16 @@
-/** A number on a place, drawn once for both maps: dark disc, ring in the map's own colour for that value, a point on the ground. */
+/** A number on a place, drawn once for both maps: the number, the place's name, and a dot on the ground in the map's own
+ *  colour for that value. No box, so the weather underneath stays in view. The unit is in the legend and the readout. */
 export const BUBBLE_PX=56;
-export function weatherBubble({label,unit,color}){
- const scale=2,long=label.length>3,w=(long?64:48)*scale,h=BUBBLE_PX*scale,c=document.createElement('canvas');c.width=w;c.height=h;
- const g=c.getContext('2d');g.scale(scale,scale);
- const W=w/scale,box=44;
- g.fillStyle='#13232bf2';g.strokeStyle=color;g.lineWidth=3;
- g.beginPath();g.moveTo(W/2-6,box);g.lineTo(W/2,box+9);g.lineTo(W/2+6,box);g.closePath();g.fillStyle=color;g.fill();
- g.fillStyle='#13232bf2';g.beginPath();g.roundRect(2,2,W-4,box-2,21);g.fill();g.stroke();
- g.textAlign='center';g.textBaseline='middle';
- g.fillStyle='#f6fbfd';g.font=`700 ${long?13:19}px system-ui, sans-serif`;g.fillText(label,W/2,20);
- g.fillStyle='#b9cbd2';g.font='600 10px system-ui, sans-serif';g.fillText(unit,W/2,35);
+export function weatherBubble({label,color,place=''}){
+ const scale=2,h=BUBBLE_PX*scale,c=document.createElement('canvas'),g=c.getContext('2d');
+ const big=`700 ${label.length>3?15:20}px system-ui, sans-serif`,small='500 11px system-ui, sans-serif';
+ const width=(font,text)=>{g.font=font;return g.measureText(text).width;};
+ const W=Math.ceil(Math.max(width(big,label),width(small,place))+10),w=W*scale;
+ c.width=w;c.height=h;g.scale(scale,scale);
+ g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.strokeStyle='#0d161be6';
+ const text=(font,value,y,fill,halo)=>{g.font=font;g.lineWidth=halo;g.strokeText(value,W/2,y);g.fillStyle=fill;g.fillText(value,W/2,y);};
+ text(big,label,14,'#ffffff',4);
+ if(place)text(small,place,31,'#dfe9ec',3);
+ g.beginPath();g.arc(W/2,BUBBLE_PX-8,4,0,Math.PI*2);g.fillStyle=color;g.fill();g.lineWidth=1.5;g.strokeStyle='#ffffff';g.stroke();
  return g.getImageData(0,0,w,h);
 }

@@ -18,6 +18,8 @@ interface WeatherDependencies {
   county?: Promise<any>;
   /** The layer now on the map, whoever opened it. */
   onMode?(mode: WeatherMode, asked: boolean): void;
+  /** The forecast time now on the map, or null when the layer has none. */
+  onFrame?(time: number | null): void;
 }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -62,13 +64,14 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},county}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
   let forecastPlayer: ForecastPlayback | undefined;
   let cloudView: ReturnType<Modules["watch-forecast-cloud-ui"]["installForecastClouds"]> | undefined;
   let resumeFrame: ((force?: boolean) => boolean) | null = null;
+  let seekFrame: ((at: number) => boolean) | null = null;
   let forecastRequest: AbortController | undefined, snowRequest: AbortController | undefined;
   let advisoryRequest: AbortController | undefined;
   let gustTimer: ReturnType<typeof setTimeout> | undefined, snowTimer: ReturnType<typeof setTimeout> | undefined;
@@ -217,7 +220,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
               if(image){
                 info.textContent="New snow · "+timeLabel+(w.grid.snowCells===0 ? " · No accumulation in valid cells" : "");
                 $("weather-issued").textContent=validLabel+" · NWS snowfall issued "+localForecastTime.format(w.grid.issued);
-                colors([{label:"0",color:"#365f75"},...grid!.legend],"New snow · inches","Clear outside grid or where data is missing");
+                colors([{label:"0",color:"#365f75"},...grid!.legend],"inches of new snow in 6 h","Clear outside grid or where data is missing",true);
               } else {
                 $("weather-legend").hidden=true;
                 info.textContent="Snowfall grid unavailable · point guidance · "+timeLabel;
@@ -463,6 +466,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
     resumeFrame = null;
+    seekFrame = null;
+    onFrame(null);
     snowRequest?.abort();
     snowDraw = null;
     snowSummaries.clear();
@@ -496,26 +501,34 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-legend").hidden = true;
     $("weather-details").hidden = true;
     $("weather-issued").textContent = '';
+    $("weather-note").textContent = legendSignature = "";
     $("weather-extra").replaceChildren();
     renderEvidence();
   }
   let legendSignature='';
-  function colors(bands: readonly any[],title='',note='') {
+  function colors(bands: readonly any[],title='',note='',scale=false) {
     const box = $("weather-legend");
     box.hidden = false;
-    const signature=JSON.stringify([bands,title,note]);
+    const signature=JSON.stringify([bands,title,note,scale]);
     if(signature===legendSignature)return;
     legendSignature=signature;
     box.replaceChildren();
+    // Amount classes read as one scale; named colours (clouds, snow cover) stay separate.
+    box.toggleAttribute('data-scale',scale);
     if(title)box.append(el('strong',title));
     for (const b of bands) {
       const span = el("span", undefined, "legend-band"),
         swatch = el("i", undefined, "legend-swatch");
       swatch.style.backgroundColor = b.color;
-      span.append(swatch, document.createTextNode(String(b.label ?? b.value)));
+      const label = String(b.label ?? b.value);
+      // On a scale each colour starts at its own lower limit.
+      if (scale) span.title = label;
+      span.append(swatch, document.createTextNode(scale ? /^[\d.]+\+?/.exec(label)?.[0] ?? "" : label));
       box.append(span);
     }
+    // The caution stays with the map for screen readers and in Weather details; only the wide view shows it in the strip.
     if(note)box.append(el('small',note));
+    $("weather-note").textContent=note;
   }
 
   async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable}: {
@@ -543,7 +556,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     }
     const selectIndex = (at: number) => {
       requestedIndex = at;
-      if(at>=0 && at<frames.length) onRequested?.(frames[at]);
+      if(at>=0 && at<frames.length) {onRequested?.(frames[at]);onFrame((frames[at] as any).start||null);}
       return player.select(at);
     };
     const play = button("Play", () => {
@@ -572,7 +585,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           : frames.length < 2 ? "One forecast frame available"
           : index >= 0 ? `${index + 1} of ${frames.length}` : "Choose a forecast time";
         status.hidden=false;
-        status.dataset.phase = !frames.length || phase === "error" || frames.length < 2 ? "message" : "count";
+        status.dataset.phase = !frames.length || phase === "error" || frames.length < 2 ? "message" : phase === "buffering" || phase === "loading" ? "loading" : "count";
         if (phase === "error") onError?.();
         // select() first emits paused for the old index; wait for the requested
         // frame to settle before a source refresh can replace its player.
@@ -583,6 +596,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         await render(value,frame,index);
         if (epoch !== weatherEpoch) return;
         renderedIndex = index; requestedIndex = index;
+        onFrame((frame as any).start||null);
         if(timeline)timeline.setIndex(index);
         else picker.value = key(frame);
       },
@@ -591,6 +605,15 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     resumeFrame = (force = false) => {
       if (epoch !== weatherEpoch || forecastPlayer !== player || requestedIndex < 0 || !force && requestedIndex === renderedIndex) return false;
       void selectIndex(requestedIndex);
+      return true;
+    };
+    // A tap on the week's bars: the frame that holds that moment, or the nearest one within three hours.
+    seekFrame = at => {
+      const times = frames as unknown as {start: number; end: number}[];
+      let index = times.findIndex(f => f.start && f.start <= at && f.end > at);
+      if (index < 0) index = times.reduce((best, f, i) => f.start && Math.abs(f.start-at) <= 3*3600000 && (best < 0 || Math.abs(f.start-at) < Math.abs(times[best].start-at)) ? i : best, -1);
+      if (epoch !== weatherEpoch || index < 0) return false;
+      if (index !== requestedIndex || player.playing) void selectIndex(index);
       return true;
     };
     const controls=$("weather-controls"),existing=[...controls.children];
@@ -676,7 +699,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             info.textContent = `Wind gusts · ${short}`;
             $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}${value.image.wide ? ` · GFS run ${localForecastTime.format(value.image.wideRun)}` : ''}`;
           }
-          colors(source.gustLegend,forecast.provider === 'nws' ? "Sample gusts · mph" : "Surface gusts · mph", value.image?.wide ? WIDE_NOTE : "");
+          colors(source.gustLegend,forecast.provider === 'nws' ? "mph gusts at sample places" : "mph gusts", value.image?.wide ? WIDE_NOTE : "",true);
         },
       });
       if (destroyed || epoch!==weatherEpoch || request.signal.aborted) return;
@@ -799,7 +822,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             title("");
             void rain.note?.then((note: string)=>{if(note&&currentRequest()&&lastRain===rain)title(note);});
             $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}${rain.wide ? ` · GFS run ${localForecastTime.format(rain.wideRun)}` : ''}`;
-            colors(source.rainLegend??rain.legend,`Rain total · inches · ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '));
+            colors(source.rainLegend??rain.legend,`inches in ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '),true);
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
               el("p",rain.delivery?.method==='prepared' ? "Prepared from WPC · "+date(rain.delivery.preparedAt)+" · source revision checked" : "Direct WPC delivery · prepared data unavailable or superseded"),
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
@@ -853,6 +876,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     weatherMode = mode;
     $<HTMLSelectElement>("weather").value = mode;
     if (advisory) $("weather-dock").dataset.advisory = mode;
+    $("weather-dock").dataset.mode = mode;
     const epoch = weatherEpoch;
     const request = new AbortController();
     forecastRequest = request;
@@ -954,7 +978,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   document.addEventListener("visibilitychange", onVisibility);
   phone.addEventListener("change", onVisibility);
   return {
-    select: selectWeather, syncAdvisory: syncAdvisoryWeather,
+    select: selectWeather,
+    /** Move the open layer to this time. False when the layer or the time is not on the map now. */
+    seek(mode: WeatherMode, at: number) {return !destroyed && mode === weatherMode && !!seekFrame?.(at);},
+    syncAdvisory: syncAdvisoryWeather,
     syncSources() { if (!destroyed) syncRainSources?.(); },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
