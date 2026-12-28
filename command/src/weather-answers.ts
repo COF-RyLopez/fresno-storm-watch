@@ -117,8 +117,12 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
       const active = cardFor(value);
       for (const { card, node } of cards) {
         node.setAttribute("aria-pressed", String(card === active));
-        // On a phone the row scrolls: bring the open question fully into view.
-        if (card === active) node.scrollIntoView?.({ block: "nearest", inline: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        // On a phone the row scrolls: bring the open question fully into view. Only the row moves; scrollIntoView can also
+        // slide the whole page sideways when anything in it is wider than the screen.
+        if (card === active && host.scrollBy) {
+          const row = host.getBoundingClientRect(), box = node.getBoundingClientRect();
+          host.scrollBy({ left: box.left + box.width / 2 - row.left - row.width / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        }
       }
       snowViews.hidden = !value.startsWith("snow-");
       for (const v of views) v.node.setAttribute("aria-pressed", String(v.value === value));
