@@ -636,7 +636,8 @@ summary {
 /* The first questions, answered before anything is opened. Each card is also the way into its layer. */
 .weather-answers:not([hidden]) { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--line); }
 .day-cards:not([hidden]) { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:8px; padding:8px 12px 0; background:var(--surface); }
-.day-card { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:1px 6px; align-content:start; align-items:center; min-height:64px; padding:7px 10px; text-align:left; font:inherit; color:inherit; background:var(--raised); border:1px solid var(--line); border-top:3px solid var(--line); border-radius:8px; cursor:pointer; }
+/* Positioned, so its visually hidden lines on a phone stay inside the row instead of widening the page. */
+.day-card { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:1px 6px; align-content:start; align-items:center; min-height:64px; padding:7px 10px; text-align:left; font:inherit; color:inherit; background:var(--raised); border:1px solid var(--line); border-top:3px solid var(--line); border-radius:8px; cursor:pointer; }
 .day-card:hover { border-color:#5f8a93; }
 .day-card[data-flood="1"] { border-top-color:#d9c95f; }
 .day-card[data-flood="2"] { border-top-color:#e0705c; }
@@ -1229,6 +1230,10 @@ summary {
     min-height: 44px;
     min-width: 44px;
   }
+}
+@media (max-width:700px) and (max-height:720px) {
+  /* Inside a phone browser's own bars, an open forecast needs the storm headline's height; it returns when weather closes. */
+  body[data-pane="map"]:has(#weather-dock:not([hidden])) .important[data-storm] { display:none; }
 }
 @media (max-height:520px) {
   .command-header { height:48px; padding:2px 10px; }

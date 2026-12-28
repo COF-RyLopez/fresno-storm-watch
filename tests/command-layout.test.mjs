@@ -47,6 +47,9 @@ test('map tools drop their labels on compact screens so they do not cover the ma
  let size={width:1920,height:1080};const layout=createCommandLayout({get,viewport:()=>size,resize(){}});
  layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
  size={width:390,height:844};layout.pane('map');assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
+ assert.equal(get('map-action-bar').attributes.get('layout'),'vertical');
+ // Inside a phone browser's own bars a column of tools would fill the map.
+ size={width:395,height:667};layout.refresh();assert.equal(get('map-action-bar').attributes.get('layout'),'horizontal');
  size={width:844,height:390};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),false);
  size={width:1920,height:1080};layout.refresh();assert.equal(get('map-action-bar').hasAttribute('expanded'),true);
 });

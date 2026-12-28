@@ -70,7 +70,7 @@ test('gauges with news keep their cards',()=>{
 });
 
 test('cards: a failed source leaves the others, a tap opens the answer at its time, a second tap closes it',async()=>{
- await withGlobals({document:{createElement:tag=>new FakeElement(tag)}},async()=>{
+ await withGlobals({matchMedia:()=>({matches:false}),document:{createElement:tag=>new FakeElement(tag)}},async()=>{
   const host=new FakeElement(),snowViews=new FakeElement(),opened=[];let closed=0;
   const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadSkyAnswer:async()=>({state:'none',headline:'Clear to 7 PM',detail:'d',at:null}),loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
    snowAnswer:()=>({state:'none',headline:'No snow expected',detail:'d',at:null}),unavailable:()=>({state:'gap',headline:'Not available',detail:'d',at:null})};
@@ -85,6 +85,10 @@ test('cards: a failed source leaves the others, a tap opens the answer at its ti
   ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,true);
   host.children[0].onclick();assert.equal(closed,1);
   ui.mode('snow-pack');assert.equal(host.children[4].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,false);
+  // Opening a question scrolls its row only; scrollIntoView slid the whole page sideways on an iPhone.
+  const slid=[],node=host.children[1];host.getBoundingClientRect=()=>({left:0,width:395});host.scrollBy=o=>slid.push(o.left);
+  node.getBoundingClientRect=()=>({left:211,width:161});node.scrollIntoView=()=>assert.fail('moves the page');
+  ui.mode('gust');assert.deepEqual(slid,[94]);
   ui.destroy();
  });
  const card=id=>CARDS.find(c=>c.id===id);

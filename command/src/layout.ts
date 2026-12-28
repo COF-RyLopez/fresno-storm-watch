@@ -29,7 +29,8 @@ export function createCommandLayout({get=id=>document.getElementById(id)!,viewpo
     get('watch-view').toggleAttribute('data-compact',p.compact);
     get('attention-toggle').toggleAttribute('active',p.attention);
     get('attention-toggle').setAttribute('aria-pressed',String(p.attention));
-    get('map-action-bar').setAttribute('layout',size.height<=520?'horizontal':'vertical');
+    // A phone browser's own bars leave about 660 px: a column of tools would fill the map and cover its scale.
+    get('map-action-bar').setAttribute('layout',p.compact&&size.height<=720?'horizontal':'vertical');
     // Compact screens get icon-only tools: with labels the bar covered about a third of a 390 px-wide map.
     const tools=get('map-action-bar');tools.toggleAttribute('expanded',!p.compact);
     tools.querySelectorAll?.('calcite-action').forEach(a=>a.toggleAttribute('text-enabled',!p.compact));
