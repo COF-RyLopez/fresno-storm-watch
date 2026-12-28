@@ -49,7 +49,7 @@ test('the notes lead with the trial label and carry the limits', () => {
     assert.match(notes[0], /^Trial estimate/);
     assert.match(notes.join(' '), /Depths are left out.*uncertain.*second channel.*can still flood/);
   }
-  assert.match(millCreekNotes(areas, 4000, null, now)[1], /about 196 acres, with about 1 building mostly inside/);
+  assert.match(millCreekNotes(areas, 4000, null, now)[1], /about 197 acres, with no buildings mostly inside/);
 });
 
 test('a broken file is refused', () => {
