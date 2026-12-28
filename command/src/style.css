@@ -649,8 +649,12 @@ summary {
 .day-card .day-flood { color:#f0d9a6; }
 .day-card.day-all { grid-template-columns:1fr; align-content:center; }
 .day-view { margin-bottom:16px; padding:12px; background:var(--raised); border:1px solid #96d9e1; border-radius:8px; }
-.day-view header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.day-view h2 { margin:0; font-size:17px; }
+.day-view header { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px; }
+.day-view header button { min-height:44px; padding:0 12px; white-space:nowrap; }
+.day-back { justify-self:start; }
+.day-step { min-width:76px; }
+.day-step:disabled { visibility:hidden; }
+.day-view h2 { grid-column:1/-1; margin:0; font-size:17px; }
 .day-view h3 { margin:12px 0 4px; font-size:13px; color:var(--muted); }
 .day-view ul { margin:0; padding:0; list-style:none; font-size:14px; line-height:1.45; }
 .day-view li { padding:7px 0; border-top:1px solid var(--line); }
@@ -1189,10 +1193,18 @@ summary {
   .answer-headline { font-size:14px; }
   .answer-detail,.answer-question,.answer-extra { font-size:11px; }
   /* On the map the row gives its height back: icon and answer only. */
-  /* Days are for reading, questions are for the map: one row at a time. */
   .day-cards:not([hidden]) { display:flex; gap:6px; padding:6px 10px; overflow-x:auto; scrollbar-width:none; }
-  .day-card { flex:0 0 132px; }
-  body[data-pane="map"] .day-cards,body:not([data-pane="map"]) .day-cards:not([hidden]) + .weather-answers { display:none; }
+  .day-cards::-webkit-scrollbar { display:none; }
+  .day-card { flex:0 0 auto; min-height:44px; padding:5px 10px; align-content:center; }
+  .day-card small { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+  body:not([data-pane="map"]) .day-cards { display:none; }
+  /* An open day takes the place of the rows above the map, so the map keeps its height. */
+  body[data-pane="map"]:has(#day-view:not([hidden])) :is(.important,.day-cards,.weather-answers) { display:none; }
+  .day-view { margin:0; padding:8px 12px; border:0; border-top:1px solid var(--line); border-radius:0; background:var(--surface); }
+  .day-view h2 { font-size:16px; }
+  .day-view h2 { padding-bottom:4px; }
+  .day-view h3 { position:absolute; width:1px; height:1px; margin:0; clip-path:inset(50%); }
+  .day-body { position:relative; max-height:15dvh; overflow-y:auto; }
   body[data-pane="map"] .answer-card { min-width:0; min-height:44px; }
   body[data-pane="map"] :is(.answer-question,.answer-detail,.answer-extra) { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
   body[data-pane="map"] .answer-icon { grid-row:1; width:20px; height:20px; }
@@ -1229,12 +1241,23 @@ summary {
   .map-caption small { display:none; }
   .weather-dock { padding:4px 10px; gap:2px 10px; }
   .maplibregl-ctrl-bottom-left .maplibregl-ctrl-group { display:flex; }
+  /* Sideways, days and questions share one line, and so do the storm headline and its buttons. */
+  body[data-pane="map"] .shell-header { display:flex; flex-wrap:wrap; }
+  body[data-pane="map"] .shell-header > * { flex:1 1 100%; min-width:0; }
+  body[data-pane="map"] .shell-header > :is(.day-cards,.weather-answers) { flex:1 1 40%; padding-block:3px; }
+  .important[data-storm]:not([hidden]) { display:flex; align-items:center; justify-content:space-between; }
+  .storm-actions button { white-space:nowrap; }
   /* Sideways phones have no height to hold in reserve. */
   .weather-dock:not([hidden]),.weather-dock:has(#snow-views:not([hidden])) { min-block-size:0; }
 }
 @media (max-height:520px) and (min-width:560px) {
   .weather-dock { grid-template-columns:minmax(240px,.8fr) minmax(300px,1.2fr); }
   #weather-time,#weather-legend { grid-column:1/-1; }
+  /* Sideways there is no room under the map, so an open day sits beside it. */
+  .map-panel:has(> #day-view:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(290px,38%); }
+  .map-panel:has(> #day-view:not([hidden])) .weather-dock { grid-column:1; grid-template-columns:minmax(0,1fr); }
+  .map-panel > .day-view { grid-column:2; grid-row:1/3; min-height:0; overflow-y:auto; border-top:0; border-left:1px solid var(--line); }
+  .map-panel > .day-view .day-body { max-height:none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * {

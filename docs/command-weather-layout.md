@@ -98,5 +98,6 @@ Ryan asked for "cards that kind of read like ... a weather app for each day", wh
 - **A day is 4 AM to 4 AM** in winter (12 UTC to 12 UTC), the forecast's own blocks and the flash flood outlook's day.
 - **Rain and snow are kept apart.** Forecast amounts include melted snow, so the rain line uses only places with under 0.1 in of new snow that day.
 - **A click** lists what to look for (official alerts that day, flash flood outlook, heaviest hours, gusts, thunder) and moves the map to the heaviest six hours. Rain and snow maps reach about 3 days and wind about 2; a later day says so and clears the last day's picture.
-- **On a phone** the day row shows on the Attention tab and the question cards on the Map tab. The day's buttons open the map.
+- **On a phone** Command opens on the map, with the days and then the question cards above it (Ryan, 2026-12-27: "start with the map first"). A day opens under the map in place of those rows and moves the map right away.
+- **An open day is never a dead end:** All days goes back, and the previous and next days have their own buttons. On a phone the open day is one step in the browser's history, so the phone's own Back closes it too, and Back from one of its alerts returns to it.
 - A place without the whole day's forecast is left out of that day; when none has it, the card says the amount is not available.

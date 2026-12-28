@@ -11,7 +11,7 @@ export function createCommandState() {
     camera: null,
     filter: "all",
     query: "",
-    mobile: "attention",
+    mobile: "map",
     weather: "off",
     concerns: [],
   };

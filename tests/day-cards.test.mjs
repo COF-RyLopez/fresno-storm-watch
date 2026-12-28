@@ -46,17 +46,38 @@ test('maps are offered only as far as they reach',()=>{
  assert.deepEqual(dayMap(days[1],now).map(m=>m.mode),['rain','gust']);assert.equal(dayMap(days[1],now)[0].at,t('2026-12-28T16:00'));
  assert.deepEqual(dayMap(days[3],now),[],'Wed 10 PM is past 72 hours');
 });
+const page=()=>Object.assign(new FakeElement(),{querySelector:()=>null});
 test('a click opens the day and its map; a day past the maps clears the picture; a second click closes',async()=>{
  await withGlobals({document:{createElement:tag=>new FakeElement(tag),activeElement:null}},async()=>{
-  const host=new FakeElement(),view=new FakeElement(),shown=[];let cleared=0;
+  const host=page(),view=page(),shown=[];let cleared=0;
   const cards=await import('../site/lib/day-cards.js'),real=Date.now;Date.now=()=>now;
   try{
    const ui=createDayCards({moduleAt:async n=>n==='day-cards'?cards:{loadWeek:async()=>[place('Fresno',{rain:{5:10,14:10}})]},host,view,openWeek(){},select(){},
     context:()=>({alerts:[],alertsChecked:true,outlook:null}),show:(...a)=>shown.push(a),clear:()=>cleared++,schedule:()=>0});
    await ui.refresh();assert.equal(host.children.length,8);
-   host.children[1].onclick();assert.deepEqual(shown,[['rain',t('2026-12-28T16:00'),false]]);assert.equal(view.hidden,false);
+   host.children[1].onclick();assert.deepEqual(shown,[['rain',t('2026-12-28T16:00')]]);assert.equal(view.hidden,false);
    host.children[3].onclick();assert.equal(cleared,1);assert.equal(shown.length,1);
    host.children[3].onclick();assert.equal(view.hidden,true);
+  }finally{Date.now=real;}
+ });
+});
+test('on a phone an open day steps to its neighbours, and Back returns to the week',async()=>{
+ const entries=[{state:null}];let ui;
+ const history={get state(){return entries.at(-1).state;},pushState:s=>entries.push({state:s}),replaceState:s=>{entries.at(-1).state=s;},back(){entries.pop();ui.returned(this.state);}};
+ await withGlobals({history,document:{createElement:tag=>new FakeElement(tag),activeElement:null}},async()=>{
+  const host=page(),view=page(),picked=[];let cleared=0,maps=0;
+  const cards=await import('../site/lib/day-cards.js'),real=Date.now;Date.now=()=>now;
+  const header=()=>view.children[0].children,title=()=>header()[3].textContent,alerts=[{id:'f',kind:'alert',name:'Flood Watch',alertTiming:{start:t('2026-12-28T16:00'),end:t('2027-01-02T04:00')}}];
+  try{
+   ui=createDayCards({moduleAt:async n=>n==='day-cards'?cards:{loadWeek:async()=>[place('Fresno',{rain:{5:10}})]},host,view,openWeek(){},select:id=>picked.push(id),
+    context:()=>({alerts,alertsChecked:true,outlook:null}),show(){},clear:()=>cleared++,compact:()=>true,toMap:()=>maps++,schedule:()=>0});
+   await ui.refresh();
+   host.children[0].onclick();assert.equal(maps,1);assert.equal(header()[1].disabled,true,'nothing before today');
+   header()[2].onclick();assert.equal(title(),'Monday, Dec 28');assert.equal(entries.length,2,'stepping adds no history');
+   // The alert takes over the screen; Back finds the same day again.
+   view.children[1].children[1].children[0].children[0].onclick();assert.deepEqual(picked,['f']);assert.equal(view.hidden,true);
+   ui.returned(history.state);assert.equal(view.hidden,false);assert.equal(title(),'Monday, Dec 28');
+   header()[0].onclick();assert.equal(view.hidden,true);assert.equal(entries.length,1);assert.equal(cleared,1,'the day takes its map with it');
   }finally{Date.now=real;}
  });
 });
