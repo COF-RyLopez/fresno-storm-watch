@@ -290,7 +290,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     for (const f of gustPts) for (const [lon, lat] of points(f.geometry)) {
       const p = f.properties;
       if (p?.bubble) {
-        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
+        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
         bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, 0], record: p, order: 4 })); continue;
       }
       marker(dot(f.properties?.color || '#9fd2ff', 8, '#eef8ff'), lon, lat, { px: 20, record: f.properties, order: 2 });

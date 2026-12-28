@@ -1,20 +1,20 @@
 import type { ModuleLoader } from "./module-contracts.ts";
 import type { WeatherMode } from "./weather-controller.ts";
 
-/** The first questions people ask, answered before anything is opened. A card is also the way into that layer: one tap
- *  shows it on the map at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
+/** The map's weather layers, one word each. Each also carries the answer to its question (screen readers and the tooltip read
+ *  it): one tap shows the layer at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
 export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string; extra?: string }
 /** The storm in the official alerts: the cards then cover all of it, and the wind card names its wind alert. */
 export interface StormSpan { end: number | null; wind: string | null }
 const STORM_CARDS = new Set(["rain", "wind", "snow"]);
-interface Card { id: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" | "sky" | "ground" }
+interface Card { id: string; name: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" | "sky" | "ground" }
 export const CARDS: readonly Card[] = [
-  { id: "rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
-  { id: "wind", mode: "gust", question: "How windy?", icon: "wind", headline: "Checking…", detail: "NWS forecast", load: "gust" },
-  { id: "radar", mode: "radar", question: "Raining now?", icon: "radar", headline: "Checking…", detail: "NWS radar", load: "radar" },
-  { id: "clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Checking…", detail: "HRRR forecast", load: "sky" },
-  { id: "snow", mode: "snow-forecast", question: "Snow coming?", icon: "snow", headline: "Checking…", detail: "NWS forecast", load: "snow" },
-  { id: "ground", mode: "ground", question: "Ground soaked?", icon: "ground", headline: "Checking…", detail: "NOAA model", load: "ground" },
+  { id: "rain", name: "Rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
+  { id: "wind", name: "Wind", mode: "gust", question: "How windy?", icon: "wind", headline: "Checking…", detail: "NWS forecast", load: "gust" },
+  { id: "radar", name: "Radar", mode: "radar", question: "Raining now?", icon: "radar", headline: "Checking…", detail: "NWS radar", load: "radar" },
+  { id: "clouds", name: "Clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Checking…", detail: "HRRR forecast", load: "sky" },
+  { id: "snow", name: "Snow", mode: "snow-forecast", question: "Snow coming?", icon: "snow", headline: "Checking…", detail: "NWS forecast", load: "snow" },
+  { id: "ground", name: "Ground", mode: "ground", question: "Ground soaked?", icon: "ground", headline: "Checking…", detail: "NOAA model", load: "ground" },
 ];
 export const SNOW_VIEWS: readonly [WeatherMode, string][] = [["snow-forecast", "Forecast"], ["snow-now", "On the ground"], ["snow-pack", "Snowpack"]];
 export const cardFor = (mode: WeatherMode) => CARDS.find(c => c.mode === mode || c.id === "snow" && mode.startsWith("snow-"));
@@ -46,7 +46,7 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
     extra.hidden = true;
     node.type = "button"; node.className = "answer-card"; node.dataset.answer = card.id; node.dataset.state = card.load ? "checking" : "open";
     icon.className = "answer-icon"; icon.dataset.icon = card.icon; icon.setAttribute("aria-hidden", "true");
-    node.append(icon, text("span", card.question, "answer-question"), headline, detail, extra);
+    node.append(icon, text("b", card.name, "answer-name"), text("span", card.question, "answer-question"), headline, detail, extra);
     node.setAttribute("aria-pressed", "false");
     node.onclick = () => { if (cardFor(mode) === card) close(); else open(card.mode, openOptions(card, answers.get(card.id))); };
     return { card, node, headline, detail, extra };
@@ -55,7 +55,7 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
   const week = document.createElement("button") as HTMLButtonElement, weekIcon = document.createElement("span");
   week.type = "button"; week.className = "answer-card"; week.dataset.answer = "week"; week.dataset.state = "open"; week.setAttribute("aria-haspopup", "dialog");
   weekIcon.className = "answer-icon"; weekIcon.dataset.icon = "week"; weekIcon.setAttribute("aria-hidden", "true");
-  week.append(weekIcon, text("span", "Week ahead?", "answer-question"), text("strong", "7-day table", "answer-headline"), text("small", "Rain, snow, wind, thunder", "answer-detail"));
+  week.append(weekIcon, text("b", "7-day table", "answer-name"), text("strong", "Week ahead", "answer-headline"), text("small", "Rain, snow, wind, thunder", "answer-detail"));
   week.onclick = () => openWeek?.();
   host.replaceChildren(...cards.map(c => c.node), ...(openWeek ? [week] : []));
   const views = SNOW_VIEWS.map(([value, name]) => {
@@ -73,7 +73,7 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
     // NWS wind alerts can expect more than the forecast grid shows, so the number never stands alone.
     const extra = id === "wind" ? storm.wind || "" : answer.extra || "";
     c.extra.textContent = extra; c.extra.hidden = !extra;
-    c.node.title = answer.place ? `Most at ${answer.place} (NWS Hanford grid)` : "";
+    c.node.title = [`${answer.headline}. ${answer.detail}.`, extra && `${extra}.`, answer.place && `Most at ${answer.place} (NWS Hanford grid).`].filter(Boolean).join(" ");
   }
   async function refresh(only?: Set<string>) {
     if (request.signal.aborted) return;

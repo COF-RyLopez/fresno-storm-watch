@@ -3,13 +3,17 @@ import type { WeatherMode } from "./weather-controller.ts";
 
 type Source = Modules["day-cards"];
 type Day = ReturnType<Source["dayCards"]>[number];
+type Block = ReturnType<Source["dayBars"]>[number]["bars"][number];
 const REFRESH = 15 * 60000;
 
-/** The week as a row of days. A click lists what to look for that day and moves the map to its heaviest hours when a
- *  forecast map reaches that far. Rules for values live in site/lib/day-cards.js. */
-export function createDayCards({ moduleAt, host, view, openWeek, select, context, show, clear, compact = () => false, toMap = () => {}, schedule = setTimeout }: {
-  moduleAt: ModuleLoader; host: HTMLElement; view: HTMLElement; openWeek(): void; select(id: string): void;
-  context(): { alerts: any[]; alertsChecked: boolean; outlook: any }; show(mode: WeatherMode, at: number): void; clear(): void;
+/** The week as one timeline: a number for each day and a bar for each six hours, for the layer on the map. A tap or drag on
+ *  the bars moves the map to that time; a tap on the day lists what to look for. Rules for values live in site/lib/day-cards.js. */
+export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, schedule = setTimeout }: {
+  moduleAt: ModuleLoader; host: HTMLElement; view: HTMLElement; select(id: string): void;
+  context(): { alerts: any[]; alertsChecked: boolean; outlook: any; storm?: { start: number; end: number | null } | null };
+  /** Move the map to a time; the first forecast is in, with the time of its heaviest rain within the map's reach. */
+  seek(mode: WeatherMode, at: number): void; ready?(heaviest: number | null): void;
+  show(mode: WeatherMode, at: number): void; clear(): void;
   /** Phones show an open day under the map, and the phone's own Back closes it. */
   compact?(): boolean; toMap?(): void; schedule?: typeof setTimeout;
 }) {
@@ -20,38 +24,78 @@ export function createDayCards({ moduleAt, host, view, openWeek, select, context
     const b = make("button", label, className) as HTMLButtonElement; b.type = "button"; b.onclick = action; return b;
   };
   let shown = false;
+  /** The layer and time from before a day was opened, for when it closes; `cleared` when the day had no map of its own. */
+  let before: { mode: WeatherMode; frame: number | null } = { mode: "off", frame: null }, cleared = false;
   let lib: Source | null = null, places: any[] | null = null, picked: string | null = null, drawn = "", timer: ReturnType<typeof setTimeout> | undefined;
+  let mode: WeatherMode = "off", frame: number | null = null, announced = false;
+  let bars: { start: number; end: number; reach: boolean; day: Day; node: HTMLElement }[] = [];
 
   function draw() {
     if (!lib || !places) return;
     const around = context(), days = lib.dayCards(places, around);
     // The sources report many times a minute; rebuilding unchanged cards would drop keyboard focus.
-    const next = JSON.stringify([picked, around.alertsChecked, around.outlook?.missing, days]);
+    const storm = around.storm ?? null, next = JSON.stringify([picked, lib.barMode(mode), storm, around.alertsChecked, around.outlook?.missing, days]);
     if (next === drawn) return;
-    const focused = (document.activeElement as HTMLElement | null)?.dataset?.day;
-    drawn = next;
-    host.hidden = false;
-    host.replaceChildren(...days.map(day => {
-      const card = press("", () => pick(day), "day-card"), icon = make("span", "", "answer-icon");
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.day, layer = lib.dayBars(days, mode);
+    drawn = next; bars = [];
+    host.hidden = false; host.dataset.layer = lib.barMode(mode);
+    host.replaceChildren(...days.map((day, i) => {
+      const column = make("div", "", "day-column"), card = press("", () => pick(day), "day-card"), row = make("div", "", "day-bars"), { text, place, bars: blocks } = layer[i];
+      column.style.flexGrow = String(blocks.length);
       card.dataset.day = day.key; card.dataset.flood = String(day.flood?.rank ?? 0);
       card.setAttribute("aria-pressed", String(day.key === picked));
-      icon.dataset.icon = day.icon; icon.setAttribute("aria-hidden", "true");
-      card.append(icon, make("strong", day.label), make("span", day.high === null ? "" : `${day.high}°`, "day-high"), make("small", day.summary));
-      const note = day.flood && day.flood.rank ? `Flash flood: ${day.flood.level.toLowerCase()}` : day.gust ? `Gusts ${Math.round(day.gust.value)} mph` : "";
-      card.append(make("small", note, day.flood?.rank ? "day-flood" : ""));
-      card.title = `${day.title}. High is for Fresno; rain, snow and gusts are the most at any of 12 places.`;
-      return card;
-    }), weekCard());
+      const [, amount, unit] = /^(\S+)( .+)?$/.exec(text)!, number = make("strong", amount);
+      if (unit) number.append(make("span", unit, "day-unit"));
+      card.append(make("span", day.label, "day-label"), number);
+      const flood = day.flood?.rank ? `Flash flood risk ${day.flood.level.toLowerCase()}. ` : "";
+      card.title = `${day.title}. ${place ? `Most at ${place}: ${text}. ` : "Not available for the whole day. "}${flood}Tap for what to look for.`;
+      card.setAttribute("aria-label", card.title);
+      row.setAttribute("aria-hidden", "true"); // the same numbers are in the 7-day table; the layer's own slider is the keyboard control
+      row.append(...blocks.map((b: Block) => {
+        const slot = make("span", "", "day-bar"), fill = make("i");
+        fill.style.height = `${Math.round(b.height * 100)}%`;
+        slot.dataset.reach = String(b.reach); slot.dataset.gap = String(b.value === null);
+        slot.dataset.storm = String(!!storm && b.end > storm.start && (storm.end === null || b.start < storm.end));
+        slot.append(fill); bars.push({ ...b, day, node: slot });
+        return slot;
+      }));
+      column.append(card, row);
+      return column;
+    }));
+    mark();
     if (focused) host.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus();
     const day = days.find(d => d.key === picked);
     if (day) drawView(day, days, around); else { picked = null; view.hidden = true; }
+    if (!announced) { announced = true; ready(lib.heaviestRain(days)); }
   }
-  function weekCard() {
-    const card = press("", openWeek, "day-card day-all");
-    card.dataset.answer = "week"; card.setAttribute("aria-haspopup", "dialog");
-    card.append(make("strong", "7-day table"), make("small", "Every place, 6 hours at a time"));
-    return card;
+  const mark = () => { for (const b of bars) b.node.dataset.now = String(frame !== null && frame >= b.start && frame < b.end); };
+  /** The bar under the finger. Wind has a frame for every hour, so where in the bar counts too. */
+  function under(x: number) {
+    const boxes = bars.map(b => ({ b, box: b.node.getBoundingClientRect() }));
+    const hit = boxes.reduce<typeof boxes[number] | null>((best, c) => {
+      const off = (box: DOMRect) => Math.max(box.left - x, 0, x - box.right);
+      return !best || off(c.box) < off(best.box) ? c : best;
+    }, null);
+    if (!hit) return null;
+    const share = Math.min(.999, Math.max(0, (x - hit.box.left) / (hit.box.width || 1))), hours = Math.floor(share * 6);
+    return { ...hit.b, at: Math.max(Date.now(), hit.b.start + (lib!.barMode(mode) === "gust" ? hours * 3600000 : 0)) };
   }
+  let dragged: number | null = null;
+  const move = (e: PointerEvent, tap = false) => {
+    const to = under(e.clientX);
+    if (!to) return;
+    // Past the end of the maps the day still has something to say.
+    if (!to.reach) { if (tap) open(to.day); return; }
+    if (to.at === dragged) return;
+    dragged = to.at; frame = to.at; mark();
+    if (picked && picked !== to.day.key) { picked = null; draw(); }
+    seek(lib!.barMode(mode) as WeatherMode, to.at);
+  };
+  host.onpointerdown = e => {
+    if (!(e.target as HTMLElement).closest?.(".day-bars") || e.button) return;
+    host.setPointerCapture?.(e.pointerId); dragged = null; move(e, true);
+  };
+  host.onpointermove = e => { if (host.hasPointerCapture?.(e.pointerId)) move(e); };
   function drawView(day: Day, days: Day[], around: ReturnType<typeof context>) {
     const head = make("header"), title = make("h2", day.title), body = make("div", "", "day-body"), list = make("ul"), maps = make("div", "", "day-maps");
     const focused = view.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.move : undefined;
@@ -90,8 +134,10 @@ export function createDayCards({ moduleAt, host, view, openWeek, select, context
   function close() { if (compact() && history.state?.day) history.back(); else shut(); }
   function shut() {
     const key = picked; picked = null; draw();
-    // On a phone, back to the week means the map as it was before the day opened.
-    if (compact() && shown) { shown = false; clear(); }
+    // On a phone, back to the week means the map as it was before the day opened; elsewhere the day's map stays.
+    if (before.mode !== "off" ? cleared || compact() && (mode !== before.mode || frame !== before.frame) : false) show(before.mode, before.frame ?? Date.now());
+    else if (compact() && shown && before.mode === "off") clear();
+    shown = cleared = false;
     host.querySelector<HTMLElement>(`[data-day="${key}"]`)?.focus();
   }
   function returned(state: any) {
@@ -100,12 +146,14 @@ export function createDayCards({ moduleAt, host, view, openWeek, select, context
     if (day) { toMap(); reveal(day); } else if (picked) shut();
   }
   function reveal(day: Day) {
+    if (!picked) before = { mode, frame };
     picked = day.key; draw();
     if (!compact()) view.scrollIntoView?.({ block: "nearest" });
-    const first = lib!.dayMap(day)[0];
+    // Stay on the open layer when it has something for this day.
+    const maps = lib!.dayMap(day), first = maps.find(m => m.mode === mode) ?? maps[0];
     // Never leave the last day's picture up beside a day the maps do not reach.
-    if (first) { shown = true; show(first.mode as WeatherMode, first.at); }
-    else if (shown) { shown = false; clear(); }
+    if (first) { shown = true; cleared = false; show(first.mode as WeatherMode, first.at); }
+    else if (shown || mode !== "off") { shown = false; cleared = true; clear(); }
   }
   async function refresh() {
     clearTimeout(timer);
@@ -117,5 +165,11 @@ export function createDayCards({ moduleAt, host, view, openWeek, select, context
       places = next; draw();
     } catch { /* The question cards and the table still work. */ } finally { timer = schedule(() => void refresh(), REFRESH); }
   }
-  return { refresh, draw, returned };
+  return {
+    refresh, draw, returned,
+    /** The layer now on the map: its week is the one shown. */
+    layer(value: WeatherMode) { mode = value; draw(); },
+    /** The time now on the map. */
+    frame(time: number | null) { frame = time; mark(); },
+  };
 }

@@ -32,13 +32,14 @@
         ><button data-view="briefing">Briefing</button>
       </nav>
       <span class="exercise-label">Exercise preview</span>
+      <button id="phone-nws" class="phone-nws" type="button" data-tone="neutral" aria-controls="attention-shell">NWS · checking</button>
       <details class="account views" id="views-menu">
         <summary>
           Views <calcite-icon icon="apps" scale="s"></calcite-icon>
         </summary>
         <div class="account-panel views-panel">
           <strong>This map</strong>
-          <a id="renderer-toggle" href="?renderer=maplibre">Use the standard map</a>
+          <a id="renderer-toggle" href="?renderer=three">Use the 3D map</a>
           <a id="ground-toggle" href="?ground=aerial">Show aerial photos on the ground</a>
           <strong>3D views</strong>
           <a href="../flood-scenario-3js.html">Flood scenarios<small>Dam-failure playback: water, buildings, evacuation traffic. Planning exercise.</small></a>
@@ -76,15 +77,11 @@
         </div>
       </details>
     </header>
-    <div class="incident-strip">
+    <div class="incident-strip" id="incident-strip" hidden>
       <span id="incident-context">Exercise · No incident selected</span
       ><span id="activation-context">Activation unconfirmed</span
       ><span id="period-context"></span
-      ><button id="phone-nws" class="phone-nws" type="button" data-tone="neutral">NWS · checking</button>
-    </div>
-    <div id="important" class="important" role="status" hidden></div>
-    <nav id="day-cards" class="day-cards" aria-label="Forecast by day" hidden></nav>
-    <nav id="weather-answers" class="weather-answers" aria-label="Weather at a glance"></nav>
+      ></div>
     </div>
     <main id="command-main">
       <calcite-shell id="watch-view" class="watch-view" aria-label="County Watch">
@@ -99,7 +96,6 @@
               <calcite-icon icon="refresh" scale="s"></calcite-icon>
             </button>
           <div class="panel-content">
-          <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
           <form id="search" role="search">
             <label for="find-place" class="sr-only"
               >Find a place or concern</label
@@ -135,8 +131,7 @@
           <button id="show-all" class="text-button" hidden>
             Show all concerns
           </button>
-          <div class="browse">
-            <h2>Explore a watershed</h2>
+          <calcite-block class="browse" collapsible heading="Explore places &amp; map layers">
             <button data-place="river:san-joaquin-lower">
               Millerton <span>San Joaquin River</span></button
             ><button data-place="river:kings-lower">
@@ -155,7 +150,7 @@
             <button id="explore-waterways">Waterway &amp; irrigation connections</button>
             <button id="explore-questions">Planning questions</button>
             <button id="explore-fleet">County snow fleet</button>
-          </div>
+          </calcite-block>
           <calcite-block class="coverage" collapsible heading="Coverage &amp; sources">
             <p id="coverage-title">Coverage &amp; sources</p>
             <div id="coverage-list"></div>
@@ -177,19 +172,25 @@
           <div id="map-notice" hidden><span role="status"></span><button class="icon-button" aria-label="Dismiss map message"><calcite-icon icon="x" scale="s"></calcite-icon></button></div>
           <button id="map-back" class="map-back" hidden><calcite-icon icon="chevron-left" scale="s"></calcite-icon>Fresno County</button>
           <div class="map-header">
-          <div class="map-caption">
+          <div class="map-words">
+          <div id="important" class="important" role="status" hidden></div>
+          <div class="map-caption" id="map-caption" hidden>
             <span id="map-place">Fresno County &amp; upstream watersheds</span
             ><small id="map-scope">Terrain and reference waterways</small>
           </div>
-          <calcite-action-bar id="map-action-bar" class="map-tools" layout="vertical" expand-disabled expanded aria-label="Map tools">
-            <calcite-action id="attention-toggle" icon="list" text="Attention" text-enabled aria-controls="attention-shell"></calcite-action>
-            <calcite-action id="map-fit" icon="zoom-to-object" text="Fit place" text-enabled aria-label="Fit selected place"></calcite-action>
-            <calcite-action id="map-overhead" icon="map" text="Overhead" text-enabled aria-pressed="false"></calcite-action>
-            <calcite-action id="map-wide" icon="globe" text="Wide view" text-enabled aria-label="Wide view: Pacific to Midwest" hidden></calcite-action>
-            <calcite-action id="map-key-open" icon="legend" text="Map key" text-enabled aria-controls="evidence" aria-label="Open map key and layers"></calcite-action>
+          </div>
+          <calcite-action-bar id="map-action-bar" class="map-tools" layout="vertical" expand-disabled aria-label="Map tools">
+            <calcite-action id="attention-toggle" icon="list" text="Needs attention" title="Needs attention" aria-controls="attention-shell"></calcite-action>
+            <calcite-action id="map-fit" icon="zoom-to-object" text="Fit place" title="Fit place" aria-label="Fit selected place"></calcite-action>
+            <calcite-action id="map-tilt" class="desk-tool" icon="cube" text="Tilt map" title="Tilt map" aria-pressed="false"></calcite-action>
+            <calcite-action id="map-wide" icon="globe" text="Wide view" title="Wide view: Pacific to Midwest" aria-label="Wide view: Pacific to Midwest" hidden></calcite-action>
+            <calcite-action id="map-key-open" icon="legend" text="Map key" title="Map key and layers" aria-controls="evidence" aria-label="Open map key and layers"></calcite-action>
           </calcite-action-bar>
           </div>
           </div>
+          <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
+          <div class="forecast-dock" id="forecast-dock">
+          <nav id="weather-answers" class="weather-answers" aria-label="Weather layers"></nav>
           <div class="weather-dock" id="weather-dock" hidden>
             <div class="weather-now">
               <p id="weather-time" role="status" hidden></p>
@@ -199,7 +200,7 @@
             <div id="snow-views" class="snow-views" role="group" aria-label="Snow view" hidden></div>
             <div id="weather-controls"></div>
             <div id="weather-legend" hidden></div>
-            <!-- Holds the current product; the cards above the map are the visible control. -->
+            <!-- Holds the current product; the tabs beside it are the visible control. -->
             <select id="weather" hidden aria-hidden="true" tabindex="-1">
               <option value="off">Off</option>
               <option value="rain">Rain forecast</option>
@@ -211,6 +212,8 @@
               <option value="snow-forecast">Snow forecast</option>
               <option value="ground">Ground saturation</option>
             </select>
+          </div>
+          <nav id="day-cards" class="day-cards" aria-label="Forecast by day" hidden></nav>
           </div>
         </section>
         <calcite-shell-panel
@@ -249,7 +252,8 @@
           </section>
           <section id="weather-inspector" hidden>
             <p id="weather-purpose" hidden></p>
-            <p>Pick a question above the map. The time and legend stay below the map; gauges and roads remain current context.</p>
+            <p>Pick a layer below the map. Gauges and roads stay current while a forecast is shown.</p>
+            <p id="weather-note"></p>
             <p id="weather-issued"></p>
             <div id="weather-extra"></div>
             <calcite-block id="weather-details" hidden collapsible expanded heading="Source &amp; coverage">

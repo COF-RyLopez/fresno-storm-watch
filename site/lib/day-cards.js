@@ -17,7 +17,7 @@ function most(places,blocks,id,now){
   const values=blocks.map(b=>blockValue(p.rows[id],b,v.block,now));
   if(values.includes(null))return [];
   const shown=values.map(v.convert),peak=shown.reduce((m,x,i)=>x>shown[m]?i:m,0);
-  return [{name:p.name,value:v.block==='sum'?shown.reduce((a,b)=>a+b,0):shown[peak],at:blocks[peak]}];
+  return [{name:p.name,value:v.block==='sum'?shown.reduce((a,b)=>a+b,0):shown[peak],at:blocks[peak],values:shown}];
  });
  return rows.length?rows.reduce((a,b)=>b.value>a.value?b:a):null;
 }
@@ -40,6 +40,28 @@ export function dayCards(places,{alerts=[],outlook=null}={},now=Date.now()){
 export function dayMap(day,now=Date.now()){
  const maps=[['rain','Rain map',day.rain,.01],['snow-forecast','Snow map',day.snow,.1],['gust','Wind map',day.gust,0]];
  return maps.filter(([mode,,m,least])=>m&&m.value>=least&&Math.max(m.at,now)<now+REACH[mode]-(mode==='gust'?0:BLOCK)).map(([mode,label,m])=>({mode,label,at:Math.max(m.at,now)}));
+}
+/** The measure the timeline shows for a map layer. Radar, clouds and the ground have no week of their own, so rain stays. */
+const measure=mode=>mode==='gust'?'gust':mode.startsWith('snow-')?'snow':'rain';
+/** The map a tap on the bars opens. */
+export const barMode=mode=>({rain:'rain',snow:'snow-forecast',gust:'gust'})[measure(mode)];
+/** A bar this tall fills the row, unless the week has more: a light shower must not look like a storm. */
+const FULL={rain:.5,snow:4,gust:40};
+const short=(id,v)=>id==='gust'?`${Math.round(v)} mph`:v<.01?'0 in':v<.1?'<0.1 in':depth(v);
+/** The week as bars for one layer. Each day's bars are the place named in `place`, so they add up to that day's number.
+ *  A day with a hole in its forecast has no number and no bars. `reach` is false past the end of the forecast maps. */
+export function dayBars(days,mode,now=Date.now()){
+ const id=measure(mode),end=now+REACH[barMode(mode)],top=Math.max(FULL[id],...days.flatMap(d=>d[id]?.values??[]));
+ return days.map(d=>{
+  const m=d[id],starts=Array.from({length:Math.round((d.end-d.start)/BLOCK)},(_,i)=>d.start+i*BLOCK);
+  return {key:d.key,text:m?short(id,m.value):'–',place:m?.name??null,
+   bars:starts.map((start,i)=>({start,end:start+BLOCK,value:m?m.values[i]:null,height:m?m.values[i]/top:0,reach:start+(id==='gust'?0:BLOCK)<=end}))};
+ });
+}
+/** The heaviest six hours of rain the map can show, or null when no more than a trace is coming. */
+export function heaviestRain(days,now=Date.now()){
+ const bars=dayBars(days,'rain',now).flatMap(d=>d.bars).filter(b=>b.reach&&b.value>=.05);
+ return bars.length?Math.max(now,bars.reduce((a,b)=>b.value>a.value?b:a).start):null;
 }
 const span=m=>`${clock.format(m.at)} to ${clock.format(m.at+BLOCK)}`;
 /** What to look for, plainly: official alerts first, then the flash flood outlook, then the forecast's own peaks. */

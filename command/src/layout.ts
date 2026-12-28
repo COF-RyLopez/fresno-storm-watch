@@ -20,7 +20,8 @@ interface LayoutOptions {
 }
 
 export function createCommandLayout({get=id=>document.getElementById(id)!,viewport=()=>({width:innerWidth,height:innerHeight}),resize,onPane}: LayoutOptions){
-  let pane='attention',inspectorOpen=false,attentionCollapsed=false;
+  // The list is one tap away (map tools or the alert count); the map opens clear.
+  let pane='map',inspectorOpen=false,attentionCollapsed=true;
   function refresh(){
     const size=viewport(),p=layoutPresentation({...size,pane,inspectorOpen,attentionCollapsed});
     get('attention-shell').hidden=!p.attention;
@@ -31,9 +32,6 @@ export function createCommandLayout({get=id=>document.getElementById(id)!,viewpo
     get('attention-toggle').setAttribute('aria-pressed',String(p.attention));
     // A phone browser's own bars leave about 660 px: a column of tools would fill the map and cover its scale.
     get('map-action-bar').setAttribute('layout',p.compact&&size.height<=720?'horizontal':'vertical');
-    // Compact screens get icon-only tools: with labels the bar covered about a third of a 390 px-wide map.
-    const tools=get('map-action-bar');tools.toggleAttribute('expanded',!p.compact);
-    tools.querySelectorAll?.('calcite-action').forEach(a=>a.toggleAttribute('text-enabled',!p.compact));
     resize();
   }
   function choosePane(value:string){pane=value;onPane?.(value);refresh();}

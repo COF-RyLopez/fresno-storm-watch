@@ -106,7 +106,7 @@ export function gustPlaces(places,sample,valid,color){
   const gust=sample(place.longitude,place.latitude)?.gust;
   if(!Number.isFinite(gust))return [];
   const label=String(Math.round(gust)),readout=`${place.name} · gust ${label} mph\nHRRR model forecast · ${valid}\nNearest 3 km model cell, not a station reading`;
-  return [feature(place,'gust',{label,unit:'mph',name:readout,readout,value:gust,color:color(gust)})];
+  return [feature(place,'gust',{label,unit:'mph',place:shortPlace(place.name),name:readout,readout,value:gust,color:color(gust)})];
  });
 }
 
@@ -122,7 +122,7 @@ export function rainPlaces(places,rain,pixel,bands,valid){
   const band=bands.map(x=>({x,d:(x.rgba[0]-r)**2+(x.rgba[1]-g)**2+(x.rgba[2]-b)**2})).reduce((m,n)=>n.d<m.d?n:m);
   if(band.d>300)return [];
   const label=band.x.label.replace('<',''),readout=`${place.name} · rain ${band.x.label} in\nWPC forecast · ${valid}\nAmount class painted on the map at this place`;
-  return [feature(place,'rain-place',{label,unit:'in',name:readout,readout,value:band.x.value,color:band.x.color})];
+  return [feature(place,'rain-place',{label,unit:'in',place:shortPlace(place.name),name:readout,readout,value:band.x.value,color:band.x.color})];
  });
 }
 

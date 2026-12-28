@@ -272,33 +272,21 @@ small {
 #period-context {
   margin-left: auto;
 }
-/* Classic's phone NWS badge: phones only; desktops have the alert banner and the attention list. */
-.phone-nws {
-  display: none;
-}
-.important {
-  padding: 8px 20px;
-  background: #463b27;
-  color: #f7dfad;
-  border-bottom: 1px solid #78613a;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-}
-.important button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  min-height: 28px;
-  padding: 0 8px;
-}
-/* A storm in the official alerts: what, when and flash flood risk before anything is opened. */
-.important[data-storm] { gap:16px; padding-block:10px; }
-.storm-words-strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 16px; min-width:0; line-height:1.4; }
-.storm-words-strip strong { font-size:16px; color:#fff1d2; }
-.storm-actions { display:flex; flex:none; gap:8px; }
-.storm-actions button { min-height:44px; padding:0 12px; border:1px solid #a98b52; border-radius:6px; }
+.phone-nws { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:22px; background:transparent; font-weight:600; white-space:nowrap; }
+.phone-nws::before { content:""; width:9px; height:9px; border-radius:50%; background:#ffbf69; }
+.phone-nws[data-tone="warning"] { border-color:#d9534f; background:#4a2222; color:#ffd7d5; }
+.phone-nws[data-tone="warning"]::before { background:#ff7a70; }
+.phone-nws[data-tone="gap"] { border-color:#b98b2e; color:#f7dfad; }
+/* The headline: text on the map, no box. What is coming, when, and one way to read more. */
+.map-words { flex:1; min-width:0; display:grid; gap:10px; justify-items:start; }
+.important { display:grid; justify-items:start; gap:2px; max-width:min(440px,100%); text-shadow:0 1px 3px #000,0 1px 14px #000; }
+.important strong { font-size:28px; line-height:1.15; font-weight:700; letter-spacing:-.01em; color:#ffc978; }
+.important span { font-size:17px; font-weight:600; color:#fff; }
+.important small { font-size:14px; color:#f1e3c6; }
+.important button { pointer-events:auto; margin-top:8px; padding:0 14px; background:#121c21d9; border:1px solid #ffffff3d; text-shadow:none; font-weight:600; }
+.important button:hover { background:#34474e; }
+/* A chosen place names itself there instead, and the wide view has its way home there. */
+.map-panel:is(.placed,.wide,:has(#day-view:not([hidden]))) .important { display:none; }
 .storm-words h3 { margin:0 0 6px; font-size:15px; }
 .storm-words :is(ol,ul) { margin:8px 0; padding-left:22px; line-height:1.5; }
 .storm-words li { margin-bottom:8px; }
@@ -515,9 +503,6 @@ small {
 .browse {
   margin-top: 26px;
 }
-.browse h2 {
-  margin-bottom: 10px;
-}
 .browse button {
   display: block;
   width: 100%;
@@ -564,9 +549,11 @@ summary {
   overflow: hidden;
   background: #1d2b32;
   display:grid;
+  grid-template-columns:minmax(0,1fr);
   grid-template-rows:minmax(0,1fr) auto;
   min-height:0;
 }
+.map-panel:has(> #day-view:not([hidden])) { grid-template-rows:minmax(0,1fr) auto auto; }
 .map-viewport { position:relative; min-height:0; overflow:hidden; }
 #command-map {
   width: 100%;
@@ -587,7 +574,6 @@ summary {
 .map-panel.wide .map-caption { visibility:hidden; }
 .map-panel.wide #map-wide { display:none; }
 .map-caption {
-  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
   text-shadow:
@@ -614,42 +600,65 @@ summary {
   overflow:hidden;
 }
 .map-tools calcite-action { min-height:44px; }
-.maplibregl-ctrl-group button { min-width:44px; min-height:44px; }
-.weather-dock {
-  min-width:0;
-  background:var(--surface);
-  border-top:1px solid var(--line);
-  padding:8px 12px;
-  font-size: 12px;
-  display:grid;
-  gap:4px;
-}
+/* The map's own buttons in the app's colours, not a white block on a dark map. */
+.maplibregl-ctrl-group { background:var(--surface)!important; border:1px solid var(--line); box-shadow:none!important; overflow:hidden; }
+.maplibregl-ctrl-group button { min-width:44px; min-height:44px; background:none; }
+.maplibregl-ctrl-group button + button { border-top:1px solid var(--line)!important; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter:invert(1); }
+.maplibregl-ctrl-scale { background:#121c21b3!important; border-color:#ffffff80!important; color:#e9eeef!important; }
+.maplibregl-ctrl-attrib.maplibregl-compact { background-color:#121c21cc!important; }
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { filter:invert(1); }
+.forecast-dock { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:0 16px; padding:6px 16px 10px; background:var(--surface); border-top:1px solid var(--line); }
+.forecast-dock > .day-cards { flex:1 0 100%; }
+.weather-dock { flex:1 1 640px; min-width:0; display:grid; grid-template-columns:auto minmax(150px,1fr) auto; grid-template-areas:"controls now legend"; align-items:center; gap:0 14px; font-size:12px; }
 .weather-dock[hidden] { display:none; }
-/* The finished strip's height from the start: controls and legend arrive after the layer loads, and the map must not jump. */
-.weather-dock:not([hidden]) { min-block-size:126px; align-content:start; }
-.weather-dock:has(#snow-views:not([hidden])) { min-block-size:174px; }
-.weather-now { display:flex; align-items:center; gap:2px; }
-.weather-now #weather-time { flex:1; min-width:0; max-width:none; }
-.snow-views:not([hidden]) { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; }
-.snow-views button { min-height:44px; padding:6px; font-size:12px; background:var(--raised); border:1px solid transparent; }
+.weather-now { grid-area:now; display:flex; align-items:center; gap:2px; min-width:0; }
+.weather-now #weather-time { flex:0 1 auto; min-width:0; max-width:none; }
+#snow-views { grid-column:1/-1; }
+.snow-views:not([hidden]) { display:flex; gap:4px; }
+.snow-views button { min-height:44px; padding:6px 12px; font-size:13px; background:none; border:1px solid transparent; color:var(--muted); }
 .snow-views button[aria-pressed="true"] { border-color:#96d9e1; color:#b8eff1; }
-/* The first questions, answered before anything is opened. Each card is also the way into its layer. */
-.weather-answers:not([hidden]) { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--line); }
-.day-cards:not([hidden]) { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:8px; padding:8px 12px 0; background:var(--surface); }
-/* Positioned, so its visually hidden lines on a phone stay inside the row instead of widening the page. */
-.day-card { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:1px 6px; align-content:start; align-items:center; min-height:64px; padding:7px 10px; text-align:left; font:inherit; color:inherit; background:var(--raised); border:1px solid var(--line); border-top:3px solid var(--line); border-radius:8px; cursor:pointer; }
-.day-card:hover { border-color:#5f8a93; }
-.day-card[data-flood="1"] { border-top-color:#d9c95f; }
-.day-card[data-flood="2"] { border-top-color:#e0705c; }
-.day-card[data-flood="3"] { border-top-color:#d070d8; }
-.day-card[aria-pressed="true"] { color:#eefafb; background:#24424a; border-color:#96d9e1; }
-.day-card strong { font-size:14px; white-space:nowrap; }
-.day-card .answer-icon { grid-row:auto; width:18px; height:18px; }
-.day-card .day-high { font-size:14px; font-weight:650; }
-.day-card small { grid-column:1/-1; font-size:12px; line-height:1.35; color:var(--muted); }
-.day-card .day-flood { color:#f0d9a6; }
-.day-card.day-all { grid-template-columns:1fr; align-content:center; }
-.day-view { margin-bottom:16px; padding:12px; background:var(--raised); border:1px solid #96d9e1; border-radius:8px; }
+/* Layers: one word each. The answer to each question stays in the button for screen readers and in its tooltip. */
+.weather-answers:not([hidden]) { display:flex; gap:2px; min-width:0; }
+.answer-card { position:relative; min-height:44px; padding:0 13px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:15px; white-space:nowrap; }
+.answer-name { font-weight:600; }
+.answer-card[aria-pressed="true"] { background:#30474d; color:#fff; }
+.answer-card > :not(.answer-name) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+/* The week: a number for each day, a bar for each six hours. The lit bar is the time on the map. */
+.day-cards:not([hidden]) { display:flex; gap:8px; min-width:0; }
+.day-column { flex:1 0 0; min-width:116px; display:grid; }
+.day-card { min-height:44px; padding:0 6px; display:flex; align-items:center; gap:8px; border:0; border-radius:8px; background:none; text-align:left; white-space:nowrap; }
+.day-card .day-label { font-size:14px; color:var(--muted); }
+.day-card strong { font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; }
+.day-card[aria-pressed="true"] { background:#30474d; color:#fff; border-color:transparent; }
+.day-bars { display:flex; gap:2px; height:54px; cursor:pointer; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+.day-bar { flex:1; display:flex; align-items:flex-end; padding-bottom:6px; position:relative; }
+.day-bar i { display:block; width:100%; min-height:1px; border-radius:3px 3px 0 0; background:#4bb3d8; transition:height .25s; }
+.day-cards[data-layer="snow-forecast"] .day-bar i { background:#c7dcec; }
+.day-cards[data-layer="gust"] .day-bar i { background:#8fbfa9; }
+.day-bar[data-reach="false"] i { opacity:.45; }
+.day-bar[data-gap="true"] i { background:none; border-top:1px dashed var(--muted); border-radius:0; }
+.day-cards .day-bar[data-now="true"] i { background:#fff; min-height:3px; opacity:1; }
+/* The storm alerts' own span, under the bars. */
+.day-bar::after { content:""; position:absolute; inset:auto -1px 0; height:3px; background:#38474d66; }
+.day-bar[data-storm="true"]::after { background:#ffbf69; }
+.day-bars:hover .day-bar:hover i { filter:brightness(1.2); }
+.forecast-dock:has(.forecast-timeline input:focus-visible) .day-cards { outline:2px solid #a3eef1; outline-offset:2px; border-radius:6px; }
+/* A map squeezed between open panels: smaller scale, days stacked, no units (the colour bar names them). */
+.map-viewport,.forecast-dock { container-type:inline-size; }
+.forecast-dock > * { min-width:0; }
+@container (max-width:860px) {
+  .day-column { min-width:44px; }
+  .day-card { flex-direction:column; align-items:flex-start; justify-content:center; gap:0; line-height:1.3; }
+  .day-card strong { font-size:15px; }
+  .day-unit { display:none; }
+  #weather-legend[data-scale] .legend-band { width:32px; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:not([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-legend { justify-content:flex-start; }
+  .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
+}
+.day-view { padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:10px; }
+.map-viewport > .day-view { position:absolute; z-index:3; left:16px; bottom:16px; width:min(370px,calc(100% - 32px)); max-height:calc(100% - 32px); overflow-y:auto; box-shadow:0 8px 30px #0008; }
 .day-view header { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px; }
 .day-view header button { min-height:44px; padding:0 12px; white-space:nowrap; }
 .day-back { justify-self:start; }
@@ -662,34 +671,6 @@ summary {
 .day-view li button { display:block; width:100%; min-height:30px; padding:0; border:0; background:none; font:inherit; text-align:left; color:var(--accent); text-decoration:underline; cursor:pointer; }
 .day-maps { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .day-maps button { min-height:44px; padding:0 12px; }
-.answer-card { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:10px; align-items:center; text-align:left; min-height:60px; padding:7px 12px; background:var(--raised); border:1px solid var(--line); border-radius:10px; color:inherit; font:inherit; cursor:pointer; }
-.answer-card > :not(.answer-icon) { grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.answer-question { color:var(--muted); font-size:12px; line-height:1.35; }
-.answer-headline { font-size:15px; line-height:1.3; font-weight:650; }
-.answer-detail { color:var(--muted); font-size:12px; line-height:1.35; }
-.answer-card > .answer-extra { white-space:normal; color:#f0d9a6; font-size:12px; line-height:1.35; }
-.answer-extra[hidden] { display:none; }
-/* Seven cards across a laptop: the icon moves up beside the question so times and amounts are not cut off. */
-@media (min-width:901px) and (max-width:1700px) {
-  .answer-card { align-content:start; column-gap:6px; }
-  .answer-card > :not(.answer-icon,.answer-question) { grid-column:1/-1; }
-  .answer-card > .answer-icon { grid-row:1; width:16px; height:16px; }
-  .answer-card > :is(.answer-detail,.answer-extra) { white-space:normal; }
-}
-.answer-card:hover { border-color:#5f8a93; }
-.answer-card[aria-pressed="true"] { background:#24424a; border-color:#96d9e1; }
-.answer-card[aria-pressed="true"] .answer-headline { color:#eefafb; }
-.answer-card[aria-pressed="true"] :is(.answer-question,.answer-detail) { color:#cfe6ea; }
-.answer-card:is([data-state="checking"],[data-state="gap"]) .answer-headline { color:var(--muted); font-weight:500; }
-.answer-icon { grid-row:1/span 3; width:24px; height:24px; background:#9fd0da; -webkit-mask:var(--glyph) center/contain no-repeat; mask:var(--glyph) center/contain no-repeat; }
-.answer-icon[data-icon="rain"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M7 14.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17 7.6a3.5 3.5 0 0 1 .3 6.9M8.5 17l-1 3M12.5 17l-1 3M16.5 17l-1 3'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="wind"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M3 9h10.5a2.5 2.5 0 1 0-2.4-3.2M3 13h15a2.7 2.7 0 1 1-2.6 3.4M3 17h7.5a2 2 0 1 1-1.9 2.6'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="radar"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 12l6.3-6.3'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="clouds"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M7 14.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17 7.6a3.5 3.5 0 0 1 .3 6.9zM5 18h11M9 21h10'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="snow"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="ground"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 2.5c2 2.6 3 4.2 3 5.6a3 3 0 0 1-6 0c0-1.4 1-3 3-5.6zM3 14.5h18M5.5 18h3M11 18h7.5M4 21.3h6M13 21.3h6.5'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="dry"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4'/%3E%3C/svg%3E"); }
-.answer-icon[data-icon="week"] { --glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4M9 10v10M15 10v10'/%3E%3C/svg%3E"); }
 
 /* Week ahead: the NWS briefing table. Names and hours stay in sight while the days scroll. */
 #week-ahead { --calcite-dialog-size-x:min(1400px,96vw); --calcite-dialog-max-size-x:96vw; }
@@ -718,22 +699,18 @@ summary {
 .week-outlooks h3 { margin:0 0 6px; font-size:14px; }
 .week-outlooks ul { margin:0 0 8px; padding-left:18px; line-height:1.5; }
 .week-outlooks a,.week-note a { color:var(--accent); }
-#weather-controls {
-  display:grid;
-  grid-template-columns:44px 44px minmax(0,1fr) 44px;
-  gap:6px;
-  align-items: center;
-}
+#weather-controls { grid-area:controls; display:flex; gap:4px; align-items:center; min-width:0; }
 #weather-controls:empty { display:none; }
-#weather-controls > button { min-height:44px; min-width:44px; padding:6px; display:flex; align-items:center; justify-content:center; }
-#weather-controls > button:nth-child(n+5),#weather-controls > .watershed-player-controls { grid-column:1/-1; }
-/* Sits in the time row's reserved end, so loading messages never move the controls or the map. */
-.weather-dock { position:relative; }
-#weather-controls > .forecast-playback-status { position:absolute; top:8px; right:108px; height:36px; display:flex; align-items:center; pointer-events:none; }
-/* Something the person must read gets its own full row instead. */
-#weather-controls > .forecast-playback-status[data-phase="message"] { position:static; grid-column:1/-1; height:auto; }
-.weather-dock:has(.forecast-playback-status[data-phase="count"]) #weather-time { padding-right:72px; }
-.snowpack-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; }
+#weather-controls > button { min-height:44px; min-width:44px; padding:6px; display:flex; align-items:center; justify-content:center; background:none; border-color:transparent; }
+#weather-controls > button:first-child { padding:6px 14px; background:#e9f3f5; color:#10282d; font-weight:650; }
+.weather-dock:has(.forecast-playback-status[data-phase="loading"]) #weather-time { opacity:.6; }
+#weather-controls > .watershed-player-controls { flex:1; }
+/* Layers with their own hours keep a slider; the week's bars are the slider for rain, wind and snow. */
+.weather-dock:is([data-mode="radar"],[data-mode="clouds"]) { flex-basis:900px; grid-template-columns:minmax(260px,1.4fr) minmax(200px,1fr) auto; }
+.weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) .forecast-timeline { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#weather-controls > .forecast-playback-status { white-space:nowrap; }
+#weather-controls > .forecast-playback-status:is([data-phase="count"],[data-phase="loading"]) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.snowpack-controls { display:flex; gap:6px; min-width:0; }
 .snowpack-controls select { min-width:0; min-height:44px; padding:6px 8px; background:var(--raised); }
 .forecast-playback-status {
   color: var(--muted);
@@ -786,7 +763,17 @@ summary {
   margin:0;
   line-height:1.45;
 }
-#weather-legend { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; line-height:1.5; }
+#weather-legend { grid-area:legend; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; align-items:center; line-height:1.5; }
+#weather-legend > small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.map-panel.wide #weather-legend > small { position:static; width:auto; height:auto; clip-path:none; }
+/* Amounts as one colour bar; each colour starts at the number under its left edge. */
+#weather-legend[data-scale] { gap:0; flex-wrap:nowrap; }
+#weather-legend[data-scale] strong { order:9; margin-left:4px; white-space:nowrap; }
+#weather-legend[data-scale] .legend-band { width:42px; font-size:11px; line-height:1.3; color:var(--muted); font-variant-numeric:tabular-nums; }
+#weather-legend[data-scale] .legend-swatch { display:block; width:100%; height:8px; margin:0 0 3px; border-radius:0; }
+#weather-legend[data-scale] .legend-band:first-of-type .legend-swatch { border-radius:4px 0 0 4px; }
+#weather-legend[data-scale] .legend-band:last-of-type .legend-swatch { border-radius:0 4px 4px 0; }
+.map-panel.wide #weather-legend[data-scale] { flex-wrap:wrap; }
 #weather-time { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
 #weather-legend strong { color:var(--muted); font-weight:500; }
 #weather-legend .legend-band { margin:0; }
@@ -1093,7 +1080,8 @@ summary {
   .command-header nav button {
     min-width: 0;
     flex: 1;
-    padding: 10px;
+    padding: 10px 5px;
+    font-size: 13px;
   }
   .account summary {
     font-size: 0;
@@ -1111,38 +1099,14 @@ summary {
   #period-context {
     display: none;
   }
-  .phone-nws {
-    display: inline-flex;
-    align-items: center;
-    margin-left: auto;
-    flex-shrink: 0;
-    min-height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: transparent;
-    color: var(--calcite-color-text-1, #e9eeef);
-    font: inherit;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .phone-nws[data-tone="warning"] {
-    border-color: #d9534f;
-    background: #4a2222;
-    color: #ffd7d5;
-  }
-  .phone-nws[data-tone="gap"] {
-    border-color: #b98b2e;
-    color: #f7dfad;
-  }
-  .important {
-    font-size: 12px;
-    padding: 6px 12px;
-    max-height: 65px;
-    overflow: auto;
-  }
+  .phone-nws { padding:0 10px; font-size:13px; }
+  .important strong { font-size:21px; }
+  .important span { font-size:15px; }
+  .important small { font-size:12px; }
+  .important button { margin-top:4px; font-size:13px; }
   #attention-shell,#evidence { --calcite-shell-panel-width:100vw; --calcite-shell-panel-max-width:100vw; }
-  .map-tools #attention-toggle { display:none; }
+  .map-tools[layout="horizontal"] { height:60px; }
+  .map-tools :is(#attention-toggle,.desk-tool),.maplibregl-ctrl-group { display:none; } /* fingers zoom and tilt; the tab below opens the list */
   .mobile-panes {
     display: flex;
     flex-shrink: 0;
@@ -1174,47 +1138,38 @@ summary {
   .map-caption span {
     font-size: 15px;
   }
-  /* With weather up, the strip below says what this is; the caption would sit on the lake and watershed names. */
-  .map-panel:not(.placed):has(#weather-dock:not([hidden])) .map-caption { visibility:hidden; }
   .map-caption small {
     font-size: 10px;
     max-width: 200px;
   }
-  .weather-dock { padding:6px 10px; }
-  .important[data-repeats-badge] { display:none; }
-  .important[data-storm] { display:grid; gap:6px; max-height:none; padding:8px 12px; }
-  .storm-words-strip strong { font-size:15px; }
-  .storm-words-strip { display:grid; }
-  .storm-actions button { flex:1; }
-  /* On the map the headline and its buttons are enough; the rest is one tap away. */
-  body[data-pane="map"] .storm-words-strip span { display:none; }
-  .weather-answers:not([hidden]) { display:flex; gap:6px; padding:6px 10px; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; scroll-padding:0 10px; }
+  .forecast-dock { padding:2px 10px 6px; gap:0; }
+  .weather-answers:not([hidden]) { flex:1 1 100%; overflow-x:auto; scrollbar-width:none; }
   .weather-answers::-webkit-scrollbar { display:none; }
-  .answer-card { flex:0 0 auto; min-width:148px; max-width:210px; padding:6px 10px; column-gap:8px; scroll-snap-align:start; }
-  .answer-headline { font-size:14px; }
-  .answer-detail,.answer-question,.answer-extra { font-size:11px; }
-  /* On the map the row gives its height back: icon and answer only. */
-  .day-cards:not([hidden]) { display:flex; gap:6px; padding:6px 10px; overflow-x:auto; scrollbar-width:none; }
-  .day-cards::-webkit-scrollbar { display:none; }
-  .day-card { flex:0 0 auto; min-height:44px; padding:5px 10px; align-content:center; }
-  .day-card small { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
-  body:not([data-pane="map"]) .day-cards { display:none; }
-  /* An open day takes the place of the rows above the map, so the map keeps its height. */
-  body[data-pane="map"]:has(#day-view:not([hidden])) :is(.important,.day-cards,.weather-answers) { display:none; }
+  .answer-card { flex:0 0 auto; padding:0 11px; font-size:14px; }
+  /* Play and time on one line, colours on the next; the bars do the stepping. */
+  .weather-dock,.weather-dock:is([data-mode="radar"],[data-mode="clouds"]) { flex:1 1 100%; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"controls now" "legend legend"; gap:0 10px; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
+  .weather-now #weather-time { flex:1; }
+  #weather-legend { justify-content:flex-start; }
+  #weather-legend[data-scale] { padding:2px 0 4px; }
+  .day-cards:not([hidden]) { gap:3px; }
+  .day-column { min-width:44px; }
+  .day-card { flex-direction:column; align-items:flex-start; justify-content:center; gap:0; padding:0 2px; }
+  .day-card .day-label { font-size:12px; line-height:1.3; }
+  .day-card strong { font-size:13px; line-height:1.3; letter-spacing:-.02em; }
+  .day-unit { display:none; } /* the colour bar above names it */
+  .day-bars { height:44px; gap:1px; }
+  /* An open day takes the place of the layers and the week, so the map keeps its height. */
+  .map-panel:has(> #day-view:not([hidden])) .forecast-dock > :is(.weather-answers,.day-cards) { display:none; }
+  .map-panel:has(> #day-view:not([hidden])) .forecast-dock:not(:has(.weather-dock:not([hidden]))) { display:none; }
   .day-view { margin:0; padding:8px 12px; border:0; border-top:1px solid var(--line); border-radius:0; background:var(--surface); }
   .day-view h2 { font-size:16px; }
   .day-view h2 { padding-bottom:4px; }
   .day-view h3 { position:absolute; width:1px; height:1px; margin:0; clip-path:inset(50%); }
   .day-body { position:relative; max-height:15dvh; overflow-y:auto; }
-  body[data-pane="map"] .answer-card { min-width:0; min-height:44px; }
-  body[data-pane="map"] :is(.answer-question,.answer-detail,.answer-extra) { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
-  body[data-pane="map"] .answer-icon { grid-row:1; width:20px; height:20px; }
   #weather-time { font-size:13px; }
-  #weather-controls > .forecast-playback-status { top:6px; right:102px; height:44px; }
-  .weather-dock:has(.forecast-playback-status[data-phase="count"]) #weather-time { padding-right:62px; }
   #weather-legend { font-size:11px; }
-  .weather-dock:not([hidden]) { min-block-size:151px; }
-  .weather-dock:has(#snow-views:not([hidden])) { min-block-size:199px; }
   .inspector-sections button { font-size:13px; }
   .watershed-player-controls {
     flex-wrap: wrap;
@@ -1231,36 +1186,28 @@ summary {
     min-width: 44px;
   }
 }
-@media (max-width:700px) and (max-height:720px) {
-  /* Inside a phone browser's own bars, an open forecast needs the storm headline's height; it returns when weather closes. */
-  body[data-pane="map"]:has(#weather-dock:not([hidden])) .important[data-storm] { display:none; }
-}
 @media (max-height:520px) {
   .command-header { height:48px; padding:2px 10px; }
   .command-header nav button { min-height:44px; padding:6px; }
   .incident-strip { min-height:24px; padding:3px 10px; }
-  .important,.important[data-storm] { padding:4px 10px; }
-  .storm-words-strip span { display:none; }
   .mobile-panes { padding:4px 8px; }
   .map-header { top:8px; right:8px; }
   .map-caption small { display:none; }
-  .weather-dock { padding:4px 10px; gap:2px 10px; }
-  .maplibregl-ctrl-bottom-left .maplibregl-ctrl-group { display:flex; }
-  /* Sideways, days and questions share one line, and so do the storm headline and its buttons. */
-  body[data-pane="map"] .shell-header { display:flex; flex-wrap:wrap; }
-  body[data-pane="map"] .shell-header > * { flex:1 1 100%; min-width:0; }
-  body[data-pane="map"] .shell-header > :is(.day-cards,.weather-answers) { flex:1 1 40%; padding-block:3px; }
-  .important[data-storm]:not([hidden]) { display:flex; align-items:center; justify-content:space-between; }
-  .storm-actions button { white-space:nowrap; }
-  /* Sideways phones have no height to hold in reserve. */
-  .weather-dock:not([hidden]),.weather-dock:has(#snow-views:not([hidden])) { min-block-size:0; }
+  .important strong { font-size:17px; }
+  .important span { font-size:13px; }
+  .important small { display:none; }
+  .forecast-dock { padding:0 10px 4px; }
+  .day-bars { height:26px; }
 }
 @media (max-height:520px) and (min-width:560px) {
-  .weather-dock { grid-template-columns:minmax(240px,.8fr) minmax(300px,1.2fr); }
-  #weather-time,#weather-legend { grid-column:1/-1; }
+  /* Sideways: layers, play and time share one line; the colours are in Weather details' key. */
+  .weather-answers:not([hidden]) { flex:0 1 auto; }
+  .weather-dock,.weather-dock[data-mode] { flex:1 1 240px; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"controls now"; }
+  #weather-legend { display:none; }
+  .day-card { flex-direction:row; align-items:center; gap:5px; min-height:32px; }
   /* Sideways there is no room under the map, so an open day sits beside it. */
-  .map-panel:has(> #day-view:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(290px,38%); }
-  .map-panel:has(> #day-view:not([hidden])) .weather-dock { grid-column:1; grid-template-columns:minmax(0,1fr); }
+  .map-panel:has(> #day-view:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(290px,38%); grid-template-rows:minmax(0,1fr) auto; }
+  .map-panel:has(> #day-view:not([hidden])) .forecast-dock { grid-column:1; }
   .map-panel > .day-view { grid-column:2; grid-row:1/3; min-height:0; overflow-y:auto; border-top:0; border-left:1px solid var(--line); }
   .map-panel > .day-view .day-body { max-height:none; }
 }

@@ -23,11 +23,11 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  style.terrain={source:'terrain',exaggeration:1};
  // Add the storm demo's hillshade over the shared slate basemap.
  const index=style.layers.findIndex(l=>l.type==='line'||l.type==='symbol');
- style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.52,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
+ style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.22,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
  const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,zoomSnap:0,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
  try{await waitForTerrain(map,onError);}catch(e){map.remove();throw e;}
  const unwatchTiles=watchMapTiles(map,onNotice);
- map.addControl(new ml.NavigationControl({visualizePitch:true}),'bottom-left');
+ map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-left');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
  const empty={type:'FeatureCollection',features:[]};
  map.addSource('watch-basin',{type:'geojson',data:empty});
@@ -53,7 +53,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],
   'line-width':['case',['==',['get','GEOID'],'06019'],2,1],'line-opacity':.7,'line-dasharray':[6,3]}},'watch-lines');
  // Retain the quiet basemap's county-name placement instead of duplicating polygon labels.
- map.addLayer({id:'watch-city-boundaries',type:'line',source:'watch-cities',minzoom:7.5,
+ map.addLayer({id:'watch-city-boundaries',type:'line',source:'watch-cities',minzoom:9,
   paint:{'line-color':'#b0c3bb','line-width':1.1,'line-opacity':.7}},'watch-lines');
  map.addLayer({id:'watch-city-names',type:'symbol',source:'watch-cities',minzoom:9.5,
   layout:{'text-field':['concat',['get','name'],' (city)'],'text-size':11,...(fonts?{'text-font':fonts}:{})},
@@ -205,7 +205,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   const {width,height}=container.getBoundingClientRect();
   if(!width||!height){pendingBounds={bounds,padding};return;}
   pendingBounds=null;
-  fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+  fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:overhead?32:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
  };
  const observer=new ResizeObserver(()=>{map.resize();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
@@ -237,7 +237,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
    map.getSource('watch-power-network').setData(powerNetwork||empty);
   },
   // Stronger when far out: from there the rain is the subject, not something to read streets through.
-  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.85,7,.75]});},
+  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.9,7,.82]});},
   gust(image){return setPair('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'},{'raster-opacity':.42});},
   snowCover(image){return setImage('command-snow-cover',image,{'raster-opacity':['interpolate',['linear'],['zoom'],9,.7,11,.25,12,0],'raster-resampling':'nearest'});},
   snowfall(image){return setPair('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
@@ -246,7 +246,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   weatherFocus,
   gustPoints(features){map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
-   const id=`bubble-${p.color}-${p.unit}-${p.label}`;
+   const id=`bubble-${p.color}-${p.unit}-${p.label}-${p.place??''}`;
    if(!map.hasImage(id))map.addImage(id,weatherBubble(p),{pixelRatio:2});
    return {...f,properties:{...p,bubbleIcon:id}};
   })});},

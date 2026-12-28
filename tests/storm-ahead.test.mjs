@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stormAhead,floodDay,floodOutlook,floodLine,floodNotable,keyMessages,loadKeyMessages} from '../site/lib/storm-ahead.js';
+import {stormAhead,floodDay,floodOutlook,floodLine,floodPeak,floodNotable,keyMessages,loadKeyMessages} from '../site/lib/storm-ahead.js';
 import {rankAlerts,groupAlerts} from '../site/lib/alert-list.js';
 import {rainAnswer,gustAnswer} from '../site/lib/weather-answers.js';
 import {createWeatherAnswers} from '../command/src/weather-answers.ts';
@@ -23,14 +23,14 @@ test('watches come before advisories, and what is in effect before what is inbou
 });
 test('the storm is the span of its official watches and warnings, never fog or an advisory',()=>{
  const s=stormAhead(alerts,now);
- assert.equal(s.headline,'Storm ahead: Tue 10 AM to Sat 4 AM');assert.deepEqual(s.names,['Winter Storm Watch','High Wind Watch','Flood Watch']);
+ assert.deepEqual([s.title,s.when],['Storm ahead','Tue 10 AM to Sat 4 AM']);assert.deepEqual(s.names,['Winter Storm Watch','High Wind Watch','Flood Watch']);
  assert.equal(s.end,t('2027-01-02T04:00'));assert.equal(s.wind,'High Wind Watch from Tue 1 PM');
  assert.equal(stormAhead([fog,snow],now),null);
  assert.equal(stormAhead([alert('Freeze Warning','2026-12-28T00:00','2026-12-28T10:00'),alert('Wind Chill Warning','2026-12-28T00:00','2026-12-28T10:00')],now),null);
  const during=stormAhead(alerts,t('2026-12-31T08:00'));
- assert.equal(during.headline,'Storm alerts in effect until Sat 4 AM');assert.deepEqual(during.names,['Winter Storm Watch','Flood Watch'],'ended alerts drop out');assert.equal(during.wind,null);
+ assert.deepEqual([during.title,during.when],['Storm alerts in effect','until Sat 4 AM']);assert.deepEqual(during.names,['Winter Storm Watch','Flood Watch'],'ended alerts drop out');assert.equal(during.wind,null);
  assert.equal(stormAhead(alerts,t('2027-01-02T05:00')),null);
- assert.equal(stormAhead([alert('Flood Watch','2026-12-29T16:00',null)],now).headline,'Storm ahead: Tue 4 PM, no end time given');
+ assert.equal(stormAhead([alert('Flood Watch','2026-12-29T16:00',null)],now).when,'Tue 4 PM, no end time given');
  assert.equal(stormAhead([winter,alert('Flood Watch','2027-01-05T00:00','2027-01-06T00:00')],now).end,winter.alertTiming.end,'a later storm is separate');
 });
 
@@ -105,4 +105,11 @@ test('a storm found after the first check re-reads only rain, wind and snow, onc
   assert.equal(host.children[1].children.at(-1).textContent,'High Wind Watch');
   ui.destroy();
  });
+});
+test('the map headline names the highest flood day and never hides a day that failed',()=>{
+ const day=(d,rank,level)=>({day:d,rank,level});
+ assert.equal(floodPeak({missing:0,days:[day('Tue',1,'Slight'),day('Wed',2,'Moderate')]}),'Flash flood risk: moderate Wed');
+ assert.equal(floodPeak({missing:2,days:[day('Tue',1,'Slight')]}),'Flash flood risk: slight Tue (2 of 5 days not checked)');
+ assert.equal(floodPeak({missing:1,days:[]}),'Flash flood outlook could not be fully checked');
+ assert.equal(floodPeak({missing:0,days:[]}),'');assert.equal(floodPeak(null),'');
 });
