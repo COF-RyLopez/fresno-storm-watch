@@ -55,6 +55,7 @@ test('surgeSources: gauges rising 0.2 ft/h+, published forecast crests ahead, ri
   const s=surgeSources({areas,usgs,net:n,now:H});
   assert.deepEqual(s.map(x=>x.key),['observed:R','forecast:S','observed:U']);
   assert.equal(s[1].t0,5*H);assert.match(s[0].label,/Rising 0\.20 ft\/h/);
+  n.points.get('U').km=5.002;assert.deepEqual(surgeSources({areas,usgs,net:n,now:H}).map(x=>x.key),['observed:R','forecast:S'],'one station in both feeds counts once');
 });
 
 test('published network: valid, routable, and every app gauge and dam snapped within 0.5 km',async()=>{

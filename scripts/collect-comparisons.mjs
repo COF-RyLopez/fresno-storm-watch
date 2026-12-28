@@ -1,4 +1,4 @@
-/** Public-only, seven-point NWS/Dynamical collection; no county credentials. */
+/** Public-only, eight-point NWS/Dynamical collection; no county credentials. */
 import {comparisonAreas} from '../site/lib/forecast-comparison-model.js';
 import {collectComparisonSnapshot} from '../site/lib/forecast-review-data.js';
 import {siteJson,writeAtomic} from './lib/snapshot-io.mjs';

@@ -19,6 +19,11 @@ test('pilot rejects incomplete and mismatched station inventories before counts 
  const s=bundle();assert.equal(validatePilot(s,now),s);
  for(const mutate of [s=>s.input.entries.pop(),s=>s.input.entries[0].id='WRONG',s=>s.dataId='unknown',s=>s.generatedAt=new Date(now+180000).toISOString(),s=>s.error='Collection failed']){const s=bundle();mutate(s);assert.throws(()=>validatePilot(s,now));}
 });
+test('a bundle published before the newest gauge still opens',()=>{
+ const s=bundle(),last=s.input.gauges.stations.at(-1).id;s.input=structuredClone(s.input);
+ s.input.gauges.stations.pop();s.input.entries=s.input.entries.filter(e=>e.id!==last);s.input.areas.areas=s.input.areas.areas.filter(a=>!a.gauges.includes(last));
+ assert.equal(validatePilot(s,now),s);
+});
 test('pilot shares current river assessment with full app including missing and old observations',()=>{
  for(const scenario of ['combined','baseline','stale','missing','threshold']){const s=bundle(scenario),a=pilotAssessment(s,now);for(const r of a.gauges){const entry=s.input.entries.find(e=>e.id===r.station.id);assert.deepEqual(r.assessment,assessGauge(entry.gauge,CONFIG.rivers,72,now,entry.error));}}
 });
@@ -48,8 +53,8 @@ test('filtered display never changes countywide area review evaluation',()=>{
  const all=pilotFeatures(s,a,'watch','all'),review=pilotFeatures(s,a,'watch','review');assert(review.features.length<all.features.length);assert.equal(a.areas.filter(r=>r.review).length,count);assert.equal(new Set(all.features.map(f=>f.id)).size,all.features.length);
  assert(all.features.every(f=>f.geometry.type==='Point')); // No invented review-area boundaries.
 });
-test('Rivers uses all ten gauges and two dam locations; basin filter preserves unknowns',()=>{
- const s=bundle('missing'),a=pilotAssessment(s,now),all=pilotFeatures(s,a,'rivers');assert.equal(all.features.filter(f=>f.properties.kind==='gauge').length,10);assert.equal(all.features.filter(f=>f.properties.kind==='reservoir').length,2);assert(all.features.filter(f=>f.properties.kind==='gauge').every(f=>f.properties.tone==='gap'));
+test('Rivers uses all eleven gauges and two dam locations; basin filter preserves unknowns',()=>{
+ const s=bundle('missing'),a=pilotAssessment(s,now),all=pilotFeatures(s,a,'rivers');assert.equal(all.features.filter(f=>f.properties.kind==='gauge').length,11);assert.equal(all.features.filter(f=>f.properties.kind==='reservoir').length,2);assert(all.features.filter(f=>f.properties.kind==='gauge').every(f=>f.properties.tone==='gap'));
  const kings=pilotFeatures(s,a,'rivers','all','Kings');assert.equal(kings.features.filter(f=>f.properties.kind==='gauge').length,3);assert.equal(kings.features.filter(f=>f.properties.kind==='reservoir').length,2);
 });
 test('the same GeoJSON payload works independently of the renderer, with valid county coordinates',()=>{

@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "checked": "2026-11-01",
+  "checked": "2026-12-28",
   "publisher": "NOAA National Water Prediction Service",
-  "scope": "Ten candidate watchpoints for river reaches within Fresno County and its San Joaquin boundary river; not a complete channel or gauge inventory",
-  "selection": "Fresno County focus requested by the user. Retain Fresno San Joaquin boundary reaches, Little Dry Creek, James Bypass and Kings River sites. Source county labels are preserved; boundary stations are not excluded solely because NWS labels the station Madera.",
+  "scope": "Eleven candidate watchpoints for river reaches within Fresno County and its San Joaquin boundary river; not a complete channel or gauge inventory",
+  "selection": "Fresno County focus requested by the user. Retain Fresno San Joaquin boundary reaches, Little Dry Creek, James Bypass, Kings River sites and Los Gatos Creek. Source county labels are preserved; boundary stations are not excluded solely because NWS labels the station Madera.",
   "coordinateReference": "EPSG:4326 longitude, latitude; source coordinates preserved",
   "catalogUrl": "https://api.water.noaa.gov/nwps/v1/gauges?bbox.xmin=-121&bbox.ymin=35.7&bbox.xmax=-118.3&bbox.ymax=38&srid=EPSG_4326",
   "stations": [
@@ -106,6 +106,16 @@
       "latitude": 36.819,
       "note": "Eastern foothill creek watchpoint; no USGS gauge (NWPS observed series HGIRG, checked 2026-11-01). Joins the Kings below Pine Flat Dam; not a Kings River gauge and not substituted for one. No flood stage published.",
       "scopeRole": "Fresno County foothill creek"
+    },
+    {
+      "id": "LGCC1",
+      "name": "Los Gatos Creek near Coalinga",
+      "basin": "West side creeks",
+      "county": "Fresno",
+      "longitude": -120.4707116,
+      "latitude": 36.21467719,
+      "note": "West side creek watchpoint upstream of Coalinga. Same station as USGS 11224500 (USGS observations, CNRFC forecast). NWPS publishes a 5 ft action stage and no flood stage (checked 2026-12-28); a reading at action stage does not establish flooding in Coalinga.",
+      "scopeRole": "Fresno County creek reach"
     }
   ],
   "focusCountyGeoid": "06019",

@@ -72,7 +72,9 @@ export function surgeSources({areas=[],usgs=null,net,now=Date.now()}){
     // A crest only a few hundredths above today's stage is not a surge; ft only, since kcfs deltas are not comparable.
     if(a.forecastUsable&&a.peak&&a.peak.time>now&&a.delta>=cfg.forecastRiseFt&&g.gauge?.forecast?.units==='ft')add(g.id,'forecast',a.peak.time,`Forecast crest ${a.peak.value} ft (+${a.delta.toFixed(1)} ft)`);
   }
-  for(const [site,r] of usgs?.readings||[])if(r?.rise&&r.rise.rate>=cfg.riseFtPerHour&&r.stage)add(site,'observed',r.stage.time,`Rising ${r.rise.rate.toFixed(2)} ft/h`);
+  // A USGS site that is also an app gauge (Los Gatos Creek is both) would start the same rise twice.
+  const covered=site=>{const u=net.points.get(site);return !!u?.path&&[...seen].some(id=>{const g=net.points.get(id);return g?.path===u.path&&Math.abs(g.km-u.km)<0.1;});};
+  for(const [site,r] of usgs?.readings||[])if(!covered(site)&&r?.rise&&r.rise.rate>=cfg.riseFtPerHour&&r.stage)add(site,'observed',r.stage.time,`Rising ${r.rise.rate.toFixed(2)} ft/h`);
   return out;
 }
 

@@ -10,11 +10,12 @@ export const PILOT_BOUNDS=[-120.94,35.89,-118.34,37.61];
 export const PILOT_TARGETS=[[-119.98,36.78,-119.47,37.2],[-120.65,36.65,-119.95,37.02],[-119.59,36.67,-119.07,37.02]];
 export const PILOT_COLORS={threshold:'#ef8d87',change:'#e0b663',monitor:'#75bddd',gap:'#a5afb8'};
 export const collection=features=>({type:'FeatureCollection',features});
-/** Reject incomplete inventories before publishing counts or comparison metrics. */
+/** Reject incomplete inventories before publishing counts or comparison metrics. Counts are checked against the bundle's own
+ * watchlist, so the last published copy still opens when a deploy adds a gauge and its first collection fails. */
 export function validatePilot(s,now=Date.now()){
  if(s?.error)throw Error(s.error);
  const i=s?.input;
- if(s?.schemaVersion!==1||!/^[a-f0-9]{64}$/.test(s.dataId)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+120000||i?.areas?.areas?.length!==7||i.gauges?.stations?.length!==10||i.entries?.length!==10||new Set(i.entries.map(e=>e.id)).size!==10||i.entries.some(e=>!i.gauges.stations.some(p=>p.id===e.id))||!Array.isArray(i.utilityFeatures))throw Error('Public pilot bundle is incomplete or changed.');
+ if(s?.schemaVersion!==1||!/^[a-f0-9]{64}$/.test(s.dataId)||!Number.isFinite(Date.parse(s.generatedAt))||Date.parse(s.generatedAt)>now+120000||!(i?.areas?.areas?.length>=7)||!(i.gauges?.stations?.length>=10)||i.entries?.length!==i.gauges.stations.length||new Set(i.entries.map(e=>e.id)).size!==i.entries.length||i.entries.some(e=>!i.gauges.stations.some(p=>p.id===e.id))||!Array.isArray(i.utilityFeatures))throw Error('Public pilot bundle is incomplete or changed.');
  return s;
 }
 /** Share current operational logic; aggregate check failure qualifies retained data without modifying source times. No display filter enters evaluation. */
