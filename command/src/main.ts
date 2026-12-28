@@ -162,15 +162,19 @@ const stormBrief = createStormBrief({ moduleAt, county, host: document.body, cha
 const dayCards = createDayCards({
   moduleAt, host: $("day-cards"), view: $("day-view"), openWeek: () => weekAhead.open(), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook }),
-  // On a phone the day is read first; its buttons go to the map.
-  show: (mode, at, asked) => {
-    const phone = matchMedia(COMPACT_VIEW_QUERY).matches;
-    if (phone && !asked) return;
-    if (phone && state.value.mobile !== "map") pane("map");
-    void weather.select(mode, { at });
-  },
+  show: (mode, at) => void weather.select(mode, { at }),
   clear: () => void weather.select("off"),
+  compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
+  toMap: () => { if (state.value.mobile !== "map") pane("map"); },
 });
+window.addEventListener("popstate", e => dayCards.returned(e.state));
+/** An open day sits under the map on a phone and at the top of the Attention pane elsewhere. */
+function placeDayView() {
+  const view = $("day-view"), home = matchMedia(COMPACT_VIEW_QUERY).matches ? $("map-panel") : $("search").parentElement!;
+  if (view.parentElement === home) return;
+  if (home.id === "map-panel") home.append(view); else home.insertBefore(view, $("search"));
+}
+placeDayView();
 const weatherAnswers = createWeatherAnswers({
   moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
   open: (mode, options) => {
@@ -194,6 +198,7 @@ const weather = createCommandWeather({
     $("map-wide").hidden = !reaches && !wideReturn;requestAnimationFrame(()=>map?.resize());},
 });
 window.addEventListener('resize',()=>{
+  placeDayView();
   layout.refresh();
   if(state.value.view!=='watch')return;
   if(!matchMedia(COMPACT_VIEW_QUERY).matches||state.value.mobile==='map'){
@@ -2093,7 +2098,7 @@ $("load-assets").onclick = () => {
     feeds.counties?.find((c: any) => c.properties.GEOID === "06019"),
   );
 };
-pane(state.value.mobile || "attention");
+pane(state.value.mobile || "map");
 route();
 void collector.refresh();
 void weatherAnswers.refresh();
