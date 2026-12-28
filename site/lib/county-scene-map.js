@@ -11,6 +11,7 @@ import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
 import { createPowerGlow } from './county3d/power-glow.js';
+import { createCloudShade } from './county3d/cloud-shade.js';
 import { createForecastClouds } from './county3d/forecast-clouds.js';
 import { createGround, extractSources, overtureSources } from './county3d/ground.js';
 import { CONFIG } from '../config.js';
@@ -158,7 +159,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       if (rings(f.geometry).length) { ctx.globalAlpha = 0.85; polygon(f.geometry, null, '#ffce91', 5); ctx.globalAlpha = 1; }
     }
   }
-  const drape = createDrape({ frame, paint, wide: [-180, 15, -85, 60] });
+  const shade = createCloudShade(); // forecast clouds' shadows on the ground
+  const drape = createDrape({ frame, paint, wide: [-180, 15, -85, 60], shade });
 
   let selectedName = '', selectedKind = '';
   const mode = groundMode(), dataRoot = CONFIG.county3dBaseUrl || new URL('../data/county3d/', import.meta.url);
@@ -173,9 +175,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     terrain: ground ? { decorate: drape.decorate, detail: 0.9, ground }
       : { decorate: drape.decorate, detail: 0.9, imagery: USGS_IMAGERY, imageryMaxZoom: 16, imageryFallback: IMAGERY } });
   const { scene, camera, controls, renderer } = county;
-  const clock = setInterval(() => county.setTime(new Date()), 60_000); // the sun follows real time
+  let shownHour = null; // the forecast cloud hour on the map, ms
+  const clock = setInterval(() => { if (shownHour === null) county.setTime(new Date()); }, 60_000); // the sun follows real time, or the forecast hour shown
   // County buildings (reference context, shown within about 14 km): the R2 bucket when configured, else locally built tiles.
-  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', dataRoot) });
+  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', dataRoot), shade });
 
   // ---------- screen-sized markers ----------
   const markers = new THREE.Group(); markers.renderOrder = 10; scene.add(markers);
@@ -753,7 +756,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   }
 
 
-  const forecastCloudLayer = createForecastClouds({ county, frame, reduced });
+  const forecastCloudLayer = createForecastClouds({ county, frame, reduced, shade });
 
   const noop = () => {};
   const api = {
@@ -813,7 +816,12 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     cloud(image) { setRaster('goes', image, 0.55); },
     cloudTops, radarVolume,
     /** HRRR forecast cloud, rain and snow for one hour. Same signature as the MapLibre adapter (minDbz is unused). */
-    forecastClouds(volume, _minDbz, onFailure, options) { if (!destroyed) forecastCloudLayer.set(volume, onFailure, options); },
+    forecastClouds(volume, _minDbz, onFailure, options) {
+      if (destroyed) return;
+      const hour = Number.isFinite(volume?.valid) ? volume.valid : null;
+      if (hour !== shownHour) { shownHour = hour; county.setTime(hour === null ? new Date() : new Date(hour)); } // sunlight for the hour shown
+      forecastCloudLayer.set(volume, () => { shownHour = null; county.setTime(new Date()); onFailure?.(); }, options);
+    },
     /** HRRR 10 m wind for the shown cloud forecast hour, as trails (the gust forecast's wind is kept underneath). */
     forecastWind(field) { if (!destroyed) setWind(field, 'forecast'); },
     // Raw KHNX sample points are not ported: the reflectivity volume above shows the same scan. Nothing calls this in Command.
@@ -822,7 +830,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       if (destroyed) return; destroyed = true;
       clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); backdrop?.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
-      cloudTops(null); radarVolume(null); forecastCloudLayer.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
+      cloudTops(null); radarVolume(null); forecastCloudLayer.dispose(); shade.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();
       county.destroy(); ground?.dispose();
       delete host.county3dMap;

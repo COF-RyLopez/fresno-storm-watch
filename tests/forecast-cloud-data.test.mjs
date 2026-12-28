@@ -4,7 +4,7 @@ import {gzipSync} from 'node:zlib';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {validateForecastClouds,loadForecastCloudHour} from '../site/lib/forecast-cloud-data.js';
-import {CLOUD_BANDS,CLOUD_CHANNELS,CLOUD_SHAPE,cloudMarch,cloudNoise,layerCentres,unpackClouds} from '../site/lib/forecast-cloud-volume.js';
+import {CLOUD_BANDS,CLOUD_CHANNELS,CLOUD_SHAPE,cloudMarch,cloudBillows,cloudNoise,layerCentres,lightClouds,unpackClouds} from '../site/lib/forecast-cloud-volume.js';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {installForecastClouds} from '../site/lib/watch-forecast-cloud-ui.js';
 import {FakeElement,stubGlobals} from './helpers/dom.mjs';
@@ -142,4 +142,31 @@ test('resuming forecast clouds restores a selected paused hour and rearms the fi
  await ready(()=>requests===2&&fiveMinuteTimers().length);
  assert.equal(info.textContent,selected);
  assert.equal(scrub.value,'3');
+});
+
+test('light through forecast clouds: clear air is untouched, cloud shades what is below and away from the sun',()=>{
+ const [nz,ny,nx]=CLOUD_SHAPE,layer=ny*nx,cells=new Uint8Array(nz*layer*4),terrain=new Float32Array(layer),extent=[340000,350000];
+ const clear=lightClouds(cells,terrain,[0,0,1],extent);
+ assert.ok(clear.light.every(v=>v===255)&&clear.ground.every(v=>v===255));
+ const deck=60,centres=layerCentres(),at=(z,y,x)=>(z*layer+y*nx+x)*2; // a thick patch of cloud about 5 km up
+ for(let z=deck;z<deck+8;z++)for(let y=44;y<52;y++)for(let x=48;x<56;x++)cells[(z*layer+y*nx+x)*4]=180;
+ const noon=lightClouds(cells,terrain,[0,0,1],extent);
+ assert.equal(noon.light[at(deck+20,48,52)],255,'nothing above the cloud is shaded');
+ assert.ok(noon.light[at(deck,48,52)]<noon.light[at(deck+7,48,52)],'the base is darker than the top');
+ assert.ok(noon.ground[48*nx+52]<90&&noon.ground[48*nx+20]===255);
+ // Sun low in the west: the shadow falls to the east, about height / tan(elevation) away.
+ const up=.25,evening=lightClouds(cells,terrain,[-Math.sqrt(1-up*up),0,up],extent).ground;
+ const shift=centres[deck+4]*Math.sqrt(1-up*up)/up/(extent[0]/nx);
+ const row=Array.from(evening.subarray(48*nx,49*nx)),middle=row.reduce((s,v,x)=>s+(255-v)*x,0)/row.reduce((s,v)=>s+255-v,0);
+ assert.ok(Math.abs(middle-(51.5+shift))<1.2,`shadow centre ${middle}, expected ${51.5+shift}`);
+ // The part of a volume under the model ground is not cloud.
+ cells.fill(0);for(let i=0;i<layer;i++){cells[i*4]=200;cells[i*4+3]=255;}
+ assert.ok(lightClouds(cells,terrain,[0,0,1],extent).ground.every(v=>v===255));
+});
+
+test('billows repeat without a seam and fill the range the shader carves with',()=>{
+ const n=64,b=cloudBillows(n);assert.equal(b.length,n**3*2);
+ let seam=0,inside=0;
+ for(let z=0;z<n;z++)for(let y=0;y<n;y++){const i=(z*n+y)*n*2;seam+=Math.abs(b[i]-b[i+(n-1)*2]);inside+=Math.abs(b[i+64]-b[i+62]);}
+ assert.ok(seam<inside*1.5);assert.ok(Math.max(...b.subarray(0,20000))>180);
 });

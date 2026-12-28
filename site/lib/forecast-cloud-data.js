@@ -71,5 +71,5 @@ export async function loadForecastCloudHour(catalog,frame,signal){
   }
   wind={vectors,width:shape[2],height:shape[1],bounds:catalog.bounds3857};
  }
- return {values,shape,coarse,coarseShape,bounds3857:catalog.bounds3857,heightRange,wind};
+ return {values,terrain,shape,coarse,coarseShape,valid:frame.valid,bounds3857:catalog.bounds3857,heightRange,wind};
 }

@@ -49,7 +49,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   const uniforms = { uNight: { value: 0 }, uHour: { value: 12 } };
   scene.fog = new THREE.FogExp2(0xb4c3ce, 1 / (700_000 * k)); // light aerial perspective: the county view spans ~250 km
   const sunDir = new THREE.Vector3(), keyDir = new THREE.Vector3(0, 1, 0), MOON = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
-  let clock = time;
+  let clock = time; // keyDir: towards the light in use, the sun by day and the night light after dark
   /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
   function setTime(date) {
     clock = date;
@@ -158,7 +158,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   view((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 230_000, 40);
 
   const api = {
-    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, view, sun, sunDir, uniforms,
+    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, view, sun, sunDir, keyDir, uniforms,
     get time() { return clock; },
     /** Register a per-frame hook (now ms, dt ms); returns an unsubscribe function. */
     onFrame(fn) { hooks.add(fn); return () => hooks.delete(fn); },
