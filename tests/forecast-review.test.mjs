@@ -77,6 +77,6 @@ test('stale public copy falls back to current failures without relabeling old va
   let calls=0;const fetchImpl=async url=>{calls++;return String(url).includes('comparison-latest.json')?{ok:true,json:async()=>old}:{ok:false,status:503};};
   const result=await currentComparisonSnapshot([{points:[point]}],{now,fetchImpl});assert(calls>1);assert.equal(result.points[0].checked,now);assert(result.points[0].rows.every(r=>r.error));assert(result.points[0].rows.every(r=>!r.rain));
 });
-test('configured review groups resolve seven unique samples rather than eight area associations',async()=>{
-  const [a,c,w,g]=await Promise.all(['river-areas.json','area-concerns.json','wind-watchlist.json','river-watchlist.json'].map(siteJson));const points=uniqueComparisonPoints(comparisonAreas(a.areas,c.areas,w.sites,g.stations));assert.equal(points.length,7);
+test('configured review groups resolve eight unique samples rather than nine area associations',async()=>{
+  const [a,c,w,g]=await Promise.all(['river-areas.json','area-concerns.json','wind-watchlist.json','river-watchlist.json'].map(siteJson));const points=uniqueComparisonPoints(comparisonAreas(a.areas,c.areas,w.sites,g.stations));assert.equal(points.length,8);
 });

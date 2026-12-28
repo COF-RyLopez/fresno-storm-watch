@@ -35,8 +35,8 @@ for (const file of (await readdir(new URL('site/', root))).filter(name => name.e
   assert(!page.includes('theme.css')||page.includes('id="esri-theme"'),`${file} loads theme.css without the Esri theme stylesheet`);
 }
 const watch=await siteJson('river-watchlist.json');
-assert.equal(watch.stations.length,10);
-assert.equal(new Set(watch.stations.map(s=>s.id)).size,10);
+assert.equal(watch.stations.length,11);
+assert.equal(new Set(watch.stations.map(s=>s.id)).size,11);
 for(const s of watch.stations)assert(/^[A-Z0-9]{5}$/.test(s.id)&&s.longitude>=-125&&s.longitude<=-114&&s.latitude>=32&&s.latitude<=43&&s.note,'Invalid watchpoint metadata');
 const cameras=await siteJson('camera-watchlist.json');
 assert.equal(cameras.cameras.length,8);assert.equal(new Set(cameras.cameras.map(c=>c.id)).size,8);
@@ -52,7 +52,7 @@ try{validateWazeSnapshot(await siteJson('waze-latest.json'));}catch(error){if(er
 // Calls snapshot: written by the Pages run, absent in a fresh checkout.
 try{validateCallsSnapshot(await siteJson('calls-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 const areaSettings=await siteJson('river-areas.json');
-assert.equal(planningPoints(areaSettings,watch.stations,reservoirSettings.stations).length,12);
+assert.equal(planningPoints(areaSettings,watch.stations,reservoirSettings.stations).length,13);
 const areaConcerns=await siteJson('area-concerns.json'),windSettings=await siteJson('wind-watchlist.json');
 validateAreaConcerns(areaConcerns,areaSettings.areas,windSettings.sites);
 const player=await readFile(new URL('site/vendor/hls-1.7.3.light.js',root));
@@ -63,12 +63,12 @@ assert.equal(createHash('sha256').update(player).digest('hex'),'0c4f60fc126ef62d
 for(const [file,sha] of Object.entries({'three.module.js':'104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341','three.core.js':'613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578',
   'addons/OrbitControls.js':'55875ffbc8b86ba31badcb83e0d0fc5395c13b092c710185d9143ddbc0294fe8','addons/Sky.js':'2323f0c9e87781f08226052db60f31b3c1bb76c78589fe056dbbb67cb1c5c424'}))
   assert.equal(createHash('sha256').update(await readFile(new URL('site/vendor/three-0.187.0/'+file,root))).digest('hex'),sha,'Pinned three.js changed: '+file);
-console.log('Syntax, county geometry, ten river watchpoints, eight cameras, two reservoir contracts/snapshot, pinned player integrity, page links and public config checks passed.');
+console.log('Syntax, county geometry, eleven river watchpoints, eight cameras, two reservoir contracts/snapshot, pinned player integrity, page links and public config checks passed.');
 
 const comparisonSites=uniqueComparisonPoints(comparisonAreas(areaSettings.areas,areaConcerns.areas,windSettings.sites,watch.stations));
-assert.equal(comparisonSites.length,7);
+assert.equal(comparisonSites.length,8);
 validateComparisonSnapshot(await siteJson('comparison-latest.json'),comparisonSites);
-console.log('Seven public forecast-comparison points and scheduled snapshot schema checked.');
+console.log('Eight public forecast-comparison points and scheduled snapshot schema checked.');
 
 const carePlaces=await siteJson('care-places/index.json');
 const careBytes=await readFile(new URL('site/data/care-places/'+carePlaces.file,root));
