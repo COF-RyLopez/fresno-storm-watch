@@ -6,6 +6,7 @@ import { createCommandWeather, COMPACT_VIEW_QUERY } from "./weather-controller";
 import { createWeatherAnswers } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
+import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
@@ -158,8 +159,19 @@ const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 let weatherAsked = false;
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
+const dayCards = createDayCards({
+  moduleAt, host: $("day-cards"), view: $("day-view"), openWeek: () => weekAhead.open(), select: id => select(id),
+  context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook }),
+  // On a phone the day is read first; its buttons go to the map.
+  show: (mode, at, asked) => {
+    const phone = matchMedia(COMPACT_VIEW_QUERY).matches;
+    if (phone && !asked) return;
+    if (phone && state.value.mobile !== "map") pane("map");
+    void weather.select(mode, { at });
+  },
+  clear: () => void weather.select("off"),
+});
 const weatherAnswers = createWeatherAnswers({
-  openWeek: () => weekAhead.open(),
   moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
@@ -1101,6 +1113,7 @@ function renderCoverage() {
       (c) => c.quality === "Overdue" || c.quality === "Conflicting versions" || c.id.startsWith("private-pio:"),
     );
   const storm = stormTools.stormAhead(warnings), outlook = stormBrief.outlook, floodAhead = !storm && stormTools.floodNotable(outlook);
+  dayCards.draw();
   weatherAnswers.storm({ end: storm?.end ?? null, wind: storm?.wind ?? null });
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
   const important = $("important");
@@ -2085,6 +2098,7 @@ route();
 void collector.refresh();
 void weatherAnswers.refresh();
 void stormBrief.refresh();
+void dayCards.refresh();
 try {
   if (
     new URLSearchParams(location.search).has("code") ||

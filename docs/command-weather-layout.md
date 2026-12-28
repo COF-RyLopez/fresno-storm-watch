@@ -89,3 +89,14 @@ Prompted by comparing the opening screen with an NWS Hanford storm briefing: fog
 - **Alert order**: in effect, then inbound; within each, warnings, watches, advisories; then the earliest start.
 - **Cards in a storm** run to the end of the storm and name the heaviest six hours at the place with the most. If the forecast does not reach that far, the usual 48 or 72 hours stay. The wind card also names the wind alert, because the forecast grid can run below what the alert expects. The wind map still ends with the HRRR forecast, so a tap opens the strongest hour it has.
 - **Not covered**: best and worst case rain, days 8 to 14, and what changed since the last forecast.
+
+## Day cards (2026-12-27)
+
+Ryan asked for "cards that kind of read like ... a weather app for each day", where a click shows "further details in the map and what to look for".
+
+- **Row of days** (`site/lib/day-cards.js`): today and the next six, with Fresno's high, the most rain, the most new snow and either the flash flood level or the strongest gust, from the same 12 places as the Week ahead table. The table is the last card. The row appears once its forecast has loaded.
+- **A day is 4 AM to 4 AM** in winter (12 UTC to 12 UTC), the forecast's own blocks and the flash flood outlook's day.
+- **Rain and snow are kept apart.** Forecast amounts include melted snow, so the rain line uses only places with under 0.1 in of new snow that day.
+- **A click** lists what to look for (official alerts that day, flash flood outlook, heaviest hours, gusts, thunder) and moves the map to the heaviest six hours. Rain and snow maps reach about 3 days and wind about 2; a later day says so and clears the last day's picture.
+- **On a phone** the day row shows on the Attention tab and the question cards on the Map tab. The day's buttons open the map.
+- A place without the whole day's forecast is left out of that day; when none has it, the card says the amount is not available.
