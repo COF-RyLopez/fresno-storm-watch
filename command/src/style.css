@@ -293,6 +293,18 @@ small {
   min-height: 28px;
   padding: 0 8px;
 }
+/* A storm in the official alerts: what, when and flash flood risk before anything is opened. */
+.important[data-storm] { gap:16px; padding-block:10px; }
+.storm-words-strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 16px; min-width:0; line-height:1.4; }
+.storm-words-strip strong { font-size:16px; color:#fff1d2; }
+.storm-actions { display:flex; flex:none; gap:8px; }
+.storm-actions button { min-height:44px; padding:0 12px; border:1px solid #a98b52; border-radius:6px; }
+.storm-words h3 { margin:0 0 6px; font-size:15px; }
+.storm-words :is(ol,ul) { margin:8px 0; padding-left:22px; line-height:1.5; }
+.storm-words li { margin-bottom:8px; }
+.storm-words a { color:var(--accent); }
+.storm-words + .storm-words { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+.alert-stage { margin:14px 9px 0; font-size:12px; font-weight:650; color:var(--muted); }
 #command-main {
   flex: 1;
   height:100%;
@@ -628,6 +640,15 @@ summary {
 .answer-question { color:var(--muted); font-size:12px; line-height:1.35; }
 .answer-headline { font-size:15px; line-height:1.3; font-weight:650; }
 .answer-detail { color:var(--muted); font-size:12px; line-height:1.35; }
+.answer-card > .answer-extra { white-space:normal; color:#f0d9a6; font-size:12px; line-height:1.35; }
+.answer-extra[hidden] { display:none; }
+/* Seven cards across a laptop: the icon moves up beside the question so times and amounts are not cut off. */
+@media (min-width:901px) and (max-width:1700px) {
+  .answer-card { align-content:start; column-gap:6px; }
+  .answer-card > :not(.answer-icon,.answer-question) { grid-column:1/-1; }
+  .answer-card > .answer-icon { grid-row:1; width:16px; height:16px; }
+  .answer-card > :is(.answer-detail,.answer-extra) { white-space:normal; }
+}
 .answer-card:hover { border-color:#5f8a93; }
 .answer-card[aria-pressed="true"] { background:#24424a; border-color:#96d9e1; }
 .answer-card[aria-pressed="true"] .answer-headline { color:#eefafb; }
@@ -1133,14 +1154,20 @@ summary {
   }
   .weather-dock { padding:6px 10px; }
   .important[data-repeats-badge] { display:none; }
+  .important[data-storm] { display:grid; gap:6px; max-height:none; padding:8px 12px; }
+  .storm-words-strip strong { font-size:15px; }
+  .storm-words-strip { display:grid; }
+  .storm-actions button { flex:1; }
+  /* On the map the headline and its buttons are enough; the rest is one tap away. */
+  body[data-pane="map"] .storm-words-strip span { display:none; }
   .weather-answers:not([hidden]) { display:flex; gap:6px; padding:6px 10px; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; scroll-padding:0 10px; }
   .weather-answers::-webkit-scrollbar { display:none; }
   .answer-card { flex:0 0 auto; min-width:148px; max-width:210px; padding:6px 10px; column-gap:8px; scroll-snap-align:start; }
   .answer-headline { font-size:14px; }
-  .answer-detail,.answer-question { font-size:11px; }
+  .answer-detail,.answer-question,.answer-extra { font-size:11px; }
   /* On the map the row gives its height back: icon and answer only. */
   body[data-pane="map"] .answer-card { min-width:0; min-height:44px; }
-  body[data-pane="map"] :is(.answer-question,.answer-detail) { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+  body[data-pane="map"] :is(.answer-question,.answer-detail,.answer-extra) { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
   body[data-pane="map"] .answer-icon { grid-row:1; width:20px; height:20px; }
   #weather-time { font-size:13px; }
   #weather-controls > .forecast-playback-status { top:6px; right:102px; height:44px; }
@@ -1168,7 +1195,8 @@ summary {
   .command-header { height:48px; padding:2px 10px; }
   .command-header nav button { min-height:44px; padding:6px; }
   .incident-strip { min-height:24px; padding:3px 10px; }
-  .important { padding:4px 10px; }
+  .important,.important[data-storm] { padding:4px 10px; }
+  .storm-words-strip span { display:none; }
   .mobile-panes { padding:4px 8px; }
   .map-header { top:8px; right:8px; }
   .map-caption small { display:none; }

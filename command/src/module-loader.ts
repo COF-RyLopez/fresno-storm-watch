@@ -2,7 +2,7 @@ import type { Modules, ModuleLoader } from "./module-contracts.ts";
 
 type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never}[keyof T];
 const exportsByModule = {
-  "alert-list": ["groupAlerts", "alertWhen", "alertWhere"],
+  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere"],
   "auth": ["setupAuth"],
   "command-assets": ["createCommandAssets"],
   "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],
@@ -26,6 +26,7 @@ const exportsByModule = {
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
   "soil-saturation": ["loadSoil", "loadSoilImage", "soilPoints", "soilFlagPoints", "soilTrends", "soilAnswer", "soilFlagSummary", "soakingAhead"],
+  "storm-ahead": ["stormAhead", "loadFloodOutlook", "floodLine", "floodNotable", "loadKeyMessages"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
   "watch-regional-radar-ui": ["installRegionalRadar"],

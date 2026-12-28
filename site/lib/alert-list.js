@@ -1,4 +1,5 @@
 import {shortTime} from './weather-answers.js';
+import {CATEGORIES,category} from './model.js';
 
 /** NWS public forecast zones that touch Fresno County, from the NWS zone-county correlation file bp16ap26.dbx
  *  (https://www.weather.gov/gis/ZoneCounty), those mostly inside the county first. A warning usually also names zones in
@@ -32,6 +33,17 @@ export function alertWhen(concern,now=Date.now()){
   return `${a} – ${day&&b.startsWith(day)?b.slice(day.length):b}`;
  }
  return end===null?'In effect, no end time given':`Now until ${at(end,now)}`;
+}
+
+/** 'now' while in effect or when NWS gave no start, 'inbound' before the start. */
+export const alertStage=(concern,now=Date.now())=>concern.alertTiming?.start>now?'inbound':'now';
+/** Alerts in effect first, then inbound; within each, warnings, watches, advisories, then others; then whichever starts
+ *  first. Only alerts move, and only among the places alerts already held. */
+export function rankAlerts(rows,now=Date.now()){
+ const key=c=>[alertStage(c,now)==='now'?0:1,CATEGORIES[category(c.name)].order,c.alertTiming?.start??0];
+ const sorted=rows.filter(r=>r.kind==='alert').map(c=>({c,k:key(c)})).sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||String(a.c.id).localeCompare(String(b.c.id)));
+ let i=0;
+ return rows.map(r=>r.kind==='alert'?sorted[i++].c:r);
 }
 
 /** Alerts with the same name share one card. Every alert keeps its own line, so nothing is merged, hidden or miscounted.

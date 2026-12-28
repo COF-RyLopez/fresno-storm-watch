@@ -78,3 +78,14 @@ Ryan shared an NWS Hanford storm briefing that County OES passes on: "these are 
 - **Snow level** is the expected level. The last column counts only blocks with precipitation in the forecast.
 - **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC/CPC hazard areas for days 3 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
 - **Not covered:** best and worst case snow levels, chance of 47 mph gusts, and the briefing's 2 and 6 inch snow chances (WPC publishes 4, 8 and 12).
+
+## Storm on the opening screen (2026-12-27)
+
+Prompted by comparing the opening screen with an NWS Hanford storm briefing: fog was listed above a Flood Watch, and the cards ended before the storm peaked.
+
+- **Headline** (`site/lib/storm-ahead.js`): the span of the official storm warnings and watches for Fresno County. Alerts less than a day apart are one storm. Advisories, fog, heat and freeze alerts never make a headline. No model decides that there is a storm.
+- **Flash flood outlook**: WPC Excessive Rainfall Outlook, days 1 to 5, highest level touching the county. A day runs 4 AM to 4 AM. Days that failed, are old or changed format are counted as "could not be checked", never as no risk. A slight or higher level shows the strip even before NWS issues a watch.
+- **Key messages**: quoted from the newest NWS Hanford forecast discussion that has them, within 24 hours, with its issue time. Early-morning updates often leave them out. They cover the whole Hanford forecast area.
+- **Alert order**: in effect, then inbound; within each, warnings, watches, advisories; then the earliest start.
+- **Cards in a storm** run to the end of the storm and name the heaviest six hours at the place with the most. If the forecast does not reach that far, the usual 48 or 72 hours stay. The wind card also names the wind alert, because the forecast grid can run below what the alert expects. The wind map still ends with the HRRR forecast, so a tap opens the strongest hour it has.
+- **Not covered**: best and worst case rain, days 8 to 14, and what changed since the last forecast.
