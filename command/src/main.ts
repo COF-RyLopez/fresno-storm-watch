@@ -522,7 +522,7 @@ function select(id: string) {
   }
   if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls"].includes(clicked?.id || "")) && (clicked?.features.length || clicked?.kind === "alert" && model.advisoryForecastMode(clicked)) ? "map" : "details"); // an alert's weather is on the map even when NWS sent no outline
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls", "creek-sensors"].includes(clicked?.id || "")) && (clicked?.features.length || clicked?.kind === "alert" && model.advisoryForecastMode(clicked)) ? "map" : "details"); // an alert's weather is on the map even when NWS sent no outline
   }
 }
 $("search").onsubmit = (e) => {
@@ -1244,7 +1244,7 @@ function updateMap() {
     return row;
   }));
   if (!$("gauge-colors").childElementCount) {
-    for (const [label,color] of [["Below published threshold","#68bea5"],["Action","#f2d56f"],["Minor flood","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
+    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#f2d56f"],["Minor flood, or a higher County alert level","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
       const item=el("span",undefined,"legend-band"),swatch=el("i",undefined,"legend-swatch");swatch.style.backgroundColor=color;
       item.append(swatch,document.createTextNode(label));$("gauge-colors").append(item);
     }
@@ -1594,6 +1594,10 @@ $("explore-sandbags").onclick = () => {
 $("explore-calls").onclick = () => {
   if (feeds.reference.some(r => r.id === "calls")) select("calls");
   else notify(feeds.errors["Storm calls for service"] ? "Storm calls could not be loaded. See Coverage." : "Storm calls are still loading.");
+};
+$("explore-sensors").onclick = () => {
+  if (feeds.reference.some(r => r.id === "creek-sensors")) select("creek-sensors");
+  else notify(feeds.errors["County creek sensors"] ? "County creek sensors could not be loaded. See Coverage." : "County creek sensors are still loading.");
 };
 $("explore-waze").onclick = () => {
   if (feeds.reference.some(r => r.id === "waze")) select("waze");

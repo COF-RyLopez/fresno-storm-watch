@@ -36,6 +36,8 @@ export const FEEDS={
   probability:{index:'precip-probability.json',files:doc=>doc.records.map(r=>({file:r.file,sha256:r.sha256}))},
   // The briefing itself was collected; the app offers the original PDF when page pictures are missing.
   'briefing-previews':null,
+  // Each reading keeps its own time, so an old copy shows as old.
+  'creek-sensors':{index:'creek-sensors-latest.json'},
   // Live reports can be withdrawn by their publisher (or by WAZE_PUBLISH), so an old copy is never put back.
   waze:null,calls:null,
   // Current for minutes only, or the app reads the publisher directly without them.

@@ -25,6 +25,7 @@ site/data/soil-saturation/
 site/data/prepared-weather/
 site/data/waze-latest.json
 site/data/calls-latest.json
+site/data/creek-sensors-latest.json
 site/data/google-tiles.json
 ux/
 
