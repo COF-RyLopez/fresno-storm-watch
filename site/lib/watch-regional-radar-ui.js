@@ -5,6 +5,8 @@ import {installWatchClouds} from './watch-cloud-ui.js';
 import {loadRadarVolumeTimeline,loadRadarVolumeFrame} from './radar-volume-data.js';
 const stamp=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
+/** Playing: milliseconds from one scan to the next. Scans are a few minutes apart. */
+const SCAN_MS=450;
 const MOSAIC=[-142,20,-60,54];
 /** Everyday words for common echo strengths. A reading aid, not a warning level. */
 const WORDS={20:'light',30:'moderate',40:'heavy',50:'very heavy'};
@@ -64,12 +66,14 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
  }
  async function mount(at,autoplay=false){
   player?.destroy();const run=++epoch;extendCoverage();const footprint=[...coverage];
-  player=createForecastPlayback({frames,dwell:1200,available:()=>active&&!suspended&&visible()&&!document.hidden,
-   load:async(frame,signal)=>{const image=await loadImage(frame,signal,{bounds:footprint});return {...image,note:await annotate(image,ramp).catch(()=>'')};},
+  player=createForecastPlayback({frames,dwell:1200,glide:()=>session.glides?.()?SCAN_MS:0,ahead:3,settle:()=>session.settleWeather?.(),available:()=>active&&!suspended&&visible()&&!document.hidden,
+   load:async(frame,signal)=>{const image=await loadImage(frame,signal,{bounds:footprint});return {...image,...(session.glides?{picture:await createImageBitmap(image.blob).catch(()=>undefined)}:{}),note:await annotate(image,ramp).catch(()=>'')};},
    changed:({status})=>{if(run===epoch)report(status);},
-   render:async(image,frame,i)=>{if(run!==epoch||!active||suspended)return;
-    if(await session.regionalRadar(image)===false)throw Error('Radar frame could not be displayed');
-    if(run!==epoch||!active||suspended)return;displayed={...frame,note:image.note};index=i;
+   render:async(image,frame,i,{durationMs}={})=>{if(run!==epoch||!active||suspended)return;
+    // One scan fades into the next; no echo is moved or invented between them. The time changes halfway.
+    let named=false;const name=()=>{if(named||run!==epoch||!active||suspended)return;named=true;displayed={...frame,note:image.note};index=i;report();};
+    if(await session.regionalRadar(image,{durationMs,onMiddle:name})===false)throw Error('Radar frame could not be displayed');
+    if(run!==epoch||!active||suspended)return;name();
     clearTimeout(expiry);expiry=setTimeout(()=>{clear();info.textContent='NWS radar observation expired';},Math.max(1,frame.time+120*60000-Date.now()));
     pairClouds(frame.time);void pairVolume(frame.time);report();}
   });

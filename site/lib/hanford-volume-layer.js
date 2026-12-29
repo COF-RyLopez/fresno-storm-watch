@@ -377,7 +377,7 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
      gl.bindTexture(gl.TEXTURE_3D,previousTexture??current.texture);
      gl.activeTexture(gl.TEXTURE0);
      gl.uniform1i(uniforms.previousClouds,1);
-     gl.uniform1f(uniforms.cloudBlend,previousTexture?progress*progress*(3-2*progress):1);
+     gl.uniform1f(uniforms.cloudBlend,previousTexture?progress:1);
     }
     // Observed frames composite separately so each unknown mask and dBZ stays intact.
     for(const {frame,matrix,inverse,screenBounds}of frames){

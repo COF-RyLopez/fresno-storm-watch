@@ -42,6 +42,8 @@ export const stripRange = (start: number, end: number) => {
   const [a, b] = [stripTime.format(start), stripTime.format(end)].map(x => x.replace(",", ""));
   return `${a} – ${a.slice(0, 3) === b.slice(0, 3) && end - start < 24 * 3600000 ? b.slice(4) : b}`;
 };
+/** Playing on the flat map: milliseconds from one forecast time to the next, without stops. */
+const PACE = { sixHours: 1300, hour: 700 };
 const localForecastTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles", month: "short", day: "numeric",
   hour: "numeric", minute: "2-digit", timeZoneName: "short",
@@ -90,14 +92,24 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   /** Continues rain and wind past the local forecast, from the Pacific to the Midwest; the local image alone when it cannot. */
   let wideWeather: Promise<ReturnType<Modules["gfs-wide"]["createWideWeather"]>> | undefined;
   const widen = async (kind: "rain" | "gust", image: any, valid = 0): Promise<any> => {
-    try { return await (await (wideWeather ??= moduleAt("gfs-wide").then(m => m.createWideWeather())))[kind](image, valid); }
+    try {
+      const wide = await (wideWeather ??= moduleAt("gfs-wide").then(m => m.createWideWeather())), live = !!image.surface;
+      return await (kind === "rain" ? wide.rain(image, live) : wide.gust(image, valid, live));
+    }
     catch { wideWeather = undefined; return image; } // optional: the local forecast never waits on or fails with it
+  };
+  /** Adds what the flat map needs to glide between times; without it the map steps from picture to picture. */
+  const withSurface = async (image: any, make: (fields: Modules["weather-field"]) => Promise<any>): Promise<any> => {
+    if (!getMap()?.glides) return image;
+    try { return {...image, surface: await make(await moduleAt("weather-field")),
+      ...(image.wide?.blob ? {wide: {...image.wide, picture: await createImageBitmap(image.wide.blob)}} : {})}; }
+    catch { return image; }
   };
   const WIDE_NOTE = "Away from California: NOAA GFS, a coarser model (about 15 miles)";
   const drawPlaces = (features: any[]) => {
     if (!features.length && !placePoints.length) return;
     placePoints = features;
-    if (!weatherSuspended) getMap()?.gustPoints(features);
+    if (!weatherSuspended) getMap()?.gustPoints(features, {steady: !!forecastPlayer?.playing});
   };
   let checkedAdvisory: string | undefined, advisoryWeatherId: string | undefined, advisoryPlaybackIntent: string | undefined;
   const snowSummaries = new Map<string,string>();
@@ -207,11 +219,12 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           const showFit=advisory?getSelection()?.features.length:grid?.frames.length;
           $("weather-extra").replaceChildren(...(showFit?[fit]:[]));
           const player = await mountForecastPlayer({frames,picker,key:(w: any)=>String(frames.indexOf(w)),epoch,autoplay:shouldAutoplay,
-            load: async (w: any,signal: AbortSignal) => w.grid
-              ? source.loadSnowGridImage(w.grid,grid!.coordinates,signal).catch(()=>null) : null,
-            render: async (image: any,w: any,index:number) => {
-              if(!weatherSuspended&&await getMap()?.snowfall(image)===false)throw Error('Snow frame could not be displayed');
-              if(epoch!==weatherEpoch)return;
+            pace: PACE.sixHours,
+            load: async (w: any,signal: AbortSignal) => {
+              const image: any = w.grid ? await source.loadSnowGridImage(w.grid,grid!.coordinates,signal).catch(()=>null) : null;
+              return image && withSurface(image, fields => fields.snowSurface(image.blob,grid!.legend));
+            },
+            render: (image: any,w: any,index:number,stage) => stage(options=>weatherSuspended?undefined:getMap()?.snowfall(image,options),()=>{
               timeline.setIndex(index);
               const timeLabel=stripRange(w.start,w.end), validLabel="Valid "+localForecastTime.formatRange(w.start,w.end);
               const points=sites.map((site: any)=>{
@@ -232,7 +245,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
               }
               renderEvidence();
               if(w.grid&&!image) throw Error("Snowfall frame unavailable");
-            },
+            }),
           });
           if (!active() || !player) return;
           shouldAutoplay=false;
@@ -536,10 +549,14 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-note").textContent=note;
   }
 
-  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable}: {
+  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable,pace}: {
     frames: Frame[]; picker: HTMLInputElement | HTMLSelectElement; key(frame: Frame): string;
     load(frame: Frame, signal: AbortSignal): Promise<Value>;
-    render(value: Value, frame: Frame, index: number): void | Promise<void>;
+    /** `stage` draws the picture, then runs the label once the new time is the nearer one, so words and numbers always
+     *  belong to a published time. */
+    render(value: Value, frame: Frame, index: number, stage: (draw: (options: {durationMs?: number; onMiddle: () => void}) => any, label: () => void) => Promise<void>): void | Promise<void>;
+    /** Milliseconds from one frame to the next while playing. */
+    pace: number;
     validate?(value: Value, frame: Frame): Promise<void>;
     epoch: number; autoplay?: boolean; onError?: () => void;
     onSettled?: () => void;
@@ -577,7 +594,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const previous=stepButton('Previous forecast frame','chevron-left',-1),next=stepButton('Next forecast frame','chevron-right',1);
     const status = el("span", undefined, "forecast-playback-status");
     status.setAttribute("role", "status");
-    const player = createForecastPlayback({frames,load,validate,firstPlayable,startAt,
+    const player = createForecastPlayback({frames,load,validate,firstPlayable,startAt,ahead:2,
+      glide: () => getMap()?.glides?.() ? pace : 0, settle: () => getMap()?.settleWeather?.(),
       available: () => epoch === weatherEpoch && !weatherSuspended && visible(),
       changed: ({playing,status: phase,index}: any) => {
         if (epoch !== weatherEpoch) return;
@@ -596,14 +614,22 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         // frame to settle before a source refresh can replace its player.
         if (!playing && (phase === "error" || phase === "paused" && index === requestedIndex)) queueMicrotask(() => onSettled?.());
       },
-      render: async (value, frame, index) => {
+      render: async (value, frame, index, {durationMs}) => {
         if (epoch !== weatherEpoch) return;
-        await render(value,frame,index);
-        if (epoch !== weatherEpoch) return;
-        renderedIndex = index; requestedIndex = index;
-        onFrame((frame as any).start||null);
-        if(timeline)timeline.setIndex(index);
-        else picker.value = key(frame);
+        await render(value,frame,index,async(draw,label)=>{
+          let labelled = false;
+          const once = () => {
+            if (labelled || epoch !== weatherEpoch) return;
+            labelled = true;
+            renderedIndex = index; requestedIndex = index;
+            onFrame((frame as any).start||null);
+            if(timeline)timeline.setIndex(index);
+            else picker.value = key(frame);
+            label();
+          };
+          if (await draw({...(durationMs ? {durationMs} : {}), onMiddle: once}) === false) throw Error("Forecast frame could not be displayed");
+          once();
+        });
       },
     });
     forecastPlayer = player;
@@ -674,7 +700,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       const initial = retained || asked || (advisory ? model.advisoryForecastWindow(windows, advisory) : windows[0]);
       picker.value = initial ? String(initial.start) : "";
       controls.replaceChildren(picker);
-      await mountForecastPlayer({frames,picker,key:(step: any)=>String(step.start),epoch,autoplay,
+      await mountForecastPlayer({frames,picker,key:(step: any)=>String(step.start),epoch,autoplay,pace:PACE.hour,
         onError: forecast.provider === 'hrrr' ? () => void showGust(epoch,advisory,true,false) : undefined,
         load: async (step: any, signal: AbortSignal) => {
           if (forecast.provider === 'hrrr') {
@@ -686,16 +712,17 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           if (!features.length) throw Error("Selected NWS forecast time is unavailable");
           return {features};
         },
-        render: async (value: any,step: any) => {
+        render: (value: any,step: any,_index,stage) => {
           const valid = forecast.provider==='nws'?localForecastTime.formatRange(step.start,step.end):localForecastTime.format(step.start);
           const short = forecast.provider==='nws'?stripRange(step.start,step.end):stripTime.format(step.start).replace(",","");
-          gustDraw = () => {
+          const draw = (options?: {durationMs?: number; onMiddle: () => void}) => {
             if (weatherSuspended) return;
             if (forecast.provider === "nws") {getMap()?.gust(null);getMap()?.gustPoints(value.features);}
-            else {drawPlaces(value.points);return getMap()?.gust(value.image);}
+            else return getMap()?.gust(value.image,options);
           };
-          if(await gustDraw()===false)throw Error('Gust frame could not be displayed');
-          if(epoch!==weatherEpoch)return;
+          gustDraw = () => {if (forecast.provider !== "nws") drawPlaces(value.points);return draw();};
+          return stage(draw,()=>{
+          if (forecast.provider !== "nws") drawPlaces(value.points);
           if (forecast.provider === 'nws') {
             const issued = Math.min(...value.features.map((feature: any) => feature.properties.issued));
             info.textContent = `Wind gusts · ${short} · ${value.features.length}/9 places`;
@@ -705,6 +732,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}${value.image.wide ? ` · GFS run ${localForecastTime.format(value.image.wideRun)}` : ''}`;
           }
           colors(source.gustLegend,forecast.provider === 'nws' ? "mph gusts at sample places" : "mph gusts", value.image?.wide ? WIDE_NOTE : "",true);
+          });
         },
       });
       if (destroyed || epoch!==weatherEpoch || request.signal.aborted) return;
@@ -797,10 +825,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         if (opening) choose.value=String(opening.layer);
         controls.replaceChildren(choose);
         const frames = [...(!advisory?[{layer:"",start:0,end:0}]:[]),...windows];
-        await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
+        await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,pace:PACE.sixHours,firstPlayable:advisory?0:1,
           startAt:advisory?0:Math.max(1,rainStart===undefined?1:frames.findIndex((w: any)=>w.layer!==""&&w.end>rainStart)),
           load:async(w: any,signal: AbortSignal)=>{
-            const rain: any = await currentDelivery.load(w.layer===""?null:w,signal);
+            const published: any = await currentDelivery.load(w.layer===""?null:w,signal);
+            const rain: any = await withSurface(published, fields => fields.rainSurface(published.blob,source.rainLegend));
             if (!rain.blob) return widen("rain", rain);
             try {
               const [sites, answers] = await Promise.all([loadPlaces(), moduleAt("weather-answers")]);
@@ -813,12 +842,12 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           onError:()=>{if(currentRequest())clearRain();},
           onSettled:drain,
           onRequested:(w: any)=>{desiredWindow=w.layer===""?null:w;},
-          render:async(rain: any,w: any)=>{
+          render:async(rain: any,w: any,_index,stage)=>{
             if(!currentRequest())return;
             // Pause can occur during presentation. Retain the playing frame's
             // intent now; a later explicit selection can still supersede it.
             if (forecastPlayer?.playing) desiredWindow = w.layer===""?null:w;
-            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
+            await stage(options=>weatherSuspended?undefined:getMap()?.rain(rain,options),()=>{
             if(!currentRequest())return;
             currentRainWindow = w.layer===""?null:w;
             lastRain=rain;
@@ -831,6 +860,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
               el("p",rain.delivery?.method==='prepared' ? "Prepared from WPC · "+date(rain.delivery.preparedAt)+" · source revision checked" : "Direct WPC delivery · prepared data unavailable or superseded"),
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
+            });
           },
         });
         if (!currentRequest()) return;

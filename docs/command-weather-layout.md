@@ -13,6 +13,19 @@ Ryan: Command "is still really text heavy and it feels visually overwhelming", t
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
 
+## Smooth playback (2026-12-29)
+
+Ryan: the weather animations are "really clunky looking" and do not feel "very smooth like other weather apps make it look". Each time used to hold for 1.8 seconds and then fade to the next, the wind was drawn as 4 mile squares, and the place labels changed from one time to the next.
+
+- **Play has no stops** on the flat map: rain and snow take 1.3 seconds per six hours, wind 0.7 seconds an hour, radar 0.45 seconds a scan, clouds 1.4 seconds an hour. It still ends at the last published time and never loops.
+- **Rain, wind and snow slide.** Each class edge moves from where one forecast has it to where the next one does (`site/lib/weather-field.js`, drawn by `weather-glide-layer.js`). On a published time the rain and snow edges are the published ones, apart from thinning the picture to half its pixels. Wind edges are smoothed between neighbouring grid cells. Classes and colours are unchanged; their edges are slightly soft.
+- **Radar only fades** from one scan to the next. Those are observations, so no echo is moved or invented between them.
+- **Words and numbers always belong to a published time.** The time, the lit bar and the numbers on places change together, halfway between two times. In between, the colour under a number can differ from it. No in-between amount is ever written. Clouds name both hours while they blend.
+- **Pause lands on a published time**, within about a quarter of a second.
+- **Labels hold still.** While playing, places already labelled keep their spot; paused, the highest number wins again where two would overlap.
+- **Still steps:** the tilted map and the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
+- **Not measured:** frame rate on a real phone. The checks ran on software graphics.
+
 ## The whole answer in the headline (2026-12-29)
 
 From the research into faster storm screens: a risk word alone is easy to misread, and a closed panel should say what is in it.
