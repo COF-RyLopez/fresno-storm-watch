@@ -276,6 +276,7 @@ small {
 .phone-nws::before { content:""; width:9px; height:9px; border-radius:50%; background:#ffbf69; }
 .phone-nws[data-tone="warning"] { border-color:#d9534f; background:#4a2222; color:#ffd7d5; }
 .phone-nws[data-tone="warning"]::before { background:#ff7a70; }
+.nws-worst::before { content:"·"; margin-right:8px; }
 .phone-nws[data-tone="gap"] { border-color:#b98b2e; color:#f7dfad; }
 /* The headline: text on the map, no box. What is coming, when, and one way to read more. */
 .map-words { flex:1; min-width:0; display:grid; gap:10px; justify-items:start; }
@@ -1100,6 +1101,11 @@ summary {
     display: none;
   }
   .phone-nws { padding:0 10px; font-size:13px; }
+  /* Two short lines instead of one long one. */
+  .phone-nws:has(.nws-worst) { display:grid; gap:0; align-content:center; justify-content:start; line-height:1.15; text-align:left; border-radius:14px; }
+  .phone-nws:has(.nws-worst)::before { content:none; }
+  .phone-nws .nws-worst { font-size:11px; white-space:normal; }
+  .nws-worst::before { content:none; }
   .important strong { font-size:21px; }
   .important span { font-size:15px; }
   .important small { font-size:12px; }
@@ -1320,3 +1326,5 @@ button {
 .release-trend svg { display: block; width: 100%; max-width: 440px; height: auto; }
 .power-review ul { margin: .25rem 0; padding-left: 1.1rem; max-height: 12rem; overflow: auto; font-size: .85rem; }
 #power-network-note { font-size: .8rem; margin: .25rem 0 .5rem; }
+/* The longest alert names on the narrowest phones. */
+@media (max-width:389px) { .phone-nws:has(.nws-worst) { padding:0 4px; } .phone-nws .nws-worst { font-size:10px; } }

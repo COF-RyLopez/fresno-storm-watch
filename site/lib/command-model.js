@@ -1,6 +1,7 @@
 import {powerScope, validPoint} from "./power-geometry.js";
 import {countyGeometry, category} from "./model.js";
 import {phoneAlertSummary} from "./phone-alert-summary.js";
+import {worstAlert} from "./alert-list.js";
 import {METERS_PER_MILE} from "./nearby-search.js";
 /** Presentation state is memory-only. Refresh never replaces the selected place or camera. */
 export function createCommandState() {
@@ -316,6 +317,6 @@ export function nwsBadge(concerns, {checked = null, error = null, now = Date.now
   const known = Number.isFinite(checked);
   const summary = phoneAlertSummary(known ? alerts.length : error ? 0 : null,
     {warnings: warnings.length, error: error && !known ? error : null, stale: known && (!!error || now - checked > staleMs), scope: ""});
-  return {...summary, open: (warnings[0] || alerts[0])?.id ?? null,
-    label: `${summary.text} · Fresno County${error ? " · last check failed: " + error : ""}`};
+  return {...summary, count: alerts.length, worst: worstAlert(alerts)?.name ?? null, open: (warnings[0] || alerts[0])?.id ?? null,
+    label: `${summary.text} · Fresno County${summary.tone !== "gap" && alerts.length ? ` · ${alerts.length} ${alerts.length === 1 ? "alert" : "alerts"} in all, most serious: ${worstAlert(alerts).name}` : ""}${error ? " · last check failed: " + error : ""}`};
 }

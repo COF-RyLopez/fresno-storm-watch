@@ -8,12 +8,14 @@ const REFRESH = 15 * 60000;
 
 /** The week as one timeline: a number for each day and a bar for each six hours, for the layer on the map. A tap or drag on
  *  the bars moves the map to that time; a tap on the day lists what to look for. Rules for values live in site/lib/day-cards.js. */
-export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, schedule = setTimeout }: {
+export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, loaded = () => {}, schedule = setTimeout }: {
   moduleAt: ModuleLoader; host: HTMLElement; view: HTMLElement; select(id: string): void;
   context(): { alerts: any[]; alertsChecked: boolean; outlook: any; storm?: { start: number; end: number | null } | null };
   /** Move the map to a time; the first forecast is in, with the time of its heaviest rain within the map's reach. */
   seek(mode: WeatherMode, at: number): void; ready?(heaviest: number | null): void;
   show(mode: WeatherMode, at: number): void; clear(): void;
+  /** A new forecast is in. */
+  loaded?(): void;
   /** Phones show an open day under the map, and the phone's own Back closes it. */
   compact?(): boolean; toMap?(): void; schedule?: typeof setTimeout;
 }) {
@@ -162,11 +164,13 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
       const next = await week.loadWeek(AbortSignal.timeout(60000));
       lib = cards;
       // Places that failed say so inside the cards; when all fail, the row must not keep an old forecast.
-      places = next; draw();
+      places = next; draw(); loaded();
     } catch { /* The question cards and the table still work. */ } finally { timer = schedule(() => void refresh(), REFRESH); }
   }
   return {
     refresh, draw, returned,
+    /** The forecast the week is drawn from; null until the first one is in. */
+    get places() { return places; },
     /** The layer now on the map: its week is the one shown. */
     layer(value: WeatherMode) { mode = value; draw(); },
     /** The time now on the map. */
