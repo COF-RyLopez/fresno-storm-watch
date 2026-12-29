@@ -84,3 +84,13 @@ test('Command feeds read connected agency layers with a token only for ArcGIS On
   const rows=state.reference.filter(r=>r.id.startsWith('agency:')||r.id.startsWith('call:fresno-sheriff'));
   assert.deepEqual(rows.map(r=>r.id),['agency:fresno-sheriff','call:fresno-sheriff:A1']);
 });
+
+test('Command feeds only ask the browser for request priorities it accepts', async () => {
+  // A list index passed as the priority made every browser refuse the waterway files, so a source always showed as failed.
+  const priorities=[];
+  const feeds=createCommandFeeds({baseUrl:new URL('https://example.test/site/'),onChange:()=>{},
+    fetchImpl:async(url,options)=>{if(options&&'priority' in options)priorities.push([String(url),options.priority]);return new Response('{}',{status:404});}});
+  await feeds.refresh();feeds.stop?.();feeds.destroy?.();
+  assert(priorities.some(([url])=>url.endsWith('irrigation-sources.json')));
+  assert.deepEqual(priorities.filter(([,p])=>!['high','low','auto'].includes(p)),[]);
+});

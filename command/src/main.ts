@@ -1129,10 +1129,12 @@ function renderCoverage() {
   dayCards.draw();
   weatherAnswers.storm({ end: storm?.end ?? null, wind: storm?.wind ?? null });
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
+  // Until the alert check ends, one way or the other, the header says "checking" and a missing smaller source can wait.
+  const checking = !feeds.checked["NWS alerts"] && !feeds.errors["NWS alerts"], failed = !checking && Object.keys(feeds.errors).length > 0;
   const important = $("important");
   important.replaceChildren();
   important.hidden =
-    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
+    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !failed;
   important.toggleAttribute("data-storm", !!storm || floodAhead);
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
@@ -1141,8 +1143,8 @@ function renderCoverage() {
     const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
     const peak = stormPeaks.stormPeak(dayCards.places, { start: span.start, end: span.end, kinds: stormPeaks.peakKinds(storm?.names ?? [], stormTools.floodNotable(outlook)) });
     stormBrief.peak(peak.detail);
-    // An outage is never read as "no alert".
-    const none = feeds.errors["NWS alerts"] || !feeds.checked["NWS alerts"] ? "Storm alerts could not be checked" : "No storm watch or warning yet";
+    // An outage is never read as "no alert", nor a check still under way as an outage.
+    const none = feeds.errors["NWS alerts"] ? "Storm alerts could not be checked" : checking ? "Checking storm alerts" : "No storm watch or warning yet";
     words.title = storm ? storm.names.join(", ") : none;
     important.append(words, el("span", storm ? storm.when : none), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
       button("Key messages", () => stormBrief.open()));
@@ -1162,7 +1164,7 @@ function renderCoverage() {
         else navigate("work");
       }),
     );
-  else if (Object.keys(feeds.errors).length)
+  else if (failed)
     important.append(
       el(
         "span",
@@ -1365,6 +1367,8 @@ async function ensureMap() {
         attribution.classList.remove("maplibregl-compact-show");
       }
       if (state.value.camera) map.restore(state.value.camera); else goHome();
+      // Observers run in the order they were added, so the map has already taken its new size here.
+      new ResizeObserver(keepHome).observe($("command-map"));
       updateMap();
     } catch (e: any) {
       $("map-failure").hidden = false;
@@ -1382,11 +1386,29 @@ $("map-fit").onclick = () => {
     updateMap();
   } else goHome();
 };
+/** On a phone the headline has its own band above the map, where no map label can run into it. */
+const headlineBand = matchMedia("(max-width:700px) and (min-height:521px)");
+function placeHeadline() {
+  const important = $("important"), home = headlineBand.matches ? $("map-panel") : $("map-panel").querySelector(".map-words")!;
+  if (important.parentElement !== home) home.prepend(important);
+}
+placeHeadline();
+headlineBand.addEventListener("change", placeHeadline);
 /** The whole county, whatever the screen. The 3D scene keeps its own working view. */
 const HOME: Bounds = [-120.92, 35.9, -118.36, 37.59];
 function goHome() {
   if (rendererChoice.id === "three") map?.restore({ center: [-119.65, 36.85], zoom: 7.7, pitch: 30, bearing: 0 });
-  else map?.focus(HOME, false, 20);
+  else {
+    map?.focus(HOME, false, 20);
+    homeView = state.value.camera;
+  }
+}
+/** The view the whole-county framing gave, so a map that changes height can be framed again unless the person has moved it. */
+let homeView: { center: number[]; zoom: number; pitch: number; bearing: number } | null = null;
+function keepHome() {
+  const view = state.value.camera;
+  if (!map || !view || !homeView || wideReturn || current() || rendererChoice.id === "three" || !$("command-map").clientHeight) return;
+  if (view.pitch === homeView.pitch && Math.abs(view.zoom - homeView.zoom) < .001 && view.center.every((n: number, i: number) => Math.abs(n - homeView!.center[i]) < .001)) goHome();
 }
 /** A small line at the foot of the map, clear of the numbers and tools. Once dismissed, the same message stays away. */
 let dismissedNotice = "";

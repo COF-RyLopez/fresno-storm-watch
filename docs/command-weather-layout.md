@@ -5,7 +5,7 @@
 Ryan: Command "is still really text heavy and it feels visually overwhelming", then, of two mockups, "I like that calmed down redesign in the dark mode. We can add some of the other elements slowly or as closed panels that we can open as we build this out". Where a later section disagrees with this one, this one is current.
 
 - **Map first.** The flat dark standard map is the default on every device and frames the whole county. The 3D scene is in the Views menu (`?renderer=three`). Tilt map brings the terrain back. Burn perimeters start off (Map key).
-- **One headline**, as text on the map: the storm's title, its dates, where and when it is heaviest, and the highest flash flood days with the outlook's own chance. Key messages opens the forecaster's words and the outlook for every day. A selected place takes the headline's spot.
+- **One headline**, on the map or in a band above it on a phone: the storm's title, its dates, where and when it is heaviest, and the highest flash flood days with the outlook's own chance. Key messages opens the forecaster's words and the outlook for every day. A selected place takes the headline's spot.
 - **One dock below the map.** Layers are one word each; the answer to each question stays in the button for screen readers and its tooltip. The 7-day table is the last item.
 - **One timeline.** Each day has one number and a bar for each six hours, for the layer on the map (rain when the layer has no week of its own). A day's bars are the place with the most that day, so they add up to its number. The lit bar is the time on the map; the orange line is the span of the storm alerts; faded bars are past the end of the forecast maps. A tap or drag on the bars moves the map; a faded bar or the day itself opens What to look for. A day with a hole in its forecast shows a dash and no bars. The layer's own slider stays for the keyboard; radar and clouds keep a visible one.
 - **Opening layer.** When at least 0.05 in of rain falls in some six hours the maps reach, rain opens by itself, held still at the heaviest six hours. It never opens over something the person chose.
@@ -23,6 +23,9 @@ From the research into faster storm screens: a risk word alone is easy to misrea
 - **Rain and snow:** a place with new snow that day counts only the rain in its snow-free hours, because forecast amounts include melted snow. So its rain can be higher than shown, never lower.
 - **Flash flood chance:** the outlook's own number, "40% or more in places". It is the chance of rain above flash flood guidance within 25 miles of a point, not the chance of a flood at one place. Days that share the highest level are all named.
 - **The alert count names the most serious alert:** "9 alerts · Blizzard Warning". Immediate threats to life first, then warnings, watches and advisories, each in the order NWS uses for its own hazard map (weather.gov/help-map). The list itself keeps its order. When alerts are old or could not be read, no alert is named.
+
+- **Room of its own:** from Ryan's iPhone recording, map labels ran into the words and white cloud hid them. On an upright phone the headline is a band above the map; elsewhere it has a dark backing. While the map still shows the whole county, it is framed again when its height changes.
+- **Checking is not failing:** until the NWS alert check ends, the headline says "Checking storm alerts" and other sources' errors wait. A check that fails still says so.
 
 ## Question cards (2026-12-23)
 
