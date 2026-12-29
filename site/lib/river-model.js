@@ -50,6 +50,8 @@ export function normalizeGauge(metadata, hydrograph, station, now = Date.now()) 
   const observed = series(hydrograph.observed, true, now), forecast = series(hydrograph.forecast, false, now);
   const datum = metadata.datums?.vertical?.value ?? [];
   return { id:station.id, name:metadata.name, longitude, latitude, county:metadata.county || station.county, basin:station.basin, note:station.note,
+    // Some CNRFC points have a forecast and no gauge readings at all. If readings ever appear, they are used.
+    forecastOnly:station.forecastOnly===true&&!observed.points.length,
     observed, forecast, categories:metadata.flood?.categories || {}, stageUnits:metadata.flood?.stageUnits || '', flowUnits:metadata.flood?.flowUnits || '',
     observedStatus:metadata.status?.observed?.floodCategory || '', forecastStatus:metadata.status?.forecast?.floodCategory || '',
     inService:metadata.inService?.enabled !== false, serviceMessage:metadata.inService?.message || '',
@@ -101,7 +103,12 @@ export function assessGauge(gauge, config, hours = 72, now = Date.now(), error =
     return index<0 ? [] : [{...t,time:future[index].time,firstSample:index===0,priorTime:index>0?future[index-1].time:null}];
   }) : [];
   const exceeded = current ? observedThresholds.filter(t=>observed.value>=t.value) : [];
+  const forecastOnly = gauge.forecastOnly === true;
   let delta = null, forecastOffset = null;
+  if (forecastOnly && forecastUsable) {
+    const start = forecastValueAt(gauge.forecast.points, now);
+    if (start !== null) delta = peak.value-start;
+  }
   if (current && forecastUsable && gauge.observed.name===gauge.forecast.name) {
     const comparable = convertRiverUnits(observed.value,gauge.observed.units,gauge.forecast.units);
     if (comparable !== null) {
@@ -121,7 +128,8 @@ export function assessGauge(gauge, config, hours = 72, now = Date.now(), error =
   if (error) gaps.push('Station query failed; last result may be outdated');
   if (queryOld) gaps.push('Station check overdue');
   if (!gauge.inService) gaps.push('Publisher marks station out of service');
-  if (!observed) gaps.push('No observed value');
+  if (forecastOnly) gaps.push('Forecast point only; no gauge readings to check it against');
+  else if (!observed) gaps.push('No observed value');
   else if (!current) gaps.push('Observation is old or not current');
   if (!future.length) gaps.push('No future forecast in this window');
   else if (!forecastUsable) gaps.push('Forecast is old, unissued or not current');
@@ -129,9 +137,10 @@ export function assessGauge(gauge, config, hours = 72, now = Date.now(), error =
   if (forecastOffset) gaps.push(`Forecast starts ${riverValue(Math.abs(forecastOffset.value),forecastOffset.units)} ${forecastOffset.value>0?'above':'below'} the gauge reading; rise measured within the forecast only`);
   // A small positive difference is reported, never elevated to a county action threshold.
   const higher = delta !== null && Math.round(delta*100)>0;
-  const tone = crossings.length || exceeded.length ? 'threshold' : !current ? 'gap' : higher ? 'change' : 'monitor';
-  const label = crossings.length ? `Forecast ${crossings.at(-1).level} threshold` : exceeded.length ? `Observed ${exceeded.at(-1).level} threshold` : !current ? 'Observation gap' : higher ? 'Forecast higher' : 'Monitor source';
-  return { tone, rank:tone==='threshold'?4:tone==='gap'?3:tone==='change'?2:1, label, observed, current, obsAge, forecastUsable, issueAge,
+  const unread = forecastOnly ? !forecastUsable : !current;
+  const tone = crossings.length || exceeded.length ? 'threshold' : unread ? 'gap' : higher ? 'change' : 'monitor';
+  const label = crossings.length ? `Forecast ${crossings.at(-1).level} threshold` : exceeded.length ? `Observed ${exceeded.at(-1).level} threshold` : unread ? forecastOnly ? 'Forecast gap' : 'Observation gap' : higher ? 'Forecast higher' : 'Monitor source';
+  return { tone, rank:tone==='threshold'?4:tone==='gap'?3:tone==='change'?2:1, label, observed, current, forecastOnly, obsAge, forecastUsable, issueAge,
     future, peak, delta, forecastOffset, trend, thresholds, crossings, exceeded, gaps, error, thresholdKnown:thresholds.length>0,
     forecastEnd:gauge.forecast.points.at(-1)?.time ?? null, partialWindow:!!future.length && gauge.forecast.points.at(-1).time<now+hours*HOUR };
 }

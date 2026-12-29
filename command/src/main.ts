@@ -824,6 +824,35 @@ function chart(e: any) {
   if (e.issued) section.append(el("p", `Forecast issued ${date(e.issued)}`));
   return section;
 }
+/** The main forecast beside the level only about 1 in 10 CNRFC model runs go above. */
+function rangeSection(ranges: NonNullable<Concern["ranges"]>) {
+  const section = el("section", undefined, "next-step creek-ranges"), table = el("table"), head = el("tr");
+  for (const label of ["Creek", "Forecast high", "1 in 10 high"]) { const th = el("th", label); th.setAttribute("scope", "col"); head.append(th); }
+  table.append(head);
+  for (const r of ranges) {
+    const row = el("tr"), name = el("th");
+    name.setAttribute("scope", "row");
+    name.append(link(r.name, r.url));
+    // Flow and height on their own lines, so neither breaks in the middle on a phone.
+    const cell = (text: string) => { const td = el("td"); td.append(...text.split(" · ").map(part => el("div", part))); return td; };
+    row.append(name, cell(r.forecast), cell(r.high));
+    table.append(row);
+  }
+  section.append(el("h3", "How high it could go"), table);
+  for (const r of ranges) {
+    if (r.action) section.append(el("p", `${r.name}: ${r.action}`));
+    if (r.over) section.append(el("p", `${r.name}: the main forecast is already higher than about 9 in 10 of the runs.`));
+  }
+  section.append(el("p", `About 1 in 10 of CNRFC's model runs peak above the last column by ${date(ranges[0].end)}. Unofficial, and it covers weather uncertainty only.`, "quality"));
+  const more = el("details");
+  more.append(el("summary", "When the runs peak"));
+  for (const r of ranges) more.append(el("p", r.peak
+    ? `${r.name}: half of the ${r.runs} runs peak between ${date(r.peak.from)} and ${date(r.peak.to)}.`
+    : `${r.name}: most of the ${r.runs} runs keep the creek dry or nearly dry.`));
+  more.append(el("p", `Model run ${date(ranges[0].cycle)}. CNRFC posts a new one about 10 AM each day.`, "when"));
+  section.append(more);
+  return section;
+}
 function renderEvidence() {
   const c = current();
   if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
@@ -845,6 +874,7 @@ function renderEvidence() {
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
     c.mapGap,
+    c.ranges,
     c.memberIds,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
@@ -895,6 +925,7 @@ function renderEvidence() {
     trigger.append(el("p", c.trigger.question, "quality"));
     out.append(trigger);
   }
+  if (c.ranges?.length) out.append(rangeSection(c.ranges));
   if (c.memberIds?.length) {
     const picker = el("select") as HTMLSelectElement;
     picker.setAttribute("aria-label", "Choose a road verification record");

@@ -114,6 +114,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:calls -- --published
+      - name: Collect CNRFC model run ranges for Fresno creeks
+        id: creek-ranges
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: npm run collect:creek-ranges -- --published
       - name: Collect County ToltHawk creek sensors (direct API with the secret, else ToltHawk's public map layer)
         id: creek-sensors
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

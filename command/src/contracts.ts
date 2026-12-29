@@ -38,6 +38,9 @@ export interface Concern {
     corridors: Array<{family:string; number:number; label:string}>;
   };
   watershed?: string;
+  /** CNRFC model runs beside the main forecast, one row per creek. */
+  ranges?: Array<{ id: string; name: string; forecast: string; high: string; runs: number; cycle: number; end: number;
+    peak: { from: number; to: number } | null; action: string | null; over: boolean; url: string }>;
   private?: boolean;
   mapGap?: string;
   memberIds?: string[];

@@ -35,6 +35,11 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   const close=()=>{panel=null;render();pane('map');get('command-map').focus({preventScroll:true});};
   get('evidence-close').onclick=close;
   get('reading-close').onclick=close;
+  // Calcite picks the last panel itself if it finishes loading after the first render, which would split Details with an empty reading.
+  if(typeof customElements!=='undefined')void customElements.whenDefined('calcite-flow').then(async()=>{
+    await (get('inspector-root').parentElement as any)?.componentOnReady?.();
+    render();
+  });
   render();
   return {
     get panel(){return panel;},show,
