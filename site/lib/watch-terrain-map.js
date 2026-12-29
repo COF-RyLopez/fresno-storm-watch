@@ -9,7 +9,8 @@ import {installCloudTopInspection} from './cloud-top-inspection.js';
 import {createWatchWindTrails} from './watch-wind-trails.js';
 import {gaugeIcon,quietGauge} from './command-gauge.js';
 import {weatherBubble} from './weather-bubble.js';
-import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
+import {createWeatherRaster,layerIds,weatherLayerBefore} from './weather-raster.js';
+import {createWeatherGlide} from './weather-glide.js';
 let protocol;
 /** Lazy focused map. Only in-memory authorized display features enter this renderer. */
 /** @param {import("../../command/src/module-contracts.ts").TerrainOptions} options */
@@ -95,7 +96,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addSource('command-gust-points',{type:'geojson',data:empty});
  map.addLayer({id:'command-gust-dots',type:'circle',source:'command-gust-points',filter:['!',['has','bubble']],paint:{'circle-radius':8,'circle-color':['get','color'],'circle-stroke-color':'#eef8ff','circle-stroke-width':2,'circle-pitch-alignment':'viewport'}});
  map.addLayer({id:'command-gust-labels',type:'symbol',source:'command-gust-points',filter:['!',['has','bubble']],layout:{'text-field':['get','label'],'text-size':13,'text-anchor':'bottom','text-offset':[0,-1],...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
- map.addLayer({id:'command-weather-bubbles',type:'symbol',source:'command-gust-points',filter:['has','bubbleIcon'],layout:{'icon-image':['get','bubbleIcon'],'symbol-sort-key':['-',0,['coalesce',['get','value'],0]],'icon-ignore-placement':false,'icon-padding':0,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ map.addLayer({id:'command-weather-bubbles',type:'symbol',source:'command-gust-points',filter:['has','bubbleIcon'],layout:{'icon-image':['get','bubbleIcon'],'symbol-sort-key':['coalesce',['get','rank'],0],'icon-ignore-placement':false,'icon-padding':0,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
  map.addLayer({id:'watch-labels',type:'symbol',source:'watch-records',filter:['==',['geometry-type'],'Point'],minzoom:10,layout:{'text-field':['get','name'],'text-size':12,'text-offset':[0,1.3],'text-anchor':'top',...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#e6f5fa','text-halo-color':'#18252c','text-halo-width':2}});
  map.setFilter('watch-labels',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'gauge']]);
  const pointFilter=map.getFilter('watch-points');map.setFilter('watch-points',['all',pointFilter,['!',['has','gaugeIcon']]]);
@@ -198,9 +199,19 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   if(!images.has(id))images.set(id,createWeatherRaster(map,id,{before:()=>weatherLayerBefore(map,id,weatherBefore)}));
   return images.get(id).set(image,paint);
  }
+ /** Playing layers: rain, gusts, forecast snow and radar. `strength` is the opacity at a zoom, for the gliding picture. */
+ const glides=new Map();
+ const glide=(id,image,appearance,options)=>{
+  if(destroyed)return Promise.resolve(false);
+  if(!glides.has(id))glides.set(id,createWeatherGlide(map,id,{MercatorCoordinate:ml.MercatorCoordinate,before:()=>weatherLayerBefore(map,id,weatherBefore)}));
+  return glides.get(id).set(image,appearance,options);
+ };
  wideReference(map,{fonts,before:()=>weatherLayerBefore(map,'',weatherBefore),isDestroyed:()=>destroyed});
  /** A local image and, when it has one, the wide image that continues it. */
- const setPair=async(id,image,paint,widePaint=paint)=>(await Promise.all([setImage(`${id}-wide`,image?.wide??null,widePaint),setImage(id,image,paint)])).every(Boolean);
+ const setPair=async(id,image,appearance,options={},wide=appearance)=>{
+  const {durationMs}=options;
+  return (await Promise.all([glide(`${id}-wide`,image?.wide??null,wide,{durationMs}),glide(id,image,appearance,options)])).every(Boolean);
+ };
  const fit=(bounds,animate,padding)=>{
   const {width,height}=container.getBoundingClientRect();
   if(!width||!height){pendingBounds={bounds,padding};return;}
@@ -224,7 +235,11 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
-  regionalRadar(image){return setImage('watch-regional-radar',image,{'raster-opacity':.65});},
+  /** True while pictures can glide from one time to the next: seen from above. */
+  glides(){return !destroyed&&map.getPitch()<1&&![...glides.values()].some(g=>g.broken);},
+  /** Finish any move in hand, so a pause rests on a published time. */
+  settleWeather(){for(const g of glides.values())g.settle();},
+  regionalRadar(image,options){return glide('watch-regional-radar',image,{paint:{'raster-opacity':.65},strength:()=>.65},options);},
   context({key,counties,cities,burnScars,floodZones=null,satelliteWater=null,floodAreas=null,powerNetwork=null}){
    if(destroyed||key===contextKey&&counties===countiesRef)return;
    contextKey=key;countiesRef=counties;
@@ -237,21 +252,25 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
    map.getSource('watch-power-network').setData(powerNetwork||empty);
   },
   // Stronger when far out: from there the rain is the subject, not something to read streets through.
-  rain(image){return setPair('watch-basin-rain',image,{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.9,7,.82]});},
-  gust(image){return setPair('command-gust',image,{'raster-opacity':.42,'raster-resampling':'nearest'},{'raster-opacity':.42});},
+  rain(image,options){return setPair('watch-basin-rain',image,{paint:{'raster-opacity':['interpolate',['linear'],['zoom'],4.5,.9,7,.82]},strength:zoom=>.9-.08*Math.min(1,Math.max(0,(zoom-4.5)/2.5))},options);},
+  gust(image,options){return setPair('command-gust',image,{paint:{'raster-opacity':.42,'raster-resampling':'nearest'},strength:()=>.42},options,{paint:{'raster-opacity':.42},strength:()=>.42});},
   snowCover(image){return setImage('command-snow-cover',image,{'raster-opacity':['interpolate',['linear'],['zoom'],9,.7,11,.25,12,0],'raster-resampling':'nearest'});},
-  snowfall(image){return setPair('command-snowfall',image,{'raster-opacity':.65,'raster-resampling':'nearest'});},
+  snowfall(image,options){return setPair('command-snowfall',image,{paint:{'raster-opacity':.65,'raster-resampling':'nearest'},strength:()=>.65},options);},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
   weatherFocus,
-  gustPoints(features){map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
+  /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
+   *  time to the next. Otherwise the highest number wins where two would overlap. */
+  gustPoints(features,{steady=false}={}){
+   const held=steady?new Set(map.queryRenderedFeatures({layers:['command-weather-bubbles']}).map(f=>f.properties.place)):null;
+   map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
    const id=`bubble-${p.color}-${p.unit}-${p.label}-${p.place??''}`;
    if(!map.hasImage(id))map.addImage(id,weatherBubble(p),{pixelRatio:2});
-   return {...f,properties:{...p,bubbleIcon:id}};
+   return {...f,properties:{...p,bubbleIcon:id,rank:(held?.has(p.place)?-1000:0)-(p.value??0)}};
   })});},
   cloud(image){setImage('watch-goes-clouds',image,{'raster-opacity':.63,'raster-contrast':.48});},
-  destroy(){if(destroyed)return;destroyed=true;unwatchTiles();observer.disconnect();inspection.destroy();windTrails?.destroy();for(const image of images.values())image.destroy();map.remove();}};
+  destroy(){if(destroyed)return;destroyed=true;unwatchTiles();observer.disconnect();inspection.destroy();windTrails?.destroy();for(const image of [...images.values(),...glides.values()])image.destroy();map.remove();}};
 }
 
 /** Coast, borders and city names for continental views. The county basemap has none, and weather out there needs a "where".
@@ -281,4 +300,4 @@ function wideReference(map,{fonts,before,isDestroyed}){
  map.on('zoom',add);add();
 }
 /** The lowest weather picture on the map, so the sea shading always goes under the weather. */
-const firstWeather=map=>map.getStyle().layers.find(l=>/^(watch-basin-rain|command-gust|command-snow|watch-regional-radar|watch-goes)/.test(l.id))?.id;
+const firstWeather=map=>layerIds(map).find(id=>/^(watch-basin-rain|command-gust|command-snow|watch-regional-radar|watch-goes)/.test(id));

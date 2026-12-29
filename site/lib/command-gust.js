@@ -1,4 +1,5 @@
 import { GUST_STOPS, MPH, hrrrAt, hrrrPoint, validateHrrrFrame, validateHrrrManifest } from './hrrr-model.js';
+import { valueSurface } from './weather-field.js';
 import { mercator } from './watch-watershed-data.js';
 import { fetchCurrentWind } from './weather-data.js';
 import { windAt, HOUR } from './weather-model.js';
@@ -95,12 +96,21 @@ export async function loadGustImage(manifest, entry, signal) {
       image.data.set([...palette[band], 255], 4 * (y * width + x));
     }
   }
+  // The same values, not yet sorted into classes, so the map can move each class edge smoothly from hour to hour.
+  const mph = Array.from({length: width * height}, (_, i) => {
+    const y = Math.floor(i / width), x = i % width;
+    const lat = Math.atan(Math.sinh((top + (bottom - top) * (y + .5) / height) / 6378137)) * 180 / Math.PI;
+    const at = Math.min(height - 1, Math.max(0, (lat - y0) / dy)), row = Math.floor(at), next = Math.min(height - 1, row + 1);
+    const a = values[row * width + x], b = values[next * width + x];
+    return a === null || b === null ? null : (a + (b - a) * (at - row)) * MPH;
+  });
+  const surface = {width, height, data: valueSurface(mph, GUST_STOPS.map(([stop]) => stop)), colors: palette.map(rgb => [...rgb, 255]), soft: .3};
   context.putImageData(image, 0, 0);
   const blob = await new Promise((resolve, reject) => canvas.toBlob(
     value => value ? resolve(value) : reject(Error('Gust image unavailable')), 'image/png'));
   // The same step's 10 m wind (m/s, earth-relative u east / v north) rides along for renderers that draw wind trails;
   // MapLibre ignores it.
-  return {blob, coordinates: [[west,north],[east,north],[east,south],[west,south]],
+  return {blob, surface, coordinates: [[west,north],[east,north],[east,south],[west,south]],
     /** The model cell under a place, from the grid just painted. */
     sample: (lon, lat) => hrrrPoint(step, manifest.grid, lon, lat),
     wind: step.u && step.v ? {u: step.u, v: step.v, grid: manifest.grid, valid: entry.valid} : null};

@@ -66,16 +66,21 @@ export function paintWide(values,grid,local,paint,plan=imagePlan(grid)){
  return out;
 }
 const gustRgb=GUST_STOPS.map(([mph,c])=>[mph,[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).concat(255)]);
-export const rainPaint=inches=>RAIN_BANDS.findLast(b=>inches>=b.value)?.rgba??null;
-export const gustPaint=mph=>gustRgb.findLast(([stop])=>mph>=stop)?.[1]??null;
+// Plain loops: these run for every pixel while a forecast plays.
+export const rainPaint=inches=>{for(let i=RAIN_BANDS.length-1;i>=0;i--)if(inches>=RAIN_BANDS[i].value)return RAIN_BANDS[i].rgba;return null;};
+export const gustPaint=mph=>{for(let i=gustRgb.length-1;i>=0;i--)if(mph>=gustRgb[i][0])return gustRgb[i][1];return null;};
 
 const makeCanvas=(w,h)=>{const c=typeof OffscreenCanvas==='function'?new OffscreenCanvas(w,h):document.createElement('canvas');c.width=w;c.height=h;return c;};
 const png=c=>c.convertToBlob?c.convertToBlob({type:'image/png'}):new Promise((done,fail)=>c.toBlob(b=>b?done(b):fail(Error('Image encoding failed')),'image/png'));
-async function wideImage(values,grid,local,paint){
- const plan=imagePlan(grid),c=makeCanvas(plan.width,plan.height);
- c.getContext('2d').putImageData(new ImageData(paintWide(values,grid,local,paint,plan),plan.width,plan.height),0,0);
- return {blob:await png(c),coordinates:plan.coordinates};
+async function wideImage(values,grid,local,paint,live){
+ const plan=imagePlan(grid),image=new ImageData(paintWide(values,grid,local,paint,plan),plan.width,plan.height);
+ const encode=()=>{const c=makeCanvas(plan.width,plan.height);c.getContext('2d').putImageData(image,0,0);return png(c);};
+ // A playing map draws the pixels as they are. Encoding a file for each hour would only make it stutter.
+ if(live)return {picture:await createImageBitmap(image),coordinates:plan.coordinates,prepare:async()=>({blob:await encode()})};
+ return {blob:await encode(),coordinates:plan.coordinates};
 }
+/** What the gliding picture needs to thin out as fadeLocal does; the faded file itself is made only if a tilted map asks. */
+const localEdge=(image,local)=>({...image,local,fade:FADE,prepare:async()=>image.blob?{blob:(await fadeLocal(image,local)).blob}:{}});
 /** Fade a local image out over the edge of its own area, matching paintWide. */
 export async function fadeLocal(image,local){
  const bitmap=await createImageBitmap(image.blob),{width,height}=bitmap,c=makeCanvas(width,height),g=c.getContext('2d');
@@ -109,27 +114,28 @@ export function createWideWeather({fetchImpl=fetch,now=Date.now,root=ROOT}={}){
   return body;
  });
  return {
-  /** Continue a local WPC rain image outward. Returns it unchanged when GFS cannot match its exact period. */
-  async rain(image){
+  /** Continue a local WPC rain image outward. `live` is for a map that glides: pixels now, files only on request.
+   *  Returns it unchanged when GFS cannot match its exact period. */
+  async rain(image,live=false){
    try{
     const m=await manifest(),periods=rainPeriods(m,image.cycle.start,image.cycle.end);
     if(!periods)return image;
     const {grid}=m,cells=grid.width*grid.height,total=new Float64Array(cells);
     for(const p of periods){const v=new DataView(await file(p,cells*2));for(let i=0;i<cells;i++)total[i]+=v.getUint16(2*i,true)/1000;}
-    const wide=await wideImage(total,grid,LOCAL.rain,rainPaint);
-    return {...(image.blob?await fadeLocal(image,LOCAL.rain):image),wide,wideRun:Date.parse(m.run)};
+    const wide=await wideImage(total,grid,LOCAL.rain,rainPaint,live);
+    return {...(live?localEdge(image,LOCAL.rain):image.blob?await fadeLocal(image,LOCAL.rain):image),wide,wideRun:Date.parse(m.run)};
    }catch{return image;}
   },
   /** Continue a local HRRR gust image, and its wind lines, outward for the same hour. */
-  async gust(image,valid){
+  async gust(image,valid,live=false){
    try{
     const m=await manifest(),record=m.frames.find(f=>f.kind==='wind'&&Date.parse(f.valid)===valid);
     if(!record)return image;
     const {grid}=m,cells=grid.width*grid.height,s=grid.windStride,w=Math.floor((grid.width-1)/s)+1,h=Math.floor((grid.height-1)/s)+1;
-    const body=await file(record,cells+2*w*h),wide=await wideImage(new Uint8Array(body,0,cells),grid,LOCAL.gust,gustPaint);
+    const body=await file(record,cells+2*w*h),wide=await wideImage(new Uint8Array(body,0,cells),grid,LOCAL.gust,gustPaint,live);
     const metres=offset=>Float32Array.from(new Int8Array(body,offset,w*h),v=>v/2);
     const wideWind={u:metres(cells),v:metres(cells+w*h),grid:{x0:grid.west,y0:grid.north,dx:grid.step*s,dy:-grid.step*s,width:w,height:h}};
-    return {...await fadeLocal(image,LOCAL.gust),wide,wideWind,wideRun:Date.parse(m.run)};
+    return {...(live?localEdge(image,LOCAL.gust):await fadeLocal(image,LOCAL.gust)),wide,wideWind,wideRun:Date.parse(m.run)};
    }catch{return image;}
   },
  };
