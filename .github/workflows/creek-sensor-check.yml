@@ -1,0 +1,28 @@
+# Temporary: one live read of the six public sensors before merge. Removed in the next commit.
+name: Creek sensor live check
+on:
+  push:
+    branches: [claude/project-thread-zexr1y]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.3'
+      - run: npm ci --ignore-scripts
+      - run: npm run collect:creek-sensors
+        env:
+          TOLTHAWK_TOKEN: ${{ secrets.TOLTHAWK_TOKEN }}
+      - name: Show the public readings
+        run: |
+          node -e '
+          const s=JSON.parse(require("fs").readFileSync("site/data/creek-sensors-latest.json"));
+          const rows=s.rows.map(r=>{const p=r.points.at(-1);return [r.id,p[1]+" ft",new Date(p[0]).toISOString(),r.points.length+" readings"].join(" ")});
+          console.log("::notice title=Creek sensors::"+["via "+s.via,"api error: "+s.apiError,...rows].join(" | "))'
