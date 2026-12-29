@@ -53,7 +53,7 @@ test('retained gauge features age without a successful new fetch and failed chec
  const g=fixture(),bundle={generatedAt:new Date(now).toISOString(),input:{gauges:{stations:[station]},entries:[{id:'TEST1',gauge:g,error:null}]}};
  const features=[{type:'Feature',id:'gauge:TEST1',properties:{id:'river:a',kind:'gauge',gaugeId:'TEST1'},geometry:{type:'Point',coordinates:[-119.7,36.8]}}];
  const fresh=symbols.refreshGaugeFeatures(features,bundle,CONFIG.rivers,now);assert.equal(fresh[0].properties.gaugeDisplay.status,'action');
- const old=symbols.refreshGaugeFeatures(fresh,bundle,CONFIG.rivers,now+8*60000);assert.equal(old[0].properties.gaugeDisplay.status,'stale');
+ const old=symbols.refreshGaugeFeatures(fresh,bundle,CONFIG.rivers,now+CONFIG.rivers.staleMs+60000);assert.equal(old[0].properties.gaugeDisplay.status,'stale');
  const failed=symbols.refreshGaugeFeatures(fresh,bundle,CONFIG.rivers,now,'source check failed');assert.equal(failed[0].properties.gaugeDisplay.status,'stale');
  assert.equal(failed[0].properties.id,'river:a');assert.equal(failed[0].id,'gauge:TEST1');
 });
