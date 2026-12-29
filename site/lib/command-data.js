@@ -25,6 +25,7 @@ import {
 import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
+import { BASIN_FILE, basinRow, validateBasinRain } from "./basin-rain-model.js";
 import { RANGES_FILE, currentRanges, rangeRow, validateCreekRanges } from "./creek-range-model.js";
 import { contextRecords } from "./command-context.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
@@ -66,7 +67,7 @@ export function careUtilityAreas(geometry, rows) {
   return (rows || []).filter(c => c.kind === "power" && !["restored", "cancelled", "unknown"].includes(c.powerRow?.status)
     && c.powerRow.geometries?.some(g => g.rings && pointInRings([geometry.x, geometry.y], g.rings)));
 }
-export function riverConcerns(bundle, now = Date.now(), checkError = null, rangeSnapshot = null) {
+export function riverConcerns(bundle, now = Date.now(), checkError = null, rangeSnapshot = null, basinSnapshot = null) {
   const ranges = currentRanges(rangeSnapshot, now);
   const assessment = pilotAssessment(validatePilot(bundle, now), now, [], checkError),
     input = bundle.input;
@@ -128,6 +129,8 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null, range
     c.ranges = row.gauges.filter(g => ranges.has(g.id)).map(g => rangeRow(
       { id: g.id, name: g.gauge?.name || input.gauges.stations.find(s => s.id === g.id)?.name || g.id },
       g.gauge, ranges.get(g.id), g.assessment.forecastUsable, now));
+    // Rain and freezing level over the whole basin above each creek point. Context only, like the ranges.
+    c.basins = row.gauges.map(g => basinRow(basinSnapshot, { id: g.id, name: g.gauge?.name || input.gauges.stations.find(s => s.id === g.id)?.name || g.id }, now)).filter(Boolean);
     for (const g of row.gauges) {
       const a = g.assessment;
       if (a.forecastOnly) {
@@ -492,7 +495,8 @@ export function createCommandFeeds({
     snowpack = null,
     callsSnapshot = null,
     sensorSnapshot = null,
-    rangeSnapshot = null;
+    rangeSnapshot = null,
+    basinSnapshot = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
   const countyOutlines = async () => {
@@ -515,7 +519,7 @@ export function createCommandFeeds({
     if (!alive) return;
     const now = Date.now(), checkError = errors["River & reservoir evidence"];
     if (bundle) {
-      assessment = riverConcerns(bundle, now, checkError, rangeSnapshot);
+      assessment = riverConcerns(bundle, now, checkError, rangeSnapshot, basinSnapshot);
       assessment.rows = estimateTracker.apply(assessment.rows, now);
       // Qualify retained evidence after tracking: presentation failures must not
       // become cached utility revisions or overwrite estimate-change history.
@@ -687,6 +691,14 @@ export function createCommandFeeds({
         if (!r.ok) throw Error(`Creek range snapshot HTTP ${r.status}`);
         const next = validateCreekRanges(await r.json());
         rangeSnapshot = next;
+        if (next.error) throw Error(next.error);
+      }),
+      job("CNRFC basin rain", async () => {
+        const r = await fetchImpl(new URL("data/" + BASIN_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status === 404) { basinSnapshot = null; return; }
+        if (!r.ok) throw Error(`Basin rain snapshot HTTP ${r.status}`);
+        const next = validateBasinRain(await r.json());
+        basinSnapshot = next;
         if (next.error) throw Error(next.error);
       }),
       job("County creek sensors", async () => {

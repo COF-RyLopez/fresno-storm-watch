@@ -824,6 +824,36 @@ function chart(e: any) {
   if (e.issued) section.append(el("p", `Forecast issued ${date(e.issued)}`));
   return section;
 }
+/** Rain on the way to each creek, and whether its high ground gets rain or snow. */
+function basinSection(basins: NonNullable<Concern["basins"]>) {
+  const section = el("section", undefined, "next-step creek-ranges"), table = el("table"), head = el("tr");
+  for (const label of ["Creek basin", "Rain, next 3 days", "Freezing level"]) { const th = el("th", label); th.setAttribute("scope", "col"); head.append(th); }
+  table.append(head);
+  for (const b of basins) {
+    const row = el("tr"), name = el("th", b.name);
+    name.setAttribute("scope", "row");
+    row.append(name, el("td", b.total), el("td", b.freezing));
+    table.append(row);
+  }
+  section.append(el("h3", "Rain headed for the creek"), table);
+  // One line when every basin gets the same answer.
+  const same = basins.length > 1 && basins.every(b => b.snowText === basins[0].snowText);
+  if (same) section.append(el("p", basins[0].snow === "rain" ? "Rain is expected all the way to the top of every basin." : basins[0].snowText));
+  else for (const b of basins) section.append(el("p", basins.length > 1 ? `${b.name}: ${b.snowText}` : b.snowText));
+  const more = el("details");
+  more.append(el("summary", "Day by day"));
+  for (const b of basins) {
+    if (basins.length > 1) more.append(el("h4", b.name));
+    if (b.heaviest) more.append(el("p", b.heaviest));
+    const list = el("ul");
+    list.append(...b.days.map(day => el("li", day)));
+    more.append(list, el("p", `Highest ground is about ${b.top.toLocaleString("en-US")} ft.`));
+  }
+  more.append(el("p", `Days start at 4 AM. Rain is CNRFC's average over the basin. Snow usually falls to about 1,000 ft below the freezing level. Issued ${date(basins[0].issued)}.`, "when"),
+    link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
+  section.append(more);
+  return section;
+}
 /** The main forecast beside the level only about 1 in 10 CNRFC model runs go above. */
 function rangeSection(ranges: NonNullable<Concern["ranges"]>) {
   const section = el("section", undefined, "next-step creek-ranges"), table = el("table"), head = el("tr");
@@ -875,6 +905,7 @@ function renderEvidence() {
     c.trigger,
     c.mapGap,
     c.ranges,
+    c.basins,
     c.memberIds,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
@@ -925,6 +956,7 @@ function renderEvidence() {
     trigger.append(el("p", c.trigger.question, "quality"));
     out.append(trigger);
   }
+  if (c.basins?.length) out.append(basinSection(c.basins));
   if (c.ranges?.length) out.append(rangeSection(c.ranges));
   if (c.memberIds?.length) {
     const picker = el("select") as HTMLSelectElement;
