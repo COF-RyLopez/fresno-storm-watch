@@ -18,8 +18,9 @@ export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt
   const dialog = document.createElement("calcite-dialog") as HTMLElement & { open: boolean };
   dialog.id = "storm-brief"; dialog.setAttribute("modal", ""); dialog.setAttribute("heading", "Forecaster's key messages"); dialog.setAttribute("heading-level", "2");
   dialog.setAttribute("description", "NWS Hanford, in its own words. Covers its whole forecast area, not only Fresno County.");
-  const words = make("section", "", "storm-words"), flood = make("section", "", "storm-words");
-  dialog.append(words, flood); host.append(dialog);
+  const words = make("section", "", "storm-words"), worst = make("section", "", "storm-words"), flood = make("section", "", "storm-words");
+  worst.hidden = true;
+  dialog.append(words, worst, flood); host.append(dialog);
 
   let lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -56,6 +57,8 @@ export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt
   return {
     refresh,
     get outlook() { return outlook; },
+    /** The sentence behind the headline's place and hours. */
+    peak(detail: string) { worst.hidden = !detail; worst.replaceChildren(make("h3", "Where and when it is heaviest"), make("p", detail)); },
     open() { dialog.open = true; void drawWords(); },
   };
 }

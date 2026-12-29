@@ -79,6 +79,7 @@ export interface Modules {
   "sdk": typeof import("../../site/lib/sdk.js");
   "soil-saturation": typeof import("../../site/lib/soil-saturation.js");
   "storm-ahead": typeof import("../../site/lib/storm-ahead.js");
+  "storm-peak": typeof import("../../site/lib/storm-peak.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");

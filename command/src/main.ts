@@ -69,6 +69,7 @@ const [model, data, privateModel, privateUI, config, eoc] = await Promise.all([
 const { current: currentRecord } = await moduleAt("eoc-model");
 const alertList = await moduleAt("alert-list");
 const stormTools = await moduleAt("storm-ahead");
+const stormPeaks = await moduleAt("storm-peak");
 const state = model.createCommandState();
 const { createForecastPlayback } = await moduleAt("command-weather-player");
 const cameras = new Map<string, any>();
@@ -168,6 +169,7 @@ const stormBrief = createStormBrief({ moduleAt, county, host: document.body, cha
 const dayCards = createDayCards({
   moduleAt, host: $("day-cards"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
+  loaded: () => { if (feeds) renderCoverage(); },
   show: (mode, at) => openWeather(mode, { at }),
   seek: (mode, at) => { if (!weather.seek(mode, at)) openWeather(mode, { at }); },
   clear: () => openWeather("off"),
@@ -1135,8 +1137,14 @@ function renderCoverage() {
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
-    words.title = storm ? storm.names.join(", ") : "No storm watch or warning yet";
-    important.append(words, el("span", storm ? storm.when : "No storm watch or warning yet"), ...(flood ? [el("small", flood)] : []),
+    // Without an alert, the days the flash flood outlook marks are the storm.
+    const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
+    const peak = stormPeaks.stormPeak(dayCards.places, { start: span.start, end: span.end, kinds: stormPeaks.peakKinds(storm?.names ?? [], stormTools.floodNotable(outlook)) });
+    stormBrief.peak(peak.detail);
+    // An outage is never read as "no alert".
+    const none = feeds.errors["NWS alerts"] || !feeds.checked["NWS alerts"] ? "Storm alerts could not be checked" : "No storm watch or warning yet";
+    words.title = storm ? storm.names.join(", ") : none;
+    important.append(words, el("span", storm ? storm.when : none), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
       button("Key messages", () => stormBrief.open()));
   } else if (warnings.length) {
     const first = alertList.rankAlerts(warnings)[0], more = new Set(warnings.map((c: Concern) => c.name)).size - 1;
@@ -1581,7 +1589,9 @@ function renderNwsBadge() {
   const b = model.nwsBadge(feeds.concerns, { checked: feeds.checked["NWS alerts"] ?? null, error: feeds.errors["NWS alerts"] ?? null }),
     badge = $("phone-nws");
   // "9 alerts" is enough next to the word it opens; a gap still names who could not be reached.
-  badge.textContent = b.tone === "gap" || b.text === "NWS · checking" ? b.text : b.text.replace("NWS · ", "");
+  // Otherwise the most serious alert is named, so the closed list says what is in it.
+  if (b.tone === "gap" || !b.worst || b.text === "NWS · checking") badge.replaceChildren(b.tone === "gap" || b.text === "NWS · checking" ? b.text : b.text.replace("NWS · ", ""));
+  else badge.replaceChildren(el("span", `${b.count} ${b.count === 1 ? "alert" : "alerts"}`), el("span", b.worst, "nws-worst"));
   badge.dataset.tone = b.tone;
   badge.setAttribute("aria-label", b.label);
   badge.title = b.label;

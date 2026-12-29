@@ -57,3 +57,21 @@ export function groupAlerts(rows){
  }
  return out;
 }
+
+/** NWS's own order for its hazard map (weather.gov/help-map, read 2026-12-29), leaving out marine, coastal, tropical and
+ *  volcano products. It decides which alert the header names, and nothing else. */
+const PRIORITY=['Tornado Warning','Extreme Wind Warning','Severe Thunderstorm Warning','Flash Flood Warning','Flash Flood Statement','Severe Weather Statement',
+ 'Shelter In Place Warning','Evacuation Immediate','Civil Danger Warning','Nuclear Power Plant Warning','Radiological Hazard Warning','Hazardous Materials Warning','Fire Warning','Civil Emergency Message','Law Enforcement Warning',
+ 'Blizzard Warning','Snow Squall Warning','Ice Storm Warning','Winter Storm Warning','Dust Storm Warning','Blowing Dust Warning','High Wind Warning','Avalanche Warning','Earthquake Warning','Flood Warning','Extreme Heat Warning',
+ 'Tornado Watch','Severe Thunderstorm Watch','Flash Flood Watch','Flood Statement','Extreme Cold Warning','Freeze Warning','Red Flag Warning',
+ 'Winter Weather Advisory','Avalanche Advisory','Cold Weather Advisory','Heat Advisory','Flood Advisory','Dense Fog Advisory','Dense Smoke Advisory','Dust Advisory','Blowing Dust Advisory','Wind Advisory','Frost Advisory','Freezing Fog Advisory',
+ 'Local Area Emergency','Winter Storm Watch','Avalanche Watch','Flood Watch','High Wind Watch','Extreme Heat Watch','Extreme Cold Watch','Freeze Watch','Fire Weather Watch',
+ '911 Telephone Outage','Special Weather Statement','Air Quality Alert','Air Stagnation Advisory','Hydrologic Outlook'].map(n=>n.toLowerCase());
+/** Immediate threats to life, whatever word they end in. */
+const IMMEDIATE=PRIORITY.indexOf('law enforcement warning');
+/** The most serious alert: immediate threats, then warnings, watches and advisories, each in NWS's order, then the earliest
+ *  start. Its map order alone would put a fog advisory above a Flood Watch. An alert NWS does not list comes last in its group. */
+export function worstAlert(alerts){
+ const key=a=>{const i=PRIORITY.indexOf(String(a.name).trim().toLowerCase()),at=i<0?PRIORITY.length:i;return [at<=IMMEDIATE?-1:CATEGORIES[category(a.name)].order,at,a.alertTiming?.start??0];};
+ return alerts.map(a=>({a,k:key(a)})).sort((x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||x.k[2]-y.k[2])[0]?.a??null;
+}
