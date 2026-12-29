@@ -607,7 +607,7 @@ export function createCommandFeeds({
         if (alive) sources.sandbags = next;
       }),
       job("Waterway connections", async () => {
-        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
+        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(name => read(name)));
         const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
         if (alive) sources.waterways = next;
       }),

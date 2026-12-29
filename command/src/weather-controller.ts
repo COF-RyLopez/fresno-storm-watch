@@ -135,10 +135,15 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       let timing: AdvisoryTiming | null = c.alertTiming ?? { start: null, end: null };
       if (!mode) {
         const source = await moduleAt("command-snow");
-        if (request.signal.aborted || epoch !== weatherEpoch || !source.snowAdvisoryCandidate(c)) return;
-        timing = await source.loadSnowAdvisory(c, request.signal);
+        if (request.signal.aborted || epoch !== weatherEpoch) return;
+        timing = source.snowAdvisoryCandidate(c) ? await source.loadSnowAdvisory(c, request.signal) : null;
       }
-      if (!timing || request.signal.aborted || epoch !== weatherEpoch) return;
+      if (request.signal.aborted || epoch !== weatherEpoch) return;
+      if (!timing) {
+        // Asked for by a tap: say why the weather on the map did not change.
+        if (autoplay) notify(`Command has no weather layer for this ${c.name}.`);
+        return;
+      }
       if (matchMedia(COMPACT_VIEW_QUERY).matches && getState().mobile === "attention") pane("map");
       advisoryWeatherId = id;
       const pending = chooseWeather(mode || "snow-forecast", timing, autoplay);

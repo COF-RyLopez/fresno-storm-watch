@@ -16,17 +16,24 @@ test('advisories select hazard-specific context, de-duplicate and keep screening
  assert.ok(advisoryContext(alert,[...rows,{...row('facility'),private:true}]).some(r=>r.id==='facility'));
 });
 
-test('auto-opens rain and surface gust modes only for the corresponding alert products', () => {
-  for (const name of ['Flood Advisory', 'Flash Flood Watch', 'Flood Watch']) {
+test('an alert opens the weather layer that matches it, and none when Command has no such layer', () => {
+  for (const name of ['Flood Advisory', 'Flash Flood Watch', 'Flood Watch', 'Flood Warning', 'Flood Statement', 'Hydrologic Outlook']) {
     assert.equal(advisoryForecastMode({...alert,name}), 'rain');
   }
-  for (const name of ['Flash Flood Warning', 'Severe Thunderstorm Warning', 'Tornado Warning']) {
+  for (const name of ['Flash Flood Warning', 'Flash Flood Statement', 'Severe Thunderstorm Warning', 'Severe Thunderstorm Watch', 'Tornado Warning', 'Tornado Watch']) {
     assert.equal(advisoryForecastMode({...alert,name}), 'radar');
   }
-  for (const name of ['Wind Advisory', 'High Wind Warning', 'High Wind Watch', 'Lake Wind Advisory']) {
+  for (const name of ['Wind Advisory', 'High Wind Warning', 'High Wind Watch', 'Lake Wind Advisory', 'Extreme Wind Warning', 'Red Flag Warning', 'Fire Weather Watch', 'Blowing Dust Advisory', 'Dust Storm Warning']) {
     assert.equal(advisoryForecastMode({...alert,name}), 'gust');
   }
-  for (const name of ['Wind Chill Advisory', 'Red Flag Warning', 'Winter Weather Advisory', 'Dense Fog Advisory']) {
+  for (const name of ['Blizzard Warning', 'Avalanche Warning', 'Avalanche Watch']) {
+    assert.equal(advisoryForecastMode({...alert,name}), 'snow-forecast');
+  }
+  for (const name of ['Dense Fog Advisory', 'Freezing Fog Advisory']) {
+    assert.equal(advisoryForecastMode({...alert,name}), 'clouds');
+  }
+  // Winter Storm and Winter Weather products are read from their own text in command-snow.js.
+  for (const name of ['Wind Chill Advisory', 'Winter Weather Advisory', 'Winter Storm Warning', 'Ice Storm Warning', 'Freeze Warning', 'Heat Advisory', 'Extreme Cold Watch', 'Air Quality Alert']) {
     assert.equal(advisoryForecastMode({...alert,name}), null);
   }
 });
