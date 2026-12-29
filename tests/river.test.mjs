@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {HOUR,riverNumber,riverTime,convertRiverUnits,normalizeGauge,assessGauge,formatRiverTime} from '../site/lib/river-model.js';
 import {fetchRiverWatch} from '../site/lib/nwps.js';
 import {CONFIG} from '../site/config.js';
+import {BROWSER_RECHECK_AFTER_MS} from '../site/lib/command-data.js';
 const now=Date.parse('2026-10-17T20:00:00Z');
 const station={id:'TEST1',name:'Test gauge',basin:'Test',county:'Fresno',longitude:-120,latitude:37};
 const iso=t=>new Date(t).toISOString();
@@ -47,4 +48,10 @@ test('an offset forecast that still rises reports only its own rise',()=>{
 });
 test('a forecast that starts at the gauge keeps the gauge as its baseline',()=>{
   const a=assess(gauge());assert.equal(a.forecastOffset,null);assert.equal(a.delta,4);assert(!a.gaps.some(g=>/Forecast starts/.test(g)));
+});
+test('gauges stay current for as long as Command reuses the published copy',()=>{
+  // Collected every 15 minutes, re-read every 5: a limit under 20 greyed every gauge and hid its flood level between updates.
+  const reuse=BROWSER_RECHECK_AFTER_MS+CONFIG.rivers.pollMs;
+  assert(CONFIG.rivers.staleMs>reuse);
+  const g=gauge();g.fetched=now-reuse;assert.equal(assess(g).current,true);
 });
