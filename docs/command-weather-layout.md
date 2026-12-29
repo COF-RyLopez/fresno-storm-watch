@@ -27,6 +27,14 @@ From the research into faster storm screens: a risk word alone is easy to misrea
 - **Room of its own:** from Ryan's iPhone recording, map labels ran into the words and white cloud hid them. On an upright phone the headline is a band above the map; elsewhere it has a dark backing. While the map still shows the whole county, it is framed again when its height changes.
 - **Checking is not failing:** until the NWS alert check ends, the headline says "Checking storm alerts" and other sources' errors wait. A check that fails still says so.
 
+## An alert opens its own weather (2026-12-29)
+
+Ryan: "when I clicked the alerts buttons I'd expect that the correct weather layer would also launch". Tapping an alert, in the list, a day or the headline, opens the layer that shows it and plays it (`advisoryForecastMode` in `site/lib/command-model.js`).
+
+- **Rain:** flood watches, warnings, advisories and statements. **Radar:** flash flood, severe thunderstorm and tornado warnings, and thunderstorm and tornado watches. **Wind:** wind, dust, red flag and fire weather alerts. **Snow:** blizzard, avalanche and snow alerts, and winter storm alerts whose text mentions snow. **Clouds:** fog advisories (HRRR can miss shallow valley fog).
+- Heat, cold, freeze, ice and air quality alerts have no layer. A message says so. A layer the person chose stays; one opened by the previous alert closes.
+- The alert count in the header opens the list, because it covers several alerts at once.
+
 ## Question cards (2026-12-23)
 
 The Weather dropdown is replaced by a row of cards above the map, each a question with its answer: Rain coming?, How windy?, Raining now?, Clouds or fog?, Snow coming?. Prompted by Ryan's recording of a phone weather app: one tap per layer, one timeline, the answer as a number on a place. Taken: that simplicity. Not taken: its look, or controls floating over the map (the timeline, legend and valid time still sit below it).

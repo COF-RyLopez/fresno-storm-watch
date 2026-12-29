@@ -522,7 +522,7 @@ function select(id: string) {
   }
   if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls"].includes(clicked?.id || "")) && (clicked?.features.length || clicked?.kind === "alert" && model.advisoryForecastMode(clicked)) ? "map" : "details"); // an alert's weather is on the map even when NWS sent no outline
   }
 }
 $("search").onsubmit = (e) => {
@@ -958,7 +958,7 @@ function renderEvidence() {
     tools.append(button("Open focused map", () => { pane("map"); focus.request(c.id); void ensureMap().then(updateMap); }),
       button("PIO outreach", () => privateView.openPio()));
     const mode = model.advisoryForecastMode(c);
-    if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : "Gust forecast", () => {
+    if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : mode === "snow-forecast" ? "Snow forecast" : mode === "clouds" ? "Fog and cloud forecast" : "Gust forecast", () => {
       weather.requestAutoplay(c.id);
       pane("map");
       syncAdvisoryWeather(true);

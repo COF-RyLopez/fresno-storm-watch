@@ -131,6 +131,17 @@ test('navigation cancels an advisory lookup before it can select a product',asyn
   assert.equal(h.owner.snapshot.mode,'off');assert.deepEqual(h.notices,[]);
 });
 
+test('a tapped alert with no weather layer says so and leaves the open layer alone',async t=>{
+  const h=setup(t,async()=>({...snowNow,snowAdvisoryCandidate:()=>false}));
+  await h.owner.select('snow-now');
+  h.setSelection({id:'freeze',kind:'alert',name:'Freeze Warning'});
+  h.owner.syncAdvisory();await flush();
+  assert.deepEqual(h.notices,[]); // restored from the address, not tapped
+  h.owner.requestAutoplay('freeze');h.owner.syncAdvisory(true);await flush();
+  assert.match(h.notices[0],/no weather layer for this Freeze Warning/);
+  assert.equal(h.owner.snapshot.mode,'snow-now');
+});
+
 test('rain uses actual published frames; missing next frame stops playback, retaining the current dated map',async t=>{
   const timers=new Map();let sequence=0;
   const playback=options=>createForecastPlayback({...options,dwell:1,
