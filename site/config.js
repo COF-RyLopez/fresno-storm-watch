@@ -31,7 +31,8 @@ export const CONFIG = Object.freeze({
   rivers: {
     baseUrl: 'https://api.water.noaa.gov/nwps/v1',
     pollMs: 300_000,
-    staleMs: 420_000,
+    // The published copy is reused until it is 15 minutes old and looked at again every 5, so a working check can be 20 minutes old.
+    staleMs: 22 * 60_000,
     requestTimeoutMs: 25_000,
     observationMaxAgeMs: 2 * 3_600_000,
     forecastMaxAgeMs: 24 * 3_600_000,
