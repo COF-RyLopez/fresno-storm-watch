@@ -27,7 +27,7 @@ import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
 import { contextRecords } from "./command-context.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -471,7 +471,8 @@ export function createCommandFeeds({
     dwrChecked = null,
     wazeSnapshot = null,
     snowpack = null,
-    callsSnapshot = null;
+    callsSnapshot = null,
+    sensorSnapshot = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
   const countyOutlines = async () => {
@@ -515,7 +516,8 @@ export function createCommandFeeds({
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
-      features: assessment.features,
+      // County sensors sit beside the NWS gauges on every map view.
+      features: [...assessment.features, ...(sources.sensors?.[0]?.features || [])],
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -655,6 +657,24 @@ export function createCommandFeeds({
         } catch (error) {
           const message = error.name === "TimeoutError" ? "Calls snapshot request timed out" : error.message || "Calls snapshot unavailable";
           if (alive) sources.calls = callConcerns(callsSnapshot, { error: message });
+          throw Error(message);
+        }
+      }),
+      job("County creek sensors", async () => {
+        try {
+          const r = await fetchImpl(new URL("data/" + SENSORS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+          // 404: the collector has not published yet. Say so; never "low water".
+          if (r.status === 404) sensorSnapshot = null;
+          else if (!r.ok) throw Error(`Creek sensor snapshot HTTP ${r.status}`);
+          else {
+            const next = await r.json();
+            creekSensorConcerns(next);
+            sensorSnapshot = next;
+          }
+          if (alive) sources.sensors = creekSensorConcerns(sensorSnapshot);
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "Creek sensor request timed out" : error.message || "Creek sensors unavailable";
+          if (alive) sources.sensors = creekSensorConcerns(sensorSnapshot, { error: message });
           throw Error(message);
         }
       }),

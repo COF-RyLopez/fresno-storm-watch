@@ -114,6 +114,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:calls -- --published
+      - name: Collect County ToltHawk creek sensors (direct API with the secret, else ToltHawk's public map layer)
+        id: creek-sensors
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          TOLTHAWK_TOKEN: ${{ secrets.TOLTHAWK_TOKEN }}
+        run: npm run collect:creek-sensors -- --published
       - name: Prepare regional public HRRR winds and gusts
         id: hrrr
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
