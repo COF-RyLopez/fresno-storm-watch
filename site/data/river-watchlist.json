@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "checked": "2026-12-28",
+  "checked": "2026-12-29",
   "publisher": "NOAA National Water Prediction Service",
-  "scope": "Eleven candidate watchpoints for river reaches within Fresno County and its San Joaquin boundary river; not a complete channel or gauge inventory",
-  "selection": "Fresno County focus requested by the user. Retain Fresno San Joaquin boundary reaches, Little Dry Creek, James Bypass, Kings River sites and Los Gatos Creek. Source county labels are preserved; boundary stations are not excluded solely because NWS labels the station Madera.",
+  "scope": "Fourteen candidate watchpoints for river reaches within Fresno County and its San Joaquin boundary river; not a complete channel or gauge inventory",
+  "selection": "Fresno County focus requested by the user. Retain Fresno San Joaquin boundary reaches, Little Dry Creek, James Bypass, Kings River sites and the west side creeks (Los Gatos, Warthan and Panoche). Source county labels are preserved; boundary stations are not excluded solely because NWS labels the station Madera.",
   "coordinateReference": "EPSG:4326 longitude, latitude; source coordinates preserved",
   "catalogUrl": "https://api.water.noaa.gov/nwps/v1/gauges?bbox.xmin=-121&bbox.ymin=35.7&bbox.xmax=-118.3&bbox.ymax=38&srid=EPSG_4326",
   "stations": [
@@ -115,6 +115,37 @@
       "longitude": -120.4707116,
       "latitude": 36.21467719,
       "note": "West side creek watchpoint upstream of Coalinga. Same station as USGS 11224500 (USGS observations, CNRFC forecast). NWPS publishes a 5 ft action stage and no flood stage (checked 2026-12-28); a reading at action stage does not establish flooding in Coalinga.",
+      "scopeRole": "Fresno County creek reach"
+    },
+    {
+      "id": "WARC1",
+      "name": "Warthan Creek above Coalinga",
+      "basin": "West side creeks",
+      "county": "Fresno",
+      "longitude": -120.44333333333,
+      "latitude": 36.098055555556,
+      "note": "West side creek watchpoint southwest of Coalinga (CNRFC forecast). The gauge can read below zero. No flood stage published (checked 2026-12-29).",
+      "scopeRole": "Fresno County creek reach"
+    },
+    {
+      "id": "LGAC1",
+      "name": "Los Gatos Creek at El Dorado Ave",
+      "basin": "West side creeks",
+      "county": "Fresno",
+      "longitude": -120.20888888889,
+      "latitude": 36.166944444444,
+      "note": "CNRFC forecast point downstream of Coalinga. NWPS returns no gauge readings here, only a forecast, so nothing at this point confirms the forecast. No flood stage published (checked 2026-12-29).",
+      "scopeRole": "Fresno County creek reach",
+      "forecastOnly": true
+    },
+    {
+      "id": "PNEC1",
+      "name": "Panoche Creek at I-5",
+      "basin": "West side creeks",
+      "county": "Fresno",
+      "longitude": -120.6321186,
+      "latitude": 36.65245145,
+      "note": "West side creek watchpoint at Interstate 5. Same station as USGS 11255575 (CNRFC forecast). No flood stage published (checked 2026-12-29).",
       "scopeRole": "Fresno County creek reach"
     }
   ],
