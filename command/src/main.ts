@@ -1144,7 +1144,7 @@ function renderEvidence() {
     put("City Facebook page", ...cityPanel.facebook(c, () => out.querySelector<HTMLDetailsElement>('[data-fold="City Facebook page"]')));
   }
   if (c.cityIds) out.append(cityPanel.pdfButton(c.cityIds, "Fresno County cities"), cityPanel.list(c.cityIds, true));
-  if (reached) put(reached.title, cityPanel.list(reached.ids, true));
+  if (reached) put(reached.title, ...(reached.note ? [el("p", reached.note, "when")] : []), cityPanel.list(reached.ids, true));
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
   if (c.guidance && alert) {
     const g = c.guidance, whole = (c.alertText || "").split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);

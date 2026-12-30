@@ -30,6 +30,8 @@ export interface Concern {
   revision?: string;
   alertTiming?: { start: number | null; end: number | null };
   alertZones?: string[];
+  /** The alert's shape was drawn by NWS for this alert, not taken from its forecast zones. */
+  ownOutline?: boolean;
   alertArea?: string;
   /** The whole NWS message, as sent. */
   alertText?: string;

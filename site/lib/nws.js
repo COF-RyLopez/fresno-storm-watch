@@ -120,6 +120,8 @@ export async function fetchFresnoAlerts(county, config, fetcher = fetch, now = D
       headline:p.headline || '', area:p.areaDesc || '', zones:Array.isArray(p.geocode?.UGC) ? p.geocode.UGC.filter(z => typeof z === 'string') : [], description:p.description || '', instruction:p.instruction || '',
       parameters:p.parameters,
       sourceUrl:`https://api.weather.gov/alerts/${encodeURIComponent(p.id)}`, geometries, content,
+      // NWS drew this shape for this alert. The map service's shape for a zone alert is only its zones.
+      ownOutline:!!feature.geometry,
       quality:expires === null ? 'Expiration unavailable; check NWS.' : ends !== null && ends <= stamp
         ? 'NWS still returns this alert; stated end time has passed. Verify with NWS.' : '',
       signature:`${key}|${fingerprint(content + JSON.stringify(geometries))}`,
