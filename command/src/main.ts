@@ -1040,7 +1040,11 @@ function ownersFold(who: WhoToCall, open: boolean) {
 }
 let evidenceId = "";
 const cameraPanel = createCameraPanel({ tools: referenceTools, select });
-const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), select, notify,
+const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), backdrop: async signal => {
+    const rivers = await loadRiverTools();
+    const [outline, lines] = await Promise.all([county, rivers.loadRiverLines(signal).catch(() => null)]);
+    return { county: outline, rivers: lines };
+  }, select, notify,
   changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
   const c = current();
