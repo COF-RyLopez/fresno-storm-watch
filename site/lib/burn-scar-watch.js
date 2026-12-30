@@ -1,6 +1,8 @@
 /** Decide which burn scars need watching now, and the few words each one needs. Pure: no map, no page.
  *  A scar appears by itself when an NWS warning covers it or forecast rain reaches the USGS limit in enough of its drainages. */
 
+import {contactFor} from './watch-areas.js';
+
 /** Our own choice, not a USGS or NWS rule: fewer drainages than this comes and goes between hourly model runs. */
 export const SHARE_TO_SHOW=.05;
 const HOUR=3600000,MAX_AGE_MS=6*HOUR,MAX_LULL_MS=6*HOUR,ZONE='America/Los_Angeles';
@@ -97,7 +99,7 @@ export function burnScarAreas({reference,forecast,alerts=[],context=null,contact
     const inches=v=>`${v.toFixed(1)} in`;
     const note=[winter>1?`Limits assume a fresh burn. This is its ${ordinal(winter)} winter, so the risk may be lower.`:'',
       onSnow?'Rain is also forecast on top of snow in part of the scar. The limits do not count melting snow, which may raise the risk.':''].filter(Boolean).join(' ');
-    const contact=([agency,role])=>{const a=contacts?.agencies?.[agency];return a?[{name:a.name,short:a.short,role,phone:a.phone??null,afterHours:a.afterHours??null}]:[];};
+    const contact=([agency,role])=>contactFor(contacts,{agency,role})??[];
     areas.push({id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
       short:warning?warning.name:`Mudslide risk${when}`,
       headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:''].filter(Boolean).join(' '),
@@ -105,6 +107,7 @@ export function burnScarAreas({reference,forecast,alerts=[],context=null,contact
       fills:reached.flatMap(i=>scar.drainages[i].area),
       rows:rain?[{label:'Heaviest hour forecast',value:inches(rain.peakHour),note:'at the wettest spot'},{label:'USGS limit for one hour',value:inches(rain.typicalLimit),note:'typical drainage, fresh burn'}]:[],
       caption:reached.length?'Red: drainages forecast to reach the USGS limit':reason,
+      source:rain?'Mudslide risk is our own check of NOAA forecast rain against USGS limits. It is not an official forecast or a warning.':'Forecast rain over this scar could not be checked.',
       quality:rain?`NOAA HRRR forecast, run ${format({weekday:'short',hour:'numeric'},Date.parse(forecast.runs.at(-1)))}. A forecast check, not a warning.`:'Forecast rain over this scar could not be checked.',
       folds:[...(place?.roads.length?[{title:'Roads and crossings below',lines:place.roads}]:[]),
         ...(rain?.radar?[{title:'Rain so far, by radar',lines:[`About ${inches(rain.radar.typical)} across the scar and up to ${inches(rain.radar.most)} during the ${rain.radar.hours} hours to ${format({weekday:'short',hour:'numeric'},Date.parse(rain.radar.valid))}. Radar can miss rain in the mountains.`]}]:[]),

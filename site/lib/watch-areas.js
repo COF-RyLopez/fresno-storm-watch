@@ -5,14 +5,15 @@ import {creekLevel,cardFrame,CREEK_COLORS,CARD_SCALE} from './creek-map.js';
 import {riverLevel,riverList} from './river-map.js';
 import {shortTime} from './weather-answers.js';
 
-/** @typedef {{name:string,short:string,role:string,phone:string|null,afterHours?:string|null}} Contact */
+/** @typedef {{name:string,short:string,role:string,phone:string|null,afterHours?:string|null,asks?:string[]}} Contact */
 /** @typedef {{name:string,role:string,id:string|null}} AreaCity */
 /** @typedef {{what:string,owns:string,runs:string}} Owner */
 /** @typedef {{bringIn:Contact[],cities:AreaCity[],note:string|null,owners:Owner[],lead:string,sources:{label:string,url:string}[]}} WhoToCall */
 /** `id` is the record a tap opens; `key` names the place itself (a gauge or lake), so a layer that already draws it can say so.
  * @typedef {{id:string,key:string,name:string,state:'action'|'flood',reason:string,short:string,headline:string,time:number|null,
  *   point:[number,number],outline:string|any|null,who:WhoToCall,
- *   fills?:any[],rows?:{label:string,value:string,note?:string}[],quality?:string,caption?:string,folds?:{title:string,lines:string[],links?:{label:string,url:string}[]}[]}} WatchArea
+ *   fills?:any[],rows?:{label:string,value:string,note?:string}[],quality?:string,source?:string,caption?:string,folds?:{title:string,lines:string[],links?:{label:string,url:string}[]}[]}} WatchArea
+ * `asks` are what the EOC may want from that agency, for its report (agency-report.js). `source` says whose numbers these are.
  * `outline` is a creek id or a GeoJSON shape. `fills` are the trouble spots inside, drawn while the area is open. */
 
 const CREEKS={MLPC1:'Mill Creek',LTDC1:'Little Dry Creek',LGCC1:'Los Gatos Creek',WARC1:'Warthan Creek',LGAC1:'Lower Los Gatos Creek',PNEC1:'Panoche Creek'};
@@ -32,15 +33,23 @@ export async function loadWaterContacts(signal,fetchImpl=fetch){
 export function validateWaterContacts(doc){
  const text=v=>typeof v==='string'&&v.trim().length>0,fail=what=>{throw Error('Water contacts are invalid: '+what);};
  if(doc?.version!==1||!doc.agencies||!doc.areas||!doc.sources||!text(doc.leadOrder))fail('missing sections');
- for(const [id,a] of Object.entries(doc.agencies))if(!text(a.name)||!text(a.short)||[a.phone,a.afterHours].some(p=>p!==undefined&&!/^\(\d{3}\) \d{3}-\d{4}$/.test(p)))fail(id);
+ const asks=v=>Array.isArray(v)&&v.length>0&&v.every(text);
+ if(!asks(doc.cityAsks)||!text(doc.contactAsk))fail('asks');
+ for(const [id,a] of Object.entries(doc.agencies))if(!text(a.name)||!text(a.short)||[a.phone,a.afterHours].some(p=>p!==undefined&&!/^\(\d{3}\) \d{3}-\d{4}$/.test(p))||a.asks!==undefined&&!asks(a.asks))fail(id);
  for(const s of [doc.leadSource,...Object.values(doc.sources)])if(!text(s?.label)||!/^https:\/\//.test(s?.url))fail('source');
  for(const [id,area] of Object.entries(doc.areas)){
-  if(!area.bringIn?.length||area.bringIn.some(b=>!doc.agencies[b.agency]||!text(b.role)))fail(id+' bringIn');
+  if(!area.bringIn?.length||area.bringIn.some(b=>!doc.agencies[b.agency]||!text(b.role)||b.asks!==undefined&&!asks(b.asks)))fail(id+' bringIn');
   if(area.cities.some(c=>!/^06\d{5}$/.test(c.geoid)||!text(c.name)||!text(c.role)))fail(id+' cities');
   if(area.owners.some(o=>!text(o.what)||!text(o.owns)||!text(o.runs)))fail(id+' owners');
   if(!area.sources.length||area.sources.some(s=>!doc.sources[s]))fail(id+' sources');
  }
  return doc;
+}
+/** One agency as a panel and a report show it, or null when the list does not have it. `asks` are for this place, before its usual ones.
+ * @returns {Contact|null} */
+export function contactFor(contacts,{agency,role,asks=[]}){
+ const a=contacts?.agencies?.[agency];if(!a)return null;
+ return {name:a.name,short:a.short,role,phone:a.phone??null,afterHours:a.afterHours??null,asks:[...asks,...(a.asks??(a.name.startsWith('City of ')?contacts.cityAsks:[]))]};
 }
 /** Who to call for one record ("river:los-gatos"). An area nobody has looked up still names the County, and says so. Null until the
  *  list has loaded, or for a record that is not a creek or river.
@@ -48,7 +57,7 @@ export function validateWaterContacts(doc){
 export function whoToCall(contacts,id){
  if(!contacts||!id.startsWith('river:'))return null;
  const area=contacts.areas[id.slice(6)];
- const contact=({agency,role})=>{const a=contacts.agencies[agency];return {name:a.name,short:a.short,role,phone:a.phone??null,afterHours:a.afterHours??null};};
+ const contact=b=>/** @type {Contact} */(contactFor(contacts,b));
  if(!area)return {bringIn:[contact({agency:'county',role:'Leads outside cities'})],cities:[],note:'Who owns and runs this water has not been looked up yet.',owners:[],lead:contacts.leadOrder,sources:[contacts.leadSource]};
  return {bringIn:area.bringIn.map(contact),cities:area.cities.map(c=>({name:c.name,role:c.role,id:'city:'+c.geoid})),note:area.note,owners:area.owners,
   lead:contacts.leadOrder,sources:[contacts.leadSource,...area.sources.map(s=>contacts.sources[s])]};
@@ -64,7 +73,8 @@ function gaugeArea(gauge,now){
  const stages=display.thresholds.filter(t=>known(t.value)),over=stages.filter(t=>top>=t.value).at(-1),here=level.current===null?null:stages.filter(t=>level.current>=t.value).at(-1);
  const name=CREEKS[key]??display.shortName??display.name,stage=LEVELS[over.level]??'published stage';
  const rising=level.forecast!==null&&level.forecast>(level.current??-Infinity),peak=rising?display.forecast.time??null:null;
- const area={id,key,name,state:level.state,point:gauge.geometry.coordinates,outline:CREEKS[key]?key:null};
+ const area={id,key,name,state:level.state,point:gauge.geometry.coordinates,outline:CREEKS[key]?key:null,
+  source:'Source: National Weather Service river gauge and forecast.'};
  const crest=peak===null?'':` Forecast high ${ft(level.forecast)}, ${at(peak,now)}.`;
  if(here===over)return {...area,time:now,reason:`Above its ${stage} now`,short:`Above ${stage}`,headline:`At ${ft(level.current)}, above its ${ft(over.value)} ${stage}.${crest}`};
  const pass=display.crossings?.find(c=>c.level===over.level)?.time??peak;
@@ -75,6 +85,7 @@ function gaugeArea(gauge,now){
 function lakeArea(lake,now){
  const over=(Math.round((lake.storage-lake.limit)/100)*100).toLocaleString('en-US');
  return {id:lake.concern,key:lake.id,name:lake.name,state:'action',point:[lake.station.longitude,lake.station.latitude],outline:null,time:now,
+  source:`Source: reservoir readings from the ${lake.id==='MIL'?'Bureau of Reclamation':'Army Corps of Engineers'}.`,
   reason:'In its flood space now',short:'In flood space',headline:`In its flood space by ${over} acre-ft${lake.release===null?'':`, releasing ${Math.round(lake.release).toLocaleString('en-US')} cfs`}.`};
 }
 /** Flood stages and warnings first, then the soonest. @param {any[]} list */

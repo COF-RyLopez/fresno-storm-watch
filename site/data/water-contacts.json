@@ -24,42 +24,78 @@
   },
   "dwr": {
    "name": "State Department of Water Resources",
-   "short": "State DWR"
+   "short": "State DWR",
+   "asks": [
+    "Tell us about any trouble where the creek meets the aqueduct.",
+    "Tell us before any gate change that could send more water onto nearby land."
+   ]
   },
   "corps": {
    "name": "Army Corps of Engineers",
    "short": "Army Corps",
-   "phone": "(916) 557-5250"
+   "phone": "(916) 557-5250",
+   "asks": [
+    "Send us the planned Pine Flat Dam releases for the next three days.",
+    "Tell us before releases go up, and by how much."
+   ]
   },
   "reclamation": {
    "name": "US Bureau of Reclamation",
-   "short": "Reclamation"
+   "short": "Reclamation",
+   "asks": [
+    "Send us the planned Friant Dam releases for the next three days.",
+    "Tell us before releases go up, and by how much."
+   ]
   },
   "krcd": {
    "name": "Kings River Conservation District",
    "short": "Kings River district",
-   "phone": "(559) 237-5567"
+   "phone": "(559) 237-5567",
+   "asks": [
+    "Tell us which levees you are checking, and how often.",
+    "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
+   ]
   },
   "lsjld": {
    "name": "Lower San Joaquin Levee District",
    "short": "Levee district",
-   "phone": "(559) 400-2077"
+   "phone": "(559) 400-2077",
+   "asks": [
+    "Tell us which levees you are checking, and how often.",
+    "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
+   ]
   },
   "usfs": {
    "name": "US Forest Service",
-   "short": "Forest Service"
+   "short": "Forest Service",
+   "asks": [
+    "Tell us about any road or campground closures in or below the burned area.",
+    "Tell us if crews or visitors are still in the area."
+   ]
   },
   "pge": {
    "name": "PG&E",
-   "short": "PG&E"
+   "short": "PG&E",
+   "asks": [
+    "Tell us if anyone is at Balch Camp or Balch Power House, and how to reach them.",
+    "Tell us about any outage or damage there."
+   ]
   },
   "roads": {
    "name": "Fresno County Roads",
-   "short": "County Roads"
+   "short": "County Roads",
+   "asks": [
+    "Check the creek crossings on Trimmer Springs Rd before the heaviest rain, if it is safe.",
+    "Tell us right away about slides, blocked culverts or closures."
+   ]
   },
   "jid": {
    "name": "James Irrigation District",
-   "short": "James Irrigation"
+   "short": "James Irrigation",
+   "asks": [
+    "Tell us which levees you are checking, and how often.",
+    "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
+   ]
   }
  },
  "areas": {
@@ -67,7 +103,10 @@
    "bringIn": [
     {
      "agency": "coalinga",
-     "role": "Leads inside the city"
+     "role": "Leads inside the city",
+     "asks": [
+      "Tell us who will check the levees at Coalinga. The federal levee list names no owner."
+     ]
     },
     {
      "agency": "county",
@@ -75,7 +114,10 @@
     },
     {
      "agency": "dwr",
-     "role": "Runs the aqueduct and basin where the creek ends"
+     "role": "Runs the aqueduct and basin where the creek ends",
+     "asks": [
+      "Tell us how much creek water the aqueduct and the basin near Huron can take."
+     ]
     }
    ],
    "cities": [
@@ -371,5 +413,10 @@
    "label": "Fresno Irrigation on Pine Flat releases",
    "url": "https://fresnoirrigation.com/post/reduced-pine-flat-releases-clear-kings-river-runoff-capacity-as-new-atmospheric-river-arrives"
   }
- }
+ },
+ "cityAsks": [
+  "Tell us about flooded or closed streets as soon as you know.",
+  "Tell us early if you may need sandbags, crews, equipment or help with evacuations."
+ ],
+ "contactAsk": "Send us the name and number of who to call, day and night."
 }

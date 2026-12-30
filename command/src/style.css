@@ -1458,3 +1458,12 @@ button {
 button.area-row { position:relative; padding-right:26px; }
 button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:22px; color:var(--calcite-color-brand, #7fd6c2); }
 .evidence .area-note { margin:14px 0; padding:10px 14px; border-left:4px solid #ffb454; background:#ffb45412; font-size:14px; line-height:1.5; }
+
+/* Agency reports (docs/agency-reports.md): choose who and what, read the email, send it from your own mail app. */
+#agency-reports { --calcite-dialog-size-x:min(720px,96vw); --calcite-dialog-max-size-x:96vw; }
+#agency-reports h3 { margin:18px 0 8px; font-size:14px; color:var(--calcite-color-brand, #7fd6c2); }
+#agency-reports section:first-of-type h3 { margin-top:0; }
+#agency-reports calcite-label { --calcite-label-margin-bottom:0; }
+.report-ask { display:block; padding:7px 0; }
+.report-fields { display:grid; gap:12px; margin-top:10px; }
+#agency-reports .report-text { max-width:none; margin:0; padding:14px 16px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--calcite-color-text-1); font:14px/1.5 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
