@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-import {PDFDocument} from 'pdf-lib';
+import {PDFDocument,PDFName} from 'pdf-lib';
 import {reportRecipients} from '../site/lib/agency-report.js';
 import {agencyFile,agencySheet} from '../site/lib/agency-sheet.js';
 import {whoToCall} from '../site/lib/watch-areas.js';
@@ -30,6 +30,11 @@ test('every agency of every area fits on one page, on a busy day, with boxes of 
  const pdf=await PDFDocument.load(await cityPdf(sheets,null,'Agency reports')),fields=pdf.getForm().getFields();
  assert.equal(pdf.getPageCount(),sheets.length);assert.equal(fields.length,sheets.reduce((n,s)=>n+s.questions.length,0));
  for(const f of fields)for(const w of f.acroField.getWidgets())assert.ok(w.getRectangle().y>50,f.getName());
+});
+test('a long link stays inside the page',async()=>{
+ const a={...area(),id:'burn-scar:68b988a1-c190-4f0c-9bea-a658d389d167'},[to]=reportRecipients(a,contacts),s=page(a,to,{href:'https://cof-rylopez.github.io/fresno-storm-watch/command/'});
+ const pdf=await PDFDocument.load(await cityPdf([s])),notes=pdf.getPages()[0].node.Annots(),links=notes.asArray().map(r=>pdf.context.lookup(r)).filter(d=>d.get(PDFName.of('Subtype')).toString()==='/Link');
+ assert.equal(links.length,1);assert.ok(links[0].get(PDFName.of('Rect')).asArray()[2].asNumber()<=572.01);
 });
 test('lakes and creeks past a limit bring in the owners their own record names',()=>{
  const names=k=>reportRecipients(area(k),contacts).map(p=>p.short);
