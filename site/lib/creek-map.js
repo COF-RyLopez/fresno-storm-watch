@@ -103,17 +103,24 @@ export function creekAnswer(creeks){
 
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 export const CARD_SCALE=2;
-/** Creek level card, drawn at 2x: a column of water on the left (white now, tinted to the forecast high, faint to the 1 in 10 high,
- *  red mark at the action stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size. */
-export function creekCard({name,level,pointer},{small=false,createCanvas=()=>document.createElement('canvas')}={}){
- const W=small?212:250,B=small?88:126,H=B+26,P=W*pointer,canvas=createCanvas();canvas.width=W;canvas.height=H;
- const c=canvas.getContext('2d');if(!c)throw Error('Creek card rendering unavailable');
- const edge=CREEK_COLORS[level.state],{current,forecast,reach,stage}=level;
+/** The box and pointer every level card is drawn in, `B` high with 26 more for the pointer. `text` returns the width it used. */
+export function cardFrame({W,B,pointer,edge,strong=false,createCanvas=()=>document.createElement('canvas')}){
+ const P=W*pointer,canvas=createCanvas();canvas.width=W;canvas.height=B+26;
+ const c=canvas.getContext('2d');if(!c)throw Error('Level card rendering unavailable');
  const box=(x,y,w,h,r)=>{c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();};
  const point=()=>{c.beginPath();c.moveTo(P-12,B-2);c.lineTo(P,B+21);c.lineTo(P+12,B-2);c.closePath();};
  c.lineJoin='round';c.strokeStyle='rgba(8,14,18,.85)';c.lineWidth=8;point();c.stroke();box(5,5,W-10,B-8,13);c.stroke();
  c.fillStyle=edge;point();c.fill();
- c.fillStyle='#13232b';c.strokeStyle=edge;c.lineWidth=level.state==='quiet'?3:5;box(5,5,W-10,B-8,13);c.fill();c.stroke();
+ c.fillStyle='#13232b';c.strokeStyle=edge;c.lineWidth=strong?5:3;box(5,5,W-10,B-8,13);c.fill();c.stroke();
+ c.textBaseline='alphabetic';c.textAlign='left';
+ const text=(value,x,at,size,weight,color)=>{c.font=`${weight} ${size}px ${FONT}`;c.fillStyle=color;c.fillText(value,x,at);return c.measureText(value).width;};
+ return {c,box,text};
+}
+/** Creek level card, drawn at 2x: a column of water on the left (white now, tinted to the forecast high, faint to the 1 in 10 high,
+ *  red mark at the action stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size. */
+export function creekCard({name,level,pointer},{small=false,createCanvas=()=>document.createElement('canvas')}={}){
+ const W=small?212:250,B=small?88:126,H=B+26,edge=CREEK_COLORS[level.state],{current,forecast,reach,stage}=level;
+ const {c,box,text}=cardFrame({W,B,pointer,edge,strong:level.state!=='quiet',createCanvas});
  const L=17,w=small?16:20,T=18,D=B-16,values=[current,forecast,reach,stage].filter(v=>v!==null);
  const lo=Math.min(0,...values),hi=Math.max(...values,lo+1),y=v=>D-(v-lo)/(hi-lo)*(D-T);
  c.save();box(L,T,w,D-T,5);c.clip();
@@ -125,8 +132,7 @@ export function creekCard({name,level,pointer},{small=false,createCanvas=()=>doc
  if(current!==null){c.fillStyle='#fff';c.fillRect(L,Math.min(y(current),D-4),w,D);}
  c.restore();
  if(stage!==null){c.fillStyle=CREEK_COLORS.stage;c.fillRect(L-6,y(stage)-3,w+12,6);}
- const X=L+w+14,room=W-X-14;c.textBaseline='alphabetic';c.textAlign='left';
- const text=(value,x,at,size,weight,color)=>{c.font=`${weight} ${size}px ${FONT}`;c.fillStyle=color;c.fillText(value,x,at);return c.measureText(value).width;};
+ const X=L+w+14,room=W-X-14;
  const title=small||name.startsWith('Lower')?name.replace(/ Creek$/,''):name;let size=22;
  for(c.font=`600 ${size}px ${FONT}`;c.measureText(title).width>room&&size>15;)c.font=`600 ${--size}px ${FONT}`;
  text(title,X,35,size,600,'#dbe7ec');

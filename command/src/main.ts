@@ -204,6 +204,20 @@ async function answerCreeks() {
     if (creeks.length) weatherAnswers.creeks(source.creekAnswer(creeks) as Answer);
   } catch { /* The button still opens the layer. */ }
 }
+const riverRecords = () => ({ reservoirs: feeds?.bundle?.input?.reservoirs ?? null, settings: feeds?.bundle?.input?.reservoirSettings ?? null, gauges: creekRecords().gauges });
+/** Set once loaded, so Details can draw without waiting for it. */
+let riverTools: Awaited<ReturnType<typeof loadRiverTools>> | undefined;
+const loadRiverTools = () => moduleAt("river-map");
+/** The Rivers button's answer, as for Creeks. The first load also redraws a river already open in Details. */
+async function answerRivers() {
+  try {
+    const first = !riverTools;
+    riverTools ??= await loadRiverTools();
+    const list = riverTools.riverList(riverRecords());
+    if (list.lakes.length || list.rivers.length) weatherAnswers.rivers(riverTools.riverAnswer(list) as Answer);
+    if (first) renderEvidence();
+  } catch { /* The button still opens the layer. */ }
+}
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
@@ -213,6 +227,7 @@ const weather = createCommandWeather({
   onProductChange:()=>inspector.clearReading(),
   onFrame:time=>dayCards.frame(time),
   getCreeks: creekRecords,
+  getRivers: riverRecords,
   onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);dayCards.layer(mode);
     const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
     if (mode === "off") setWide(false);
@@ -892,6 +907,14 @@ function rangeSection(ranges: NonNullable<Concern["ranges"]>) {
   section.append(more);
   return section;
 }
+/** The few numbers that open a river's Details; null for any place the Rivers layer does not draw. */
+function riverGlance(c: Concern) {
+  if (c.kind !== "river" || !riverTools) return null;
+  const reading = (match: (e: any) => boolean) => c.evidence.find(match) as any;
+  const rain = reading(e => /^Rain forecast/.test(e.label)), below = reading(e => /below Pine Flat/i.test(e.label));
+  return riverTools.riverGlance(c.id, riverRecords(), { rain: rain?.value ?? null, below: below ? { value: below.quality === "Observed" ? below.value : null } : null });
+}
+let evidenceId = "";
 function renderEvidence() {
   const c = current();
   if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
@@ -902,6 +925,7 @@ function renderEvidence() {
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
     return;
   }
+  const glance = riverGlance(c);
   const signature = JSON.stringify([
     c.id,
     c.revision,
@@ -912,6 +936,7 @@ function renderEvidence() {
     advisoryRoadContext?.id === c.id ? [advisoryRoadContext.status, advisoryRoadContext.matched,
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
+    glance,
     c.mapGap,
     c.ranges,
     c.basins,
@@ -925,9 +950,32 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  $("evidence-name").textContent = c.name;
+  $("evidence-name").textContent = glance?.title ?? c.name;
   const out = $("evidence-content");
-  out.replaceChildren(
+  // A new reading redraws the panel: keep the sections open that the reader opened.
+  const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
+  evidenceId = c.id;
+  /** On a river the numbers come first and everything else waits behind its title. Elsewhere sections stay as they are. */
+  const put = (title: string, ...nodes: Node[]) => {
+    if (!glance) { out.append(...nodes); return; }
+    if (!nodes.length) return;
+    const fold = el("details", undefined, "river-fold") as HTMLDetailsElement;
+    fold.dataset.fold = title; fold.open = opened.has(title);
+    fold.append(el("summary", title), ...nodes);
+    out.append(fold);
+  };
+  if (glance) {
+    const table = el("table", undefined, "river-glance");
+    for (const { label, value, note } of glance.rows) {
+      const row = el("tr"), name = el("th", label), cell = el("td", value);
+      name.setAttribute("scope", "row");
+      if (note) cell.append(el("small", note));
+      row.append(name, cell);
+      table.append(row);
+    }
+    out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []), table,
+      el("p", `${c.change} · ${c.quality}`, "quality"));
+  } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
     ...utilityFacts(c),
     el("p", c.change, "summary"),
@@ -952,10 +1000,11 @@ function renderEvidence() {
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
   if (c.camera) out.append(cameraSection(c));
-  if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
+  const trend = c.releaseTrend && releaseTrendSection(c.releaseTrend, date);
+  if (trend && !glance) out.append(trend);
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.kind === "power-line" && c.networkGeometry) out.append(nearbySection([c.networkGeometry]));
-  if (c.forecastReview) out.append(forecastSection(c.forecastReview));
+  if (c.forecastReview && !glance) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
   if (c.private && c.kind === "pump") out.append(...(pumpReadinessEnabled ? [readinessSection(c)] : []), drainageSection(c));
   if (c.trigger?.lines.length) {
@@ -963,7 +1012,7 @@ function renderEvidence() {
     trigger.append(el("h3", "Why this needs attention"));
     for (const line of c.trigger.lines.slice(0, 5)) trigger.append(el("p", line));
     trigger.append(el("p", c.trigger.question, "quality"));
-    out.append(trigger);
+    put("Why this needs attention", trigger);
   }
   if (c.basins?.length) out.append(basinSection(c.basins));
   if (c.ranges?.length) out.append(rangeSection(c.ranges));
@@ -1016,11 +1065,12 @@ function renderEvidence() {
     }),
   );
   next.append(actions);
-  out.append(next);
+  if (!glance) out.append(next);
+  const snowSections: Node[] = [];
   if (c.watershed && weather.snowSummaryFor(c.watershed)) {
     const snow = el("section", undefined, "next-step");
     snow.append(el("h3", "Rain–snow transition"), el("p", weather.snowSummaryFor(c.watershed)));
-    out.append(snow);
+    if (glance) snowSections.push(snow); else out.append(snow);
   }
   if (c.kind === "alert") {
     out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
@@ -1059,23 +1109,27 @@ function renderEvidence() {
     c.evidence.find((e) => /release/i.test(e.label)),
     c.evidence.find((e) => !/(rain|pool|release)/i.test(e.label)),
   ].filter(Boolean);
-  for (const e of [
-    ...new Set(summaries.length ? summaries : c.evidence.slice(0, 3)),
-  ].slice(0, 3))
-    out.append(chart(e));
+  const charts = [...new Set(summaries.length ? summaries : c.evidence.slice(0, 3))].slice(0, 3).map(chart);
+  // The trend's own title is left out: this section's title already says it.
+  put("Charts", ...(trend && glance ? [...trend.children].slice(1) : []), ...charts);
   const snowWater = c.evidence.find((e) => e.label.startsWith("Snow water above"));
   if (snowWater && !summaries.includes(snowWater)) {
     summaries.push(snowWater);
     const section = chart(snowWater);
     section.append(button("Show snow on map", () => { pane("map"); void weather.select("snow-pack"); }));
-    out.append(section);
+    if (glance) snowSections.push(section); else out.append(section);
+  }
+  if (glance) {
+    put("Snow above the lake", ...snowSections);
+    if (c.forecastReview) put("Forecast models", forecastSection(c.forecastReview));
+    put("Next review", next);
   }
   const near = el("details", undefined, "nearby");
   near.append(
     el("summary", c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),
     el("p", c.kind === "alert" ? model.advisoryProfile(c.name).qualification : "Map proximity only. Connections and access are not established."),
   );
-  (near as HTMLDetailsElement).open = c.kind === "alert" || !!c.trigger?.relatedIds?.length;
+  (near as HTMLDetailsElement).open = !glance && (c.kind === "alert" || !!c.trigger?.relatedIds?.length);
   const related = nearby(c);
   for (const r of related.slice(0, c.kind === "alert" ? 5 : 8))
     near.append(button(r.name + " · " + r.change, () => select(r.id)));
@@ -2191,6 +2245,7 @@ const collector = data.createCommandFeeds({
       feedFrame = 0;
       weather.syncSources();
       void answerCreeks();
+      void answerRivers();
       renderList();
       renderCoverage();
       renderEvidence();
