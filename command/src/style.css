@@ -1434,6 +1434,15 @@ button {
 .release-trend svg, .river-fold figure svg { display: block; width: 100%; max-width: 440px; height: auto; }
 .power-review ul { margin: .25rem 0; padding-left: 1.1rem; max-height: 12rem; overflow: auto; font-size: .85rem; }
 #power-network-note { font-size: .8rem; margin: .25rem 0 .5rem; }
+.river-glance tr.hot td { color:#ffc466; }
+.river-glance :is(td > a, .row-open) { font:inherit; color:inherit; text-decoration:underline; text-underline-offset:3px; }
+.river-glance .row-open { min-height:0; padding:0; border:0; background:none; text-align:right; cursor:pointer; }
+.city-copy { width:100%; min-height:44px; margin:12px 0; }
+.evidence .city-briefing { white-space:pre-line; user-select:text; }
+.city-facebook iframe { display:block; width:100%; max-width:320px; height:600px; margin:0 auto; border:0; background:#fff; }
+.city-list { display:grid; }
+.city-list button { display:grid; gap:2px; min-height:44px; padding:9px 0; border:0; border-bottom:1px solid var(--line); border-radius:0; background:none; color:inherit; text-align:left; cursor:pointer; }
+.city-list span { font-size:13px; color:var(--muted); }
 /* The longest alert names on the narrowest phones. */
 @media (max-width:389px) { .phone-nws:has(.nws-worst) { padding:0 4px; } .phone-nws .nws-worst { font-size:10px; } }
 /* Areas to watch (docs/watch-areas.md): who to bring in, cities affected, and links from a storm alert. */

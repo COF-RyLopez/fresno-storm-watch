@@ -76,6 +76,7 @@ export interface Modules {
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
+  "city-model": typeof import("../../site/lib/city-model.js");
   "creek-map": typeof import("../../site/lib/creek-map.js");
   "watch-areas": typeof import("../../site/lib/watch-areas.js");
   "burn-scar-watch": typeof import("../../site/lib/burn-scar-watch.js");

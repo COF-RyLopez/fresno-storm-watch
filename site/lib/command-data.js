@@ -28,6 +28,7 @@ import { gaugeDisplay } from "./command-gauge.js";
 import { BASIN_FILE, basinRow, validateBasinRain } from "./basin-rain-model.js";
 import { RANGES_FILE, currentRanges, rangeRow, validateCreekRanges } from "./creek-range-model.js";
 import { contextRecords } from "./command-context.js";
+import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
 import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
 import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
@@ -497,6 +498,7 @@ export function createCommandFeeds({
     wazeSnapshot = null,
     snowpack = null,
     callsSnapshot = null,
+    cityPosts = null,
     sensorSnapshot = null,
     rangeSnapshot = null,
     basinSnapshot = null,
@@ -541,12 +543,17 @@ export function createCommandFeeds({
         return snow ? { ...row, evidence: [...row.evidence, snow] } : row;
       });
     }
-    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext)];
+    const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
+    const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
+      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])] }, now);
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
       // County sensors sit beside the NWS gauges on every map view.
-      features: [...assessment.features, ...(sources.sensors?.[0]?.features || [])],
+      features,
+      cities,
+      cityPosts,
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -672,6 +679,13 @@ export function createCommandFeeds({
           if (alive) sources.waze = wazeConcerns(wazeSnapshot, { error: message });
           throw Error(message);
         }
+      }),
+      job("City website posts", async () => {
+        // 404: the collector has not published yet. A failed check keeps the last copy, which carries its own check times.
+        const r = await fetchImpl(new URL("data/" + CITY_POSTS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status !== 404 && !r.ok) throw Error(`City posts HTTP ${r.status}`);
+        const next = r.status === 404 ? null : validateCityPosts(await r.json());
+        if (alive) cityPosts = next;
       }),
       job("Storm calls for service", async () => {
         try {

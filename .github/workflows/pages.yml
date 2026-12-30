@@ -114,6 +114,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:calls -- --published
+      - name: Collect storm posts from Fresno County city websites (each city about every 30 minutes)
+        id: city-posts
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:city-posts -- --published
       - name: Collect CNRFC basin rain and freezing levels for Fresno creeks
         id: basin-rain
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

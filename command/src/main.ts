@@ -11,6 +11,7 @@ import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
+import { createCityPanel, type CityRow } from "./city-panel";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -69,6 +70,7 @@ const [model, data, privateModel, privateUI, config, eoc] = await Promise.all([
 ]);
 const { current: currentRecord } = await moduleAt("eoc-model");
 const alertList = await moduleAt("alert-list");
+const cityTools = await moduleAt("city-model");
 const stormTools = await moduleAt("storm-ahead");
 const stormPeaks = await moduleAt("storm-peak");
 const state = model.createCommandState();
@@ -742,7 +744,7 @@ function renderList() {
       ...(c.utilityUpdate ? [el("span", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
       ...utilityFacts(c, true),
       el("span", c.change, "reason"),
-      el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when"),
+      ...(c.kind === "city" || c.kind === "cities" ? [] : [el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when")]),
       el("span", c.quality, "quality"),
     );
     if (shown.length && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
@@ -1004,6 +1006,8 @@ function ownersFold(who: WhoToCall, open: boolean) {
   return fold;
 }
 let evidenceId = "";
+const cityPanel = createCityPanel({ tools: cityTools, feeds: () => feeds, select, notify,
+  changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
   const c = current();
   if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
@@ -1016,7 +1020,8 @@ function renderEvidence() {
   }
   const area = areaFor(c), known = riverGlance(c);
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
-  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known);
+  const city = cityPanel.glance(c), reached = cityPanel.affected(c);
+  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
     ? areas.filter(a => model.advisoryMatches(c, { geometry: { type: "Point", coordinates: a.point } })) : [];
@@ -1040,6 +1045,8 @@ function renderEvidence() {
     c.ranges,
     c.basins,
     c.memberIds,
+    c.cityIds?.map(id => feeds.reference.find((r: Concern) => r.id === id)?.change),
+    reached,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
     c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
@@ -1065,8 +1072,9 @@ function renderEvidence() {
   };
   if (glance) {
     const table = el("table", undefined, "river-glance");
-    for (const { label, value, note } of glance.rows) {
-      const row = el("tr"), name = el("th", label), cell = el("td", value);
+    for (const { label, value, note, open, url, hot } of glance.rows as CityRow[]) {
+      const row = el("tr", undefined, hot ? "hot" : undefined), name = el("th", label), cell = el("td");
+      cell.append(open ? button(value, () => select(open), "row-open") : url ? link(value, url) : value);
       name.setAttribute("scope", "row");
       if (note) cell.append(el("small", note));
       row.append(name, cell);
@@ -1076,7 +1084,7 @@ function renderEvidence() {
       ...(area ? bringInSections(area) : []), ...(inside.length ? [insideSection(inside)] : []),
       ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
     for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
@@ -1084,6 +1092,13 @@ function renderEvidence() {
     ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
+  if (city) {
+    out.append(cityPanel.copyButton(c));
+    put("Read the briefing", ...cityPanel.briefing(c));
+    put("City Facebook page", ...cityPanel.facebook(c, () => out.querySelector<HTMLDetailsElement>('[data-fold="City Facebook page"]')));
+  }
+  if (c.cityIds) out.append(cityPanel.list(c.cityIds, true));
+  if (reached) put(reached.title, cityPanel.list(reached.ids, true));
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
   if (c.guidance && alert) {
     const g = c.guidance, whole = (c.alertText || "").split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -1175,7 +1190,7 @@ function renderEvidence() {
     }),
   );
   next.append(actions);
-  if (!glance) out.append(next);
+  if (!glance && !c.cityIds) out.append(next);
   const snowSections: Node[] = [];
   if (c.watershed && weather.snowSummaryFor(c.watershed)) {
     const snow = el("section", undefined, "next-step");
@@ -1262,6 +1277,7 @@ function renderEvidence() {
   const details = el("details", undefined, glance ? "river-fold" : undefined) as HTMLDetailsElement;
   details.dataset.fold = "Sources and limits"; details.open = !!glance && opened.has("Sources and limits");
   details.append(el("summary", alert ? "Sources and limits" : "Sources, limits & other observations"));
+  if (city) details.append(...cityPanel.sources(c));
   for (const d of c.details.filter(Boolean)) details.append(el("p", d));
   for (const e of c.evidence.filter((e) => !summaries.includes(e)))
     details.append(chart(e));
@@ -1834,6 +1850,7 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-cities").onclick = () => select("cities");
 $("explore-calls").onclick = () => {
   if (feeds.reference.some(r => r.id === "calls")) select("calls");
   else notify(feeds.errors["Storm calls for service"] ? "Storm calls could not be loaded. See Coverage." : "Storm calls are still loading.");
