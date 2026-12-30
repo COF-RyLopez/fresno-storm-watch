@@ -1458,6 +1458,16 @@ button {
 .area-row a { color:inherit; white-space:nowrap; }
 button.area-row { position:relative; padding-right:26px; }
 button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:22px; color:var(--calcite-color-brand, #7fd6c2); }
+/* Burn scars, day by day: the official rating over our estimate. */
+.day-levels { margin:14px 0 0; }
+.day-levels strong { display:block; font-size:15px; }
+.day-levels small { display:block; font-size:13px; line-height:1.4; color:var(--muted); }
+.day-levels table { width:100%; margin-top:4px; table-layout:fixed; border-collapse:separate; border-spacing:3px; }
+.day-levels th { padding:2px 0; font-size:13px; font-weight:400; text-align:center; }
+.day-levels td { padding:7px 0; border:0; border-radius:3px; font-size:13px; font-weight:600; text-align:center; }
+.day-levels td[data-level="0"] { background:#34444a; color:#e3ebee; }
+.day-levels td[data-level="1"] { background:#e0913a; color:#1b1b1b; }
+.day-levels td[data-level="2"] { background:#b93a31; color:#fff; }
 .evidence .area-note { margin:14px 0; padding:10px 14px; border-left:4px solid #ffb454; background:#ffb45412; font-size:14px; line-height:1.5; }
 
 /* Agency reports (docs/agency-reports.md): choose who and what, read the email, send it from your own mail app. */

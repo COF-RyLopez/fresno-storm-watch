@@ -38,6 +38,7 @@ LOG = logging.getLogger("soil-saturation")
 MODEL = "https://storage.googleapis.com/national-water-model"
 RAIN = "https://ftp-wpc.ncep.noaa.gov/2p5km_qpf"
 NORMAL = Path(__file__).with_name("soil-saturation-normal.png")
+SCARS = Path(__file__).resolve().parents[1] / "site/data/burn-scars.json"
 COUNTIES = Path(__file__).resolve().parents[1] / "site/data/counties.geojson"
 SCHEMA = 1
 # The model's own grid: 1 km Lambert cells on a sphere, first row in the south. This window covers Fresno County and neighbours.
@@ -240,6 +241,24 @@ def flag_rain(ends: list[int], inches: np.ndarray, states: list[tuple[int, np.nd
     return np.where(judged, level, -1).astype(np.int8), np.where(judged, most, np.nan), ends[windows[0][0]] - SIX_HOURS, ends[windows[-1][-1]], first
 
 
+def scar_days(ends: list[int], inches: np.ndarray, states: list[tuple[int, np.ndarray]], now: int, points: np.ndarray) -> list[dict]:
+    """For one burn scar: each day's share of drainages with an inch or more of rain on wet ground, and the median rain.
+
+    A day runs 12 to 12 UTC (4 AM to 4 AM in winter), the day of the NWS outlooks. The first entry is the next 24 hours of the forecast.
+    points are (longitude, latitude). A day with rain or ground missing at any drainage is left out, never called dry.
+    """
+    row, column = grid_index(points[:, 0], points[:, 1])
+    windows, result = day_windows(ends, now), []
+    for window in windows[:1] + [w for w in windows[1:] if (ends[w[0]] - SIX_HOURS) % 86400 == 12 * 3600]:
+        start = ends[window[0]] - SIX_HOURS
+        ground = [grid for time, grid in states if time <= max(start, states[0][0])][-1][row, column]
+        rain = inches[list(window)].sum(axis=0)[row, column]
+        if np.isfinite(rain).all() and (ground >= 0).all():
+            result.append({"start": stamp(start), "end": stamp(ends[window[-1]]), "rain": round(float(np.median(rain)), 1),
+                           "share": round(float(((rain >= FLAG_INCHES[0]) & (ground > WET)).mean()), 2)})
+    return result
+
+
 def picture(classes: np.ndarray, colors: list[str]) -> Image.Image:
     """Nearest-cell warp to the Web Mercator extent both maps draw; negative classes stay clear."""
     extent = transform_bounds("EPSG:4326", "EPSG:3857", *BOUNDS)
@@ -337,6 +356,7 @@ def collect(output: Path, now: datetime) -> None:
             days.append({"valid": stamp(moment), "forecast": forecast, "file": save(picture(ranks, [c for _, c in WETNESS]), output, "wetness", moment),
                          "wetPercent": share(ranks > WET, county, ranks >= 0)})
     ranks = states[0][1]
+    scars = []
     places = [{"name": name, "coordinates": place, "rank": int(np.median(around(ranks, place))), "series": series[name]}
               for name, place in PLACES.items()]
     flag = None
@@ -348,11 +368,14 @@ def collect(output: Path, now: datetime) -> None:
                 "mostRain": round(float(np.nanmax(np.where(county, most, np.nan))), 1)}
         for entry, place in zip(places, PLACES.values()):
             entry["flag"], entry["rain"] = int(np.median(around(level, place))), round(float(np.nanmedian(around(most, place))), 1)
+        for scar in json.loads(SCARS.read_text(encoding="utf-8"))["scars"]:
+            points = np.array([d["point"] for d in scar["drainages"]])
+            scars.append({"id": scar["id"], "issued": stamp(issued), "days": scar_days(ends, inches, states, int(now.timestamp()), points)})
     except (OSError, ValueError, KeyError, RasterioError) as error:
         LOG.warning("Rain on wet ground not judged: %s", error)
     legend = lambda rows: [{"label": label, "color": color} for label, color in rows]
     manifest = {"schemaVersion": SCHEMA, "source": "https://water.noaa.gov/about/nwm", "bounds": BOUNDS, "generatedAt": stamp(now), "valid": stamp(latest),
-                "forecastRun": stamp(run) if run else None, "days": days, "places": places, "flag": flag,
+                "forecastRun": stamp(run) if run else None, "days": days, "places": places, "flag": flag, "burnScars": scars,
                 "legend": {"wetness": legend(WETNESS), "flag": legend(FLAGS)}}
     write(output / "latest.json", json.dumps(manifest, ensure_ascii=False).encode())
     retained = {entry["file"] for entry in days} | ({flag["file"]} if flag else set())

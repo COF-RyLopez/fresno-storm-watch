@@ -812,9 +812,10 @@ export function createCommandFeeds({
       job("Burn scar rain check", async () => {
         const reference = burnRain?.reference ?? await loadBurnScars(AbortSignal.timeout(25000), fetchImpl);
         // The limits alone let a warning raise a scar while the forecast is missing.
-        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null };
-        const forecast = await read("burn-scars-latest.json", "low");
-        if (alive) burnRain = { reference, forecast };
+        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null, briefing: burnRain?.briefing ?? null };
+        // Without the briefing the scar still shows; its panel says the NWS rating could not be read.
+        const [forecast, briefing] = await Promise.all([read("burn-scars-latest.json", "low"), read("hanford-briefing.json", "low").catch(() => null)]);
+        if (alive) burnRain = { reference, forecast, briefing };
         if (forecastOverdue(forecast)) throw Error("Scheduled forecast check overdue");
       }),
     ]);

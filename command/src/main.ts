@@ -1030,6 +1030,19 @@ function bringInSections(area: WatchArea) {
   if (!bringIn.length) return [el("p", areaContactsFailed ? "The list of who to bring in could not be loaded." : "Loading who to bring in…", "quality")];
   return [areaRows("Bring in now", bringIn), ...(cities.length ? [areaRows("Cities affected", cities)] : []), ...(note ? [el("p", note, "area-note")] : [])];
 }
+/** Day by day, the official rating over our own estimate. */
+function levelTables({ note: differ, days, rows }: NonNullable<WatchArea["levels"]>) {
+  return [...rows.map(({ name, note, cells }) => {
+    const box = el("div", undefined, "day-levels"), table = el("table"), head = el("tr"), body = el("tr");
+    box.append(el("strong", name), el("small", note));
+    if (!cells.length) return box;
+    table.setAttribute("aria-label", name);
+    for (const day of days) { const cell = el("th", day); cell.setAttribute("scope", "col"); head.append(cell); }
+    for (const { text, level } of cells) { const cell = el("td", text); if (level !== null) cell.dataset.level = String(level); body.append(cell); }
+    table.append(head, body); box.append(table);
+    return box;
+  }), ...(differ ? [el("p", differ, "area-note")] : [])];
+}
 /** Cameras worth opening for an area or a creek, chosen by hand in camera-watchlist.json. */
 function camerasFor(area: WatchArea | undefined, c: Concern) {
   const places = feeds.reference.find(r => r.id === "cameras")?.cameraPlaces;
@@ -1133,6 +1146,7 @@ function renderEvidence() {
       table.append(row);
     }
     out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
+      ...(area?.levels ? levelTables(area.levels) : []),
       ...(area ? [...bringInSections(area), ...reportButton(area)] : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
       ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.

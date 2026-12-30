@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {check,readWarnings,rises} from '../services/scar-alerts/worker.mjs';
+
+const reference=JSON.parse(await readFile(new URL('../site/data/burn-scars.json',import.meta.url),'utf8'));
+const [garnet,basin,salt]=reference.scars,now=Date.parse('2026-12-30T17:30:00Z'),MIN=60000;
+const west=basin.drainages.reduce((a,b)=>b.point[0]<a.point[0]?b:a).point;
+const box=([x,y],d=.02)=>({type:'Polygon',coordinates:[[[x-d,y-d],[x+d,y-d],[x+d,y+d],[x-d,y+d],[x-d,y-d]]]});
+const warning=(geometry,{number='0012',threat,messageType='Alert',same='006019',id='a'}={})=>({geometry,properties:{id,'@id':'https://api.weather.gov/alerts/'+id,status:'Actual',messageType,event:'Flash Flood Warning',senderName:'NWS Hanford CA',
+  sent:'2026-12-30T09:25:00-08:00',ends:'2026-12-30T12:15:00-08:00',geocode:{SAME:[same]},parameters:{VTEC:[`/O.NEW.KHNX.FF.W.${number}.261230T1725Z-261230T2015Z/`],...(threat&&{flashFloodDamageThreat:[threat]})}}});
+const days=(...shares)=>shares.map((share,i)=>({start:new Date(Date.parse('2026-12-30T12:00:00Z')+i*86400000).toISOString(),end:'',rain:1,share}));
+const quiet=s=>({id:s.id,drainages:s.drainages.length,reached:[],over:[0,0],lastHourEnd:null,rainOnSnow:{share:0,most:0},peakHour:.1,typicalLimit:1,wetGround:{issued:'2026-12-30T12:00:00Z',days:days(0,0,0)}});
+const feed=(changes={})=>({schemaVersion:1,generatedAt:'2026-12-30T17:10:00Z',runs:['2026-12-30T16:00:00Z'],hourEnds:['2026-12-30T18:00:00Z','2026-12-30T19:00:00Z'],scars:reference.scars.map(s=>({...quiet(s),...changes[s.id]}))});
+/** A pretend NWS, site, mail service and storage. */
+function world({warnings=[],forecast=feed(),state={hello:true}}={}){
+  const w={warnings,forecast,mail:[],store:{state:JSON.stringify(state)},refuse:false,nwsDown:false};
+  w.env={RESEND_KEY:'k',ALERT_TO:'reader@example.com',STATE:{get:async k=>w.store[k]?JSON.parse(w.store[k]):null,put:async(k,v)=>{w.store[k]=v;}}};
+  w.fetch=async(url,init)=>{
+    if(url.startsWith('https://api.resend.com/')){if(w.refuse)return new Response('no',{status:500});w.mail.push({...JSON.parse(init.body),key:init.headers['idempotency-key']});return Response.json({id:'1'});}
+    if(url.startsWith('https://api.weather.gov/'))return w.nwsDown?new Response('',{status:503}):Response.json({features:w.warnings});
+    return url.includes('burn-scars-latest')&&w.forecast?Response.json(w.forecast):new Response('',{status:404});
+  };
+  w.run=at=>check(w.env,at,w.fetch);
+  return w;
+}
+const early=Date.parse('2026-12-30T13:00:00Z'); // 5 AM, before the morning note
+
+test('a warning over a scar is emailed once, with the official part first',async()=>{
+  const w=world({warnings:[warning(box(west))]});
+  await w.run(early);await w.run(early+2*MIN);
+  const sent=w.mail.filter(m=>m.key.startsWith('warning'));
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['reader@example.com']);
+  assert.equal(sent[0].subject,'Flash Flood Warning covers the Basin burn scar');
+  assert.match(sent[0].text,/^OFFICIAL, NWS Hanford CA\nFlash Flood Warning until Wed 12:15 PM\./);
+  assert.match(sent[0].text,/Trimmer Springs Rd/);assert.match(sent[0].text,/No email from us does not mean no warning/);
+});
+test('an update is not a new warning, a raised damage threat is, and a warning elsewhere or cancelled is neither',async()=>{
+  const w=world({warnings:[warning(box(west))]});await w.run(early);
+  w.warnings=[warning(box(west),{messageType:'Update',id:'b'})];await w.run(early+2*MIN);assert.equal(w.mail.length,1);
+  w.warnings=[warning(box(west),{messageType:'Update',id:'c',threat:'CONSIDERABLE'})];await w.run(early+4*MIN);assert.equal(w.mail.length,2);
+  assert.match(w.mail[1].text,/Damage threat: considerable/);
+  w.warnings[0].properties.ends='2026-12-30T14:15:00-08:00';await w.run(early+6*MIN);assert.equal(w.mail.length,3,'an extension');
+  const other=world({warnings:[warning(box([-119.8,36.7])),warning(box(west),{messageType:'Cancel'})]});await other.run(early);assert.equal(other.mail.length,0);
+});
+test('a broken forecast file never stops a warning',async()=>{
+  for(const forecast of [{...feed(),scars:null},{...feed(),hourEnds:null},{schemaVersion:9},null]){const w=world({warnings:[warning(box(west))],forecast});await w.run(early);assert.equal(w.mail.length,1);}
+});
+test('a county warning without a shape is sent with that said; one for another county is not',async()=>{
+  const w=world({warnings:[warning(null),warning(null,{number:'0013',same:'006053'})]});await w.run(early);
+  assert.equal(w.mail.length,1);assert.match(w.mail[0].text,/could not tell which burn scars/);
+  assert.throws(()=>readWarnings({title:'error'}),/no list/);
+});
+test('an email that was refused is tried again, and nothing already sent repeats',async()=>{
+  const w=world({warnings:[warning(box(west)),warning(box(salt.drainages[0].point),{number:'0014',id:'d'})]});w.refuse=true;
+  await assert.rejects(w.run(early),/Email not accepted/);w.refuse=false;
+  await w.run(early+2*MIN);await w.run(early+4*MIN);
+  assert.deepEqual(w.mail.map(m=>m.subject),['Flash Flood Warning covers the Basin burn scar','Flash Flood Warning covers the Salt burn scar']);
+});
+test('our estimate is emailed when a day rises, at most once per day and level, even if the forecast wavers',async()=>{
+  const wet=(...s)=>feed({[garnet.id]:{wetGround:{issued:'2026-12-30T12:00:00Z',days:days(...s)}}});
+  const w=world({forecast:wet(0,1,0)}),at=Date.parse('2026-12-30T17:12:00Z');
+  w.store.state=JSON.stringify({hello:true,morning:'2026-12-30'});
+  await w.run(at);assert.equal(w.mail.length,1);assert.match(w.mail[0].subject,/estimate rose: Garnet burn scar/);
+  assert.match(w.mail[0].text,/Wednesday: Low\n- Thursday: Raised\n- Friday: Low/);assert.match(w.mail[0].text,/not an official forecast/);
+  w.forecast=wet(0,0,0);await w.run(at+2*MIN);w.forecast=wet(0,1,0);await w.run(at+4*MIN);assert.equal(w.mail.length,1);
+  w.forecast=wet(0,1,1);await w.run(at+6*MIN);assert.equal(w.mail.length,2);
+  w.forecast=feed({[garnet.id]:{reached:Array.from({length:60},(_,i)=>i),over:[60,0],lastHourEnd:'2026-12-30T18:00:00Z'}});await w.run(at+8*MIN);
+  assert.equal(w.mail.length,3);assert.match(w.mail[2].text,/Wednesday: High/);
+  assert.deepEqual(rises([{scar:garnet,days:[{date:'2026-12-30',level:null}]}],{}),[],'not checked is not a rise');
+});
+test('a morning note says it still runs, only on days worth watching',async()=>{
+  const w=world({warnings:[warning(box(west))]});await w.run(now);await w.run(now+2*MIN);
+  assert.equal(w.mail.filter(m=>m.key.startsWith('morning')).length,1);assert.match(w.mail.at(-1).text,/A warning covers a burn scar now/);
+  const calm=world();await calm.run(now);assert.equal(calm.mail.length,0);
+  const blind=world({forecast:null});await blind.run(now);assert.match(blind.mail[0].text,/could not be updated/);
+});
+test('failed NWS checks are reported once after ten minutes, and again when they work',async()=>{
+  const w=world();w.nwsDown=true;
+  for(const m of [0,2,8])await w.run(early+m*MIN);assert.equal(w.mail.length,0);
+  await w.run(early+10*MIN);await w.run(early+12*MIN);assert.deepEqual(w.mail.map(m=>m.subject),['Storm Watch cannot check NWS warnings']);
+  w.nwsDown=false;await w.run(early+14*MIN);await w.run(early+16*MIN);assert.equal(w.mail.length,2);assert.match(w.mail[1].subject,/again/);
+});
+test('the first run says hello, and it will not run without an address',async()=>{
+  const w=world({state:{}});await w.run(early);await w.run(early+2*MIN);assert.deepEqual(w.mail.map(m=>m.subject),['Storm Watch burn scar alerts are on']);
+  await assert.rejects(check({...w.env,ALERT_TO:''},early,w.fetch),/not set/);
+});

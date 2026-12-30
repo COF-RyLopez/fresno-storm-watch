@@ -1,24 +1,28 @@
 /** Decide which burn scars need watching now, and the few words each one needs. Pure: no map, no page.
- *  A scar appears by itself when an NWS warning covers it or forecast rain reaches the USGS limit in enough of its drainages. */
+ *  A scar appears by itself when an NWS warning covers it, forecast rain reaches the USGS limit in enough of its drainages, or heavy rain
+ *  is forecast on soaked ground within three days. */
 
 import {advisoryMatches} from './command-model.js';
 import {contactFor} from './watch-areas.js';
 
 /** Our own choice, not a USGS or NWS rule: fewer drainages than this comes and goes between hourly model runs. */
 export const SHARE_TO_SHOW=.05;
-const HOUR=3600000,MAX_AGE_MS=6*HOUR,MAX_LULL_MS=6*HOUR,ZONE='America/Los_Angeles';
+/** Also our own choice: a day is raised when at least half the scar's drainages get an inch or more of rain on soaked ground. */
+export const SHARE_WET=.5;
+const DAYS_AHEAD=4,DAYS_THAT_SHOW=3; // columns in the panel, and how near a raised day must be to bring a scar up by itself
+const HOUR=3600000,MAX_AGE_MS=6*HOUR,MAX_WET_MS=24*HOUR,MAX_NWS_MS=30*HOUR,MAX_LULL_MS=6*HOUR,ZONE='America/Los_Angeles';
 const WARNINGS=new Set(['Flash Flood Warning','Flash Flood Statement','Debris Flow Warning']);
 /** Hand-kept, from Forest Service road records, the County street layer and public stream maps, read 2026-12-29. `agency` names an
  *  entry in water-contacts.json. A creek crossing is where a mapped stream meets the road: nobody has confirmed what pipe is there. */
 const PLACES={
-  'burn-scar-garnet-2025':{bringIn:[['county','Leads outside cities'],['usfs','Burned land and forest roads'],['pge','Balch Camp and Balch Power House, downhill']],
+  'burn-scar-garnet-2025':{nws:'sierra',bringIn:[['county','Leads outside cities'],['usfs','Burned land and forest roads'],['pge','Balch Camp and Balch Power House, downhill']],
     roads:['Black Rock, Ross Crossing and McKinley Grove roads cross the scar. Forest Service road records list them as Forest Service maintained.',
       'Its water reaches a County road at the Kings River bridge on Trimmer Springs Rd.']},
-  'burn-scar-basin-2024':{bringIn:[['county','Leads outside cities'],['roads','Trimmer Springs Rd, below the scar'],['usfs','Burned land and forest roads']],
+  'burn-scar-basin-2024':{nws:'sierra',bringIn:[['county','Leads outside cities'],['roads','Trimmer Springs Rd, below the scar'],['usfs','Burned land and forest roads']],
     roads:['Trimmer Springs Rd runs below the scar for about 5 miles west of the Kings River bridge. County street records mark it County maintained.',
       'Creeks to check first: Sycamore Springs Creek (1.4 miles west of the bridge), Lower Rancheria Creek (2.6 miles) and an unnamed creek (1.2 miles).',
       'These are places where a mapped stream meets the road. No culvert list was checked, so others may be missing.']},
-  'burn-scar-salt-2025':{bringIn:[['county','Leads outside cities']],roads:[]},
+  'burn-scar-salt-2025':{nws:'valley',bringIn:[['county','Leads outside cities']],roads:[]},
 };
 
 const format=(options,ms)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(ms);
@@ -38,6 +42,42 @@ export function riskWindow(over,hourEnds,total,now){
 export function windowText({start,end},now){
   const from=start<=now?now:start;
   return `${start<=now?'now':`${day(start)} ${hour(start)}`} to ${day(end)===day(from)?'':`${day(end)} `}${hour(end)}`;
+}
+
+const DATE=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
+const dateOf=ms=>DATE.format(ms);
+/** Pacific calendar dates from today. Noon UTC keeps each step inside its own day through clock changes. */
+const datesAhead=(now,count)=>{const first=Date.parse(`${dateOf(now)}T12:00:00Z`);return Array.from({length:count},(_,i)=>new Date(first+i*24*HOUR).toISOString().slice(0,10));};
+const dayName=date=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short'}).format(Date.parse(`${date}T12:00:00Z`));
+const spoken=list=>list.length<2?list.join(''):`${list.slice(0,-1).join(', ')} and ${list.at(-1)}`;
+
+/** Our level for each day from today: 2 high (drainages reach their USGS limit), 1 raised (rain on soaked ground), 0 low, null not checked.
+ * @param {any} rain one scar in burn-scars-latest.json, or null @param {string[]} hourEnds @param {number} total @returns {(0|1|2|null)[]} */
+export function dayLevels(rain,hourEnds,total,now,count=DAYS_AHEAD){
+  const issued=Date.parse(rain?.wetGround?.issued),wet=issued<=now&&now-issued<=MAX_WET_MS?rain.wetGround.days:[];
+  const high=new Set((rain?.over?.length===hourEnds?.length?rain?.over??[]:[]).flatMap((n,i)=>{const end=Date.parse(hourEnds[i]);return end>now&&n/total>=SHARE_TO_SHOW?[dateOf(end-HOUR)]:[];}));
+  return datesAhead(now,count).map(date=>{
+    if(high.has(date))return 2;
+    const day=wet.find(d=>dateOf(Date.parse(d.start))===date);
+    return day?day.share>=SHARE_WET?1:0:null;
+  });
+}
+const NWS_RANK={Extreme:2,Major:2,Moderate:1,Minor:0,None:0},NWS_PLACE={sierra:'the Sierra',valley:'the Valley and Coast Range'};
+/** The NWS's own words for each day, from the risk table in its public briefing. Null when it is old or was not read.
+ * @param {any} briefing hanford-briefing.json @param {'sierra'|'valley'} place */
+export function nwsDays(briefing,place,now,count=DAYS_AHEAD){
+  const risk=briefing?.document?.risk,issued=Date.parse(risk?.issued);
+  if(!(issued<=now+120000&&now-issued<=MAX_NWS_MS)||!Array.isArray(risk[place]))return null;
+  const words=datesAhead(now,count).map(date=>{const word=risk[place][risk.days.indexOf(date)];return word in NWS_RANK?word:null;});
+  return words[0]?{issued,words}:null;
+}
+/** One plain sentence where the two disagree, and which to follow. '' when they agree. */
+export function difference(ours,nws,dates){
+  if(!nws)return '';
+  const days=test=>spoken(dates.filter((_,i)=>ours[i]!==null&&nws[i]&&test(NWS_RANK[nws[i]]-ours[i])).map(dayName));
+  const higher=days(d=>d>0),lower=days(d=>d<0);
+  return [higher&&`NWS rates ${higher} higher than we do. Plan on the NWS rating.`,
+    lower&&`We rate ${lower} higher than NWS does. Its rating is for the whole region, not this scar.`].filter(Boolean).join(' ');
 }
 
 /** Winters since the fire, counting the current one: a rainy season starts in October. @param {string} burned ISO date */
@@ -82,38 +122,46 @@ export function scarRecords(reference,context){
 /** True when there is no forecast check recent enough to say a scar is quiet. */
 export const forecastOverdue=(forecast,now=Date.now())=>{const made=Date.parse(forecast?.generatedAt);return !(forecast?.schemaVersion===1&&made<=now+120000&&now-made<=MAX_AGE_MS);};
 
-/** @param {{reference:any,forecast:any,alerts?:any[],context?:any,contacts?:any}} input @param {number} [now]
+/** @param {{reference:any,forecast:any,briefing?:any,alerts?:any[],context?:any,contacts?:any}} input @param {number} [now]
  *  @returns {import('./watch-areas.js').WatchArea[]} Scars to watch, in the shape every area uses (docs/watch-areas.md). */
-export function burnScarAreas({reference,forecast,alerts=[],context=null,contacts=null},now=Date.now()){
+export function burnScarAreas({reference,forecast,briefing=null,alerts=[],context=null,contacts=null},now=Date.now()){
   if(reference?.schemaVersion!==1||!Array.isArray(reference.scars))throw Error('Burn scar reference is invalid');
   const usable=!forecastOverdue(forecast,now),areas=[];
   for(const scar of reference.scars){
     const rain=usable?forecast.scars.find(s=>s.id===scar.id&&s.drainages===scar.drainages.length):null;
     const reached=rain&&Date.parse(rain.lastHourEnd)>now?rain.reached:[],total=scar.drainages.length;
     const enough=reached.length/total>=SHARE_TO_SHOW,warning=warningFor(scar,alerts,now);
-    if(!warning&&!enough)continue;
+    const place=PLACES[scar.id],dates=datesAhead(now,DAYS_AHEAD),ours=dayLevels(rain,forecast?.hourEnds,total,now);
+    const raised=dates.filter((_,i)=>ours[i]===1),wetSoon=ours.slice(0,DAYS_THAT_SHOW).includes(1),wetDays=spoken(raised.map(dayName));
+    if(!warning&&!enough&&!wetSoon)continue;
     const risk=enough?riskWindow(rain.over,forecast.hourEnds,total,now):null,when=risk?` ${windowText(risk,now)}`:'';
     // The hour under way is "now", and a one-hour stretch has no worst part to name.
     const worst=risk&&risk.worst>now&&risk.end-risk.start>HOUR?`, worst ${day(risk.worst)===day(Math.max(risk.start,now))?'':`${day(risk.worst)} `}about ${hour(risk.worst)}`:'';
-    const reason=warning?`${warning.name} in effect`:`Heavy rain could start mudslides${when}${worst}`;
-    const onSnow=!!rain&&rain.rainOnSnow.share>=SHARE_TO_SHOW,winter=winterNumber(scar.burned,now),place=PLACES[scar.id];
+    const reason=warning?`${warning.name} in effect`:enough?`Heavy rain could start mudslides${when}${worst}`:`Rain on soaked ground could start mudslides ${wetDays}`;
+    const nws=nwsDays(briefing,place?.nws,now),differ=difference(ours,nws?.words,dates);
+    const onSnow=!!rain&&rain.rainOnSnow.share>=SHARE_TO_SHOW,winter=winterNumber(scar.burned,now);
     const inches=v=>`${v.toFixed(1)} in`;
-    const note=[winter>1?`Limits assume a fresh burn. This is its ${ordinal(winter)} winter, so the risk may be lower.`:'',
+    const note=[winter>1&&(enough||onSnow)?`Limits assume a fresh burn. This is its ${ordinal(winter)} winter, so the risk may be lower.`:'',
       onSnow?'Rain is also forecast on top of snow in part of the scar. The limits do not count melting snow, which may raise the risk.':''].filter(Boolean).join(' ');
     const contact=([agency,role])=>contactFor(contacts,{agency,role})??[];
     areas.push({id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
-      short:warning?warning.name:`Mudslide risk${when}`,
-      headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:''].filter(Boolean).join(' '),
-      time:warning?now:Math.max(risk?.start??now,now),point:middle(scar,reached),outline:scar.outline,
+      short:warning?warning.name:enough?`Mudslide risk${when}`:`Raised risk ${wetDays}`,
+      headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:'',(warning||enough)&&raised.length?`Raised ${wetDays} too: rain on soaked ground.`:''].filter(Boolean).join(' '),
+      time:warning?now:Math.max(risk?.start??(enough||ours[0]===1?now:Date.parse(`${raised[0]}T12:00:00Z`)),now),point:middle(scar,reached),outline:scar.outline,
       fills:reached.flatMap(i=>scar.drainages[i].area),
+      levels:{note:differ,days:dates.map(dayName),rows:[
+        {name:'NWS Hanford',note:nws?`Official. All hazards in ${NWS_PLACE[place.nws]}, ${format({weekday:'short',hour:'numeric',minute:'2-digit'},nws.issued)}`:'No current rating could be read. Check weather.gov/hnx.',
+          cells:nws?nws.words.map(w=>({text:w??'Not given',level:w?NWS_RANK[w]:null})):[]},
+        {name:'Our estimate',note:'This scar only. Not a warning',cells:ours.map(level=>({text:level===null?'No data':['Low','Raised','High'][level],level}))}]},
       rows:rain?[{label:'Heaviest hour forecast',value:inches(rain.peakHour),note:'at the wettest spot'},{label:'USGS limit for one hour',value:inches(rain.typicalLimit),note:'typical drainage, fresh burn'}]:[],
       caption:reached.length?'Red: drainages forecast to reach the USGS limit':reason,
-      source:rain?'Mudslide risk is our own check of NOAA forecast rain against USGS limits. It is not an official forecast or a warning.':'Forecast rain over this scar could not be checked.',
+      source:rain?'Mudslide risk is our own check of NOAA forecast rain against USGS limits and of how wet the ground is. It is not an official forecast or a warning.':'Forecast rain over this scar could not be checked.',
       quality:rain?`NOAA HRRR forecast, run ${format({weekday:'short',hour:'numeric'},Date.parse(forecast.runs.at(-1)))}. A forecast check, not a warning.`:'Forecast rain over this scar could not be checked.',
       folds:[...(place?.roads.length?[{title:'Roads and crossings below',lines:place.roads}]:[]),
         ...(rain?.radar?[{title:'Rain so far, by radar',lines:[`About ${inches(rain.radar.typical)} across the scar and up to ${inches(rain.radar.most)} during the ${rain.radar.hours} hours to ${format({weekday:'short',hour:'numeric'},Date.parse(rain.radar.valid))}. Radar can miss rain in the mountains.`]}]:[]),
         {title:'How the limit works',lines:['USGS rated each small drainage right after the fire: the rain in one hour that gave a mudslide a 50% chance. Drainages forecast to reach it are red on the map.',
-          `A scar shows here when a flash flood warning covers it, or when at least ${SHARE_TO_SHOW*100}% of its drainages reach their limit. That share is our own choice, not a USGS rule.`],
+          `A scar shows here when a flash flood warning covers it, or when at least ${SHARE_TO_SHOW*100}% of its drainages reach their limit. That share is our own choice, not a USGS rule.`,
+          `High means drainages reach that limit. Raised means an inch or more of rain in a day on ground wetter than on three of four past winter days, over at least half the scar. Raised is also our own choice.`],
           links:[{label:'USGS assessment for this fire',url:scar.source}]}],
       who:{bringIn:(place?.bringIn??[['county','Leads outside cities']]).flatMap(contact),cities:[],note:note||null,owners:[],lead:'',sources:[]}});
   }

@@ -365,6 +365,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         run: node --use-system-ca scripts/archive-cnrfc-qpf.mjs --archive work/forecast-archive
+      - name: Save burn scar levels beside the NWS public rating
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node --use-system-ca scripts/archive-burn-scars.mjs --archive work/forecast-archive
       - name: Score the Fresno airport rain forecast (about once a day)
         continue-on-error: true
         timeout-minutes: 4
