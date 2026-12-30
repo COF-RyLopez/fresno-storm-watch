@@ -13,6 +13,14 @@ Ryan: Command "is still really text heavy and it feels visually overwhelming", t
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
 
+## Between two open panels (2026-12-29)
+
+Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly". When the panels leave the map about 720 px or less on a computer:
+
+- **Nothing overlaps or is cut off.** Layer names wrap to a second line, and the colour key sits under Play and the time.
+- **An open day** keeps its buttons in place and fades out where there is more to scroll to. The zoom buttons it covers are hidden until it closes.
+- **An alert's Details** does not repeat its own name under the title.
+
 ## Smooth playback (2026-12-29)
 
 Ryan: the weather animations are "really clunky looking" and do not feel "very smooth like other weather apps make it look". Each time used to hold for 1.8 seconds and then fade to the next, the wind was drawn as 4 mile squares, and the place labels changed from one time to the next.
