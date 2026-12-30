@@ -978,7 +978,7 @@ function renderEvidence() {
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
     ...utilityFacts(c),
-    el("p", c.change, "summary"),
+    ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
