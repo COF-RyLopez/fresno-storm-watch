@@ -520,16 +520,17 @@ test('ground saturation opens on marked rain or the day a card names, and clears
 });
 
 test('Creeks draws the records on hand, follows new ones, and leaves with the layer',async t=>{
-  let built=0;
+  let built=0,snow='rain';
   const creeks={CREEK_RAIN:[{label:'0–<1',color:'#111111'}],CREEK_VIEW:[0,0,1,1],CREEK_VIEW_PHONE:[0,0,1,1],loadCreekShapes:async()=>({}),
-    creekLayer:()=>({n:++built,creeks:[{basin:{issued:Date.now()}}],snow:[]})};
+    creekLayer:()=>({n:++built,creeks:[{basin:{issued:Date.now(),snow}}],snow:[]})};
   const h=setup(t,async name=>name==='creek-map'?creeks:snowNow);
   const last=()=>h.calls.filter(([m])=>m==='creeks').at(-1)?.[1];
   await h.owner.select('creeks');
   assert.equal(last().n,1);assert.match(h.nodes.get('weather-time').textContent,/^Rain to /);
-  h.owner.syncSources();assert.equal(last().n,2,'new river records redraw it');
+  h.owner.syncSources();assert.equal(last().n,2,'new river records redraw it');assert.doesNotMatch(h.nodes.get('weather-time').textContent,/snow/);
+  snow='unknown';h.owner.syncSources();assert.match(h.nodes.get('weather-time').textContent,/ · snow unknown in places$/);
   h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last(),null);
-  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,2);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,3);
   await h.owner.select('off');assert.equal(last(),null);
   h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
 });

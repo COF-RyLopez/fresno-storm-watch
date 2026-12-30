@@ -474,8 +474,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       snowDraw();
       const issued = layer.creeks.map((c: any) => c.basin?.issued).filter(Boolean);
       const runs = gauges.map(g => g.properties?.gaugeDisplay?.range?.cycle).filter(Boolean);
+      // Without this, a watershed with no white on it would read as all rain.
+      const gap = layer.creeks.some((c: any) => ["partial", "unknown"].includes(c.basin?.snow)) ? " · snow unknown in places" : "";
       info.textContent = !layer.creeks.length ? "Creek forecasts not available"
-        : issued.length ? `Rain to ${stripTime.format(Date.now() + 72 * 3600000).replace(",", "")}` : "Creek levels · no current rain forecast";
+        : issued.length ? `Rain to ${stripTime.format(Date.now() + 72 * 3600000).replace(",", "")}${gap}` : "Creek levels · no current rain forecast";
       $("weather-issued").textContent = [issued.length && `Rain issued ${localForecastTime.format(Math.max(...issued))}`,
         runs.length && `model runs from ${localForecastTime.format(Math.max(...runs))}`].filter(Boolean).join(" · ");
       if (layer.snow.length) key.append(snowMark); else snowMark.remove();

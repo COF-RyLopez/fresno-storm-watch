@@ -11,7 +11,15 @@ whether the high ground gets rain or snow. Rain on high ground runs off right aw
 - `awipsProducts/RNOHD0RSA.php`: freezing levels every 6 hours for days 1 to 3. A block takes the lower of its two ends.
 - `awipsProducts/RNOHD6RSA.php`: one freezing level a day for days 1 to 6, used after day 3.
 
-The text products repeat the rain. A freezing level is used only when that rain matches the table, so two issues are never mixed.
+The three files are fetched one by one, so one can be from an earlier issue. A text product's freezing levels are used only when all of
+these match the table, otherwise they are left out:
+
+- the issue time, within 10 minutes (issues have come as little as 24 minutes apart);
+- the first forecast day;
+- the rain for that creek. Rain alone is not enough: two issues can repeat the same rain with different freezing levels.
+
+The issue time and day rules held for all 55 pairs of text products checked from Nov 27 to Dec 29, 2026 (Iowa State's archive).
+
 A failed check keeps the last good forecast, which leaves the screen 30 hours after CNRFC issued it.
 
 ## Rain or snow
@@ -22,6 +30,10 @@ The 1,000 ft is a rule of thumb. In heavy rain, snow can fall lower.
 
 Basin outlines are the USGS NLDI upstream basins at each gauge; heights are USGS 3DEP, sampled every 150 to 300 ft on 2026-12-29. The
 outline areas agree with the USGS drainage areas: Mill Creek 128 and 127 square miles, Los Gatos 96 and 95.8, Panoche 311 and 305.
+
+When some wet 6-hour periods have no freezing level, any of them could be colder. Command then never says rain to the top: it says rain or
+snow is not known, or that snow is possible "and maybe lower", with how many periods are missing. The Creeks strip says "snow unknown in
+places".
 
 ## Limits
 
