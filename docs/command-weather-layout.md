@@ -20,6 +20,7 @@ Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's
 - **One panel.** On a computer of any width, opening an alert, a place or a day folds the Needs attention list away. Closing it brings the list back if it was open. The list button swaps them at any time.
 - **A day opens in the side panel**, with the days before and after one tap away. Opening an alert, Weather details or the Map key replaces it. A tap on the map for a reading keeps the day behind a Back button. On a phone the day stays under the map, with the same content.
 - **Key facts first.** An alert opens with NWS's own first sentence (the second too when the first says little and has no number), when it is in effect, where in Fresno County, any damage threat NWS set, and travel when NWS's impacts give it. A day opens with snow, rain, gusts, flash flood level and thunder.
+- **The panel's title is the name of what was tapped** ("Blizzard Warning"), said once. It used to say "Selected place", which meant nothing to a reader and was wrong for an alert. Return to map shows on phones only, because on a computer the map is already beside the panel.
 - **The rest is folded, not removed:** Full NWS text (the whole message), Affected places and instructions, Roads named by NWS, Next review, Nearby concerns, Sources and limits; for a day, its alerts and More about this day. Sections the reader opened stay open when the data refreshes.
 - **Never folded:** a failed alert or outlook check, a missing alert outline, and a rain amount that is not available for the whole day. The wind note stays beside the gusts, because the forecast grid can show less than the alert.
 
@@ -124,7 +125,7 @@ Ryan's third iPhone recording had no words, so these are read from the screen.
 - Open **Weather details** for issue/model times, source, method and coverage. It uses the same Details pane as selected-place evidence.
 - Open **Map key** for reference layers, gauge status colors, explanations and gauge readings. The list scrolls in the pane, not over the map.
 - Hover for a short map preview; tap/click a gauge or other dated readout for its complete information in Details. Cloud-top inspection uses the same path when enabled. Preview placement is constrained to the map viewport and avoids map controls.
-- **Place**, **Weather** and **Map key** organize one inspector. Closing the pane preserves the location and camera. **Return to map** and the phone's **Attention / Map / Details** controls preserve the selected forecast frame.
+- **Details**, **Weather** and **Map key** organize one inspector. Closing the pane preserves the location and camera. **Return to map** and the phone's **Attention / Map / Details** controls preserve the selected forecast frame.
 
 The interface switches to its compact layout on narrow screens or screens no taller than 520 pixels. Short landscape views use a two-column weather strip and horizontal zoom controls. All standard weather and map action buttons retain 44-pixel targets. Observation/forecast distinctions, fixed publisher colors, missing-data notices and source time qualifications stay intact.
 
