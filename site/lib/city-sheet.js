@@ -25,7 +25,7 @@ export const QUESTIONS=[
  {name:'worst',label:'Where is it worst? Is anything above wrong or missing?',kind:'text',lines:3},
  {name:'sandbags',label:'Are sandbags available?',kind:'one',options:['Yes','Running low','No']},
  {name:'shelter',label:'Is a shelter or warming center open? Where?',kind:'text',lines:1},
- {name:'need',label:'What do you need from the County?',kind:'text',lines:3},
+ {name:'need',label:'What do you need from the County? This is a heads-up, not an official resource request.',kind:'text',lines:3},
  {name:'by',label:'Filled in by, phone, and time',kind:'text',lines:1},
 ];
 
