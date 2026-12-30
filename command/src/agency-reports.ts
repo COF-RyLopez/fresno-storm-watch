@@ -1,8 +1,10 @@
 import type { ModuleLoader } from "./module-contracts.ts";
+import type { Picture } from "./city-pdf";
+import type { Sheet } from "../../site/lib/city-sheet.js";
 import type { Spot, WatchArea } from "../../site/lib/watch-areas.js";
 
 export interface ReportAgency { name: string; short: string; role: string; asks: string[]; spot: Spot | null }
-type Seeing = { lines: string[]; picture(asks: string[], by: string): { canvas: HTMLCanvasElement; words: string } };
+export type Seeing = { lines: string[]; level: any; title: string; strip(writer: typeof import("./city-pdf")): Picture[]; picture(asks: string[], by: string): { canvas: HTMLCanvasElement; words: string } };
 interface ReportInput { area: WatchArea; contacts: any; alerts: any[]; alertsMissing: boolean; seeing(now: number): (to: ReportAgency, signal: AbortSignal) => Promise<Seeing> }
 type Calcite = HTMLElement & Record<string, any>;
 
@@ -17,10 +19,11 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
   for (const [name, value] of [["modal", ""], ["heading-level", "2"], ["description", "One email for each agency. You review and send it."]]) dialog.setAttribute(name!, value!);
   state.setAttribute("role", "status");
   const mail = make("calcite-button", "Open in email"), copy = make("calcite-button", "Copy report");
-  const share = make("calcite-button", "Share with picture");
+  const share = make("calcite-button", "Share");
+  const pdf = make("calcite-button", "Make PDF");
   for (const b of [mail, copy, share]) b.slot = "footer-end";
-  copy.setAttribute("appearance", "outline"); share.hidden = true;
-  dialog.append(who, needs, picture, make("h3", "The email"), text, state, copy, mail, share);
+  pdf.slot = "footer-start"; pdf.setAttribute("appearance", "outline"); copy.setAttribute("appearance", "outline"); share.hidden = true;
+  dialog.append(who, needs, picture, make("h3", "The email"), text, state, copy, mail, share, pdf);
   host.append(dialog);
 
   let draft = { subject: "", body: "" }, from = "", opening = 0, image: File | null = null, loading: AbortController | undefined;
@@ -60,8 +63,25 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
     const phone = matchMedia("(pointer:coarse)").matches && !!navigator.canShare?.({ files: [file] });
     shown.alt = words; shown.src = URL.createObjectURL(blob); shown.hidden = again.hidden = false;
     copyImage.hidden = save.hidden = copy.hidden = phone; share.hidden = !phone; mail.setAttribute("appearance", phone ? "outline" : "solid");
-    note.textContent = phone ? "“Share with picture” sends the words and this picture together." : "Open the email first, then copy this picture and paste it in.";
+    note.textContent = phone ? "“Share” sends the words and this picture together." : "Open the email first, then copy this picture and paste it in.";
   }
+
+  /** The same page the cities get: these facts and asks, with a box to type each answer in. The writer is large, so it loads only when asked for. */
+  let making = false, sheet = async (_rain: any) => null as null | { page: Sheet; file: string; strip: Seeing["strip"] | null };
+  pdf.addEventListener("click", async () => {
+    if (making) return;
+    making = pdf.loading = true; state.textContent = "Making the PDF…";
+    try {
+      const [cities, writer] = await Promise.all([moduleAt("city-sheet"), import("./city-pdf")]);
+      const ready = await sheet(await cities.loadMeasuredRain(AbortSignal.timeout(20000)).catch(() => null));
+      if (!ready) return;
+      let strip: Picture[] | null = null;
+      try { strip = ready.strip?.(writer) ?? null; } catch { /* the page still has every number in words */ }
+      writer.savePdf(await writer.cityPdf([ready.page], strip && [strip]), ready.file);
+      state.textContent = "PDF saved to your downloads. Check it, then attach it to the email.";
+    } catch { state.textContent = "The PDF could not be made. Try again in a moment."; }
+    finally { making = pdf.loading = false; }
+  });
 
   return {
     async open({ area, contacts, alerts, alertsMissing, seeing }: ReportInput) {
@@ -76,15 +96,21 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
       const asked = () => { const { off, extra } = choices.get(to.name)!; return [...to.asks.filter(a => !off.has(a)), extra]; };
       const paint = () => { if (!found) return; try { void showPicture(found.picture(asked(), by), `${area.name} ${to.short} ${day}`); } catch { noPicture("The picture could not be drawn. The email still works without it.", true); } };
       async function load() {
-        loading?.abort(); clearTimeout(later); const mine = loading = new AbortController(); found = null;
+        loading?.abort(); clearTimeout(later); const mine = loading = new AbortController(); found = null; pdf.disabled = true;
         noPicture("Drawing the weather picture…");
         try {
           const next = await look(to, AbortSignal.any([mine.signal, AbortSignal.timeout(60000)]));
           if (mine.signal.aborted) return;
-          found = next; write();
-        } catch { if (!mine.signal.aborted) noPicture("The picture could not be drawn. The email still works without it.", true); }
+          found = next; pdf.disabled = false; write();
+        } catch { if (!mine.signal.aborted) pdf.disabled = false, noPicture("The picture could not be drawn. The email still works without it.", true); }
       }
       redo = () => void load();
+      sheet = async rain => {
+        // Everything is read at once, so an agency picked while the file is being made cannot mix with this one.
+        const [person, asks, due, name, seen] = [to, asked(), by, from, found], words = await moduleAt("agency-sheet");
+        return { page: words.agencySheet({ area, to: person, asks, by: due, from: name, lines: seen?.lines ?? [], level: seen?.level, title: seen?.title, rain, alerts, alertsMissing, contacts, href: location.href }, now),
+          file: words.agencyFile(area, person, now), strip: seen?.strip ?? null };
+      };
       function write() {
         // The picture carries the asks too: hide the old one at once, and draw again when the typing stops.
         if (found) { noPicture("Drawing the weather picture…"); clearTimeout(later); later = setTimeout(paint, 350); }

@@ -7,7 +7,7 @@ import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./we
 import { createWeatherAnswers, type Answer } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
-import { createAgencyReports, type ReportAgency } from "./agency-reports";
+import { createAgencyReports, type ReportAgency, type Seeing } from "./agency-reports";
 import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
@@ -262,7 +262,7 @@ const agencyReports = createAgencyReports({ moduleAt, host: document.body, notif
  *  fails leaves its panel saying so. The readings are the ones on screen when the report was opened, so its words and pictures agree. */
 function reportSeeing(area: WatchArea, now: number) {
   const seen = feeds, rains = new Map<string, Promise<any>>();
-  return async (to: ReportAgency, signal: AbortSignal) => {
+  return async (to: ReportAgency, signal: AbortSignal): Promise<Seeing> => {
     const [draw, words, rivers, creeks] = await Promise.all([moduleAt("report-picture"), moduleAt("agency-report"), loadRiverTools(), moduleAt("creek-map")]), failed = () => null;
     const at = to.spot?.at ?? area.point, place = at.join(), key = to.spot?.gauge ?? area.key;
     const own = draw.levelSeries(seen.bundle?.input?.entries?.find((e: any) => e.id === key)?.gauge, seen.features.find((f: any) => f.properties?.gaugeId === key)?.properties?.gaugeDisplay);
@@ -271,9 +271,15 @@ function reportSeeing(area: WatchArea, now: number) {
     if (!rains.has(place)) rains.set(place, draw.loadSpotRain(at, AbortSignal.timeout(45000), now).catch(() => { rains.delete(place); return null; }));
     const [weather, rain, lines, shapes, outline] = await Promise.all([draw.loadReportWeather(signal), rains.get(place)!,
       rivers.loadRiverLines(signal).catch(failed), areaShapes ?? (typeof area.outline === "string" ? creeks.loadCreekShapes(signal).catch(failed) : null), county]);
-    return { lines: words.spotLines({ spot: to.spot, area, title, level: own, rain }, now),
+    const land = areaTools!.areaLayer([area], shapes).outlines[0]?.geometry ?? null;
+    return { lines: words.spotLines({ spot: to.spot, area, title, level: own, rain }, now), level: own, title,
+      strip: ({ pictureStrip }) => pictureStrip([
+        [own ? 166 : 196, (ctx, width, height, size) => draw.drawWeatherMap(ctx, { width, height, size, kind: "rain", layer: weather.rain, county: outline, rivers: lines, outline: land, point: area.point, name: area.name })],
+        ...(own ? [[171, (ctx: CanvasRenderingContext2D, width: number, height: number, size: number) => draw.drawLevel(ctx, { width, height, size, title, ...own }, now)] as [number, any]] : []),
+        [own ? 171 : 324, (ctx, width, height, size) => draw.drawBars(ctx, { width, height, size, title: `Rain at ${to.spot?.name ?? area.name}, six hours each`, note: "NWS forecast, inches of water", blocks: rain?.blocks ?? null, format: draw.inchText, least: .5 })],
+      ]),
       picture: (asks: string[], by: string) => draw.agencyPicture({ area, to, asks, by, spot: to.spot, weather, rain, county: outline, rivers: lines,
-        outline: areaTools!.areaLayer([area], shapes).outlines[0]?.geometry ?? null, level: own, levelTitle: title, hours: draw.scarHours(seen.burnRain?.forecast, area.key, now) }, now) };
+        outline: land, level: own, levelTitle: title, hours: draw.scarHours(seen.burnRain?.forecast, area.key, now) }, now) };
   };
 }
 /** Reports are for agencies outside the EOC: nothing to write when only the County is named. */

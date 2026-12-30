@@ -17,6 +17,9 @@ const WAZE=['Flooding','Road closed','Hazard on road'];
 /** @typedef {{label:string,value:string,note?:string}} SheetRow */
 /** @typedef {{name:string,label:string,kind:'one'|'many'|'text',options?:string[],lines?:number}} Question */
 
+/** A page of the status PDF, for a city or an agency.
+ * @typedef {{id:string,city:string,title:string,asOf:string,now:SheetRow[],gaps:string[],ahead:SheetRow[],questions:Question[],link:string,closing:string[]}} Sheet */
+
 /** The city's own part. Options are short, so the sheet can be filled in on a phone in a minute. @type {Question[]} */
 export const QUESTIONS=[
  {name:'status',label:'How is the city doing?',kind:'one',options:['Normal','Watching','Responding','Need help']},
@@ -91,7 +94,8 @@ export function cityAhead(outlook,weather,areas=[],now=Date.now()){
 }
 
 /** Everything on one city's page. The heading, closing lines and link match the agency reports (docs/agency-reports.md).
- *  @param {{outlook:any,weather:any,feeds:any,rain:any,areas?:any[],office?:{name:string,phone:string,afterHours?:string}|null,href:string}} input */
+ *  @param {{outlook:any,weather:any,feeds:any,rain:any,areas?:any[],office?:{name:string,phone:string,afterHours?:string}|null,href:string}} input
+ *  @returns {Sheet} */
 export function citySheet({outlook,weather,feeds,rain,areas=[],office=null,href},now=Date.now()){
  const {city}=outlook,seen=citySightings({outlook,feeds,rain},now),url=new URL(href),today=format({weekday:'short',month:'short',day:'numeric'},now);
  const list=items=>new Intl.ListFormat('en-US').format(items);
