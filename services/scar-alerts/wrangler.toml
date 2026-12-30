@@ -1,0 +1,13 @@
+name = "storm-watch-scar-alerts"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[triggers]
+# Every two minutes: a flash flood warning leaves little time.
+crons = ["*/2 * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+# Made once with: npx wrangler kv namespace create STATE
+id = "REPLACE_WITH_NAMESPACE_ID"

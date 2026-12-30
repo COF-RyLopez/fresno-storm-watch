@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {areaLayer,orderAreas} from '../site/lib/watch-areas.js';
-import {burnScarAreas,riskWindow,scarRecordId,scarRecords,warningFor,windowText,winterNumber} from '../site/lib/burn-scar-watch.js';
+import {burnScarAreas,dayLevels,difference,nwsDays,riskWindow,scarRecordId,scarRecords,warningFor,windowText,winterNumber} from '../site/lib/burn-scar-watch.js';
 
 const contacts=JSON.parse(await readFile(new URL('../site/data/water-contacts.json',import.meta.url),'utf8'));
 const reference=JSON.parse(await readFile(new URL('../site/data/burn-scars.json',import.meta.url),'utf8'));
@@ -87,4 +87,38 @@ test('a warning that crosses the edge of a scar counts even where it touches no 
   const corners=garnet.outline.coordinates.flatMap(p=>p[0]),clear=corners.find(c=>garnet.drainages.every(d=>Math.abs(d.point[0]-c[0])>.002||Math.abs(d.point[1]-c[1])>.002));
   const edge={...alert('Flash Flood Warning',clear),features:[{geometry:box(clear,.001)}]};
   assert.equal(warningFor(garnet,[edge],now),edge);
+});
+
+const wet=(...shares)=>({issued:'2026-12-30T00:00:00Z',days:shares.map((share,i)=>({start:new Date(Date.parse('2026-12-30T12:00:00Z')+i*86400000).toISOString(),end:'',rain:1,share}))});
+const risk=(sierra,issued='2026-12-30T14:44:00Z')=>({document:{risk:{issued,days:['2026-12-30','2026-12-31','2027-01-01','2027-01-02'],sierra,valley:['Major','Major','Moderate','Minor']}}});
+
+test('soaked ground raises days the hourly limit misses, and the NWS rating comes first',()=>{
+  const day=Date.parse('2026-12-30T17:30:00Z'),rain={...forecast(scar(garnet,122,{wetGround:wet(.7,1,.99,0)}),scar(basin,0,{wetGround:wet(0,1,0,0)}),scar(salt,0,{wetGround:wet(0,0,0,1)})),generatedAt:'2026-12-30T17:20:00Z'};
+  const [g,b,...rest]=burnScarAreas({reference,forecast:rain,briefing:risk(['Extreme','Extreme','Moderate','Minor'])},day);
+  assert.equal(rest.length,0,'a day three days off does not bring a scar up by itself');
+  assert.match(g.headline,/ Raised Thu and Fri too: rain on soaked ground\.$/);
+  assert.deepEqual(g.levels.days,['Wed','Thu','Fri','Sat']);assert.deepEqual(g.levels.rows.map(r=>r.name),['NWS Hanford','Our estimate']);
+  assert.deepEqual(g.levels.rows.map(r=>r.cells.map(c=>c.text)),[['Extreme','Extreme','Moderate','Minor'],['High','Raised','Raised','Low']]);
+  assert.equal(g.levels.note,'NWS rates Thu higher than we do. Plan on the NWS rating.');assert.match(g.who.note,/^Limits assume/);
+  assert.equal(b.headline,'Rain on soaked ground could start mudslides Thu.');assert.equal(b.short,'Raised risk Thu');assert.equal(b.fills.length,0);assert.ok(b.time>day);
+  assert.equal(b.who.note,null);
+});
+
+test('a day nobody checked is not called low, and an old or odd NWS rating is not shown',()=>{
+  const day=Date.parse('2026-12-30T17:30:00Z');
+  assert.deepEqual(dayLevels({over:[0],wetGround:null},['2026-12-30T18:00:00Z'],100,day),[null,null,null,null]);
+  assert.deepEqual(dayLevels({over:[0],wetGround:{...wet(1),issued:'2026-12-28T00:00:00Z'}},['2026-12-30T18:00:00Z'],100,day),[null,null,null,null]);
+  assert.deepEqual(dayLevels({over:[9],wetGround:wet(1,0)},['2026-12-30T18:00:00Z'],100,day),[2,0,null,null]);
+  assert.equal(nwsDays(risk(['Extreme'],'2026-12-28T14:44:00Z'),'sierra',day),null);assert.equal(nwsDays({document:{}},'sierra',day),null);assert.equal(nwsDays(risk(['Not rated']),'sierra',day),null);
+  assert.deepEqual(nwsDays(risk(['Major','Not rated']),'sierra',day).words,['Major',null,null,null]);
+  assert.equal(difference([2,null],['Minor','Extreme'],['2026-12-30','2026-12-31']),'We rate Wed higher than NWS does. Its rating is for the whole region, not this scar.');
+  assert.equal(difference([2],null,['2026-12-30']),'');
+});
+
+test('the archive keeps our level beside the NWS rating, only when something changed',async()=>{
+  const {changed,scarRecordsNow}=await import('../scripts/archive-burn-scars.mjs');
+  const day=Date.parse('2026-12-30T17:30:00Z'),data={forecast:{...forecast(scar(garnet,122,{wetGround:wet(1,1)}),scar(salt,0)),generatedAt:'2026-12-30T17:20:00Z'},briefing:risk(['Extreme','Extreme','Moderate','Minor'])};
+  const records=scarRecordsNow(data,day);assert.deepEqual(records.map(r=>r.nws[0]),['Extreme','Major']);assert.deepEqual(records[0].ours,[2,1,null,null]);
+  const lines=records.map(r=>JSON.stringify(r));assert.equal(changed(records,lines).length,0);
+  assert.deepEqual(changed([{...records[0],reached:150},{...records[1],ours:[1,0,0,0]}],lines).map(r=>r.scar),[garnet.id,salt.id]);
 });

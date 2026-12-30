@@ -16,6 +16,7 @@ import {countyGeometry} from './model.js';
 /** `id` is the record a tap opens; `key` names the place itself (a gauge or lake), so a layer that already draws it can say so.
  * @typedef {{id:string,key:string,name:string,state:'action'|'flood',reason:string,short:string,headline:string,time:number|null,
  *   point:[number,number],outline:string|any|null,who:WhoToCall,
+ *   levels?:{note:string,days:string[],rows:{name:string,note:string,cells:{text:string,level:0|1|2|null}[]}[]},
  *   fills?:any[],rows?:{label:string,value:string,note?:string}[],quality?:string,source?:string,caption?:string,folds?:{title:string,lines:string[],links?:{label:string,url:string}[]}[]}} WatchArea
  * `asks` are what the EOC may want from that agency, for its report (agency-report.js). `source` says whose numbers these are.
  * `outline` is a creek id or a GeoJSON shape. `fills` are the trouble spots inside, drawn while the area is open. */
