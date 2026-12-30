@@ -11,7 +11,7 @@ const area={id:'river:los-gatos',name:'Los Gatos Creek',headline:'Forecast to pa
 const write=(over={})=>agencyReport({area,to:reportRecipients(area,contacts)[0],asks:reportRecipients(area,contacts)[0].asks,contacts,href,...over},now);
 
 test('reports go to every agency and city named, but not to the County OES that sends them',()=>{
- assert.deepEqual(reportRecipients(area,contacts).map(p=>p.name),['City of Coalinga','State Department of Water Resources','City of Huron']);
+ assert.deepEqual(reportRecipients(area,contacts).map(p=>p.name),['City of Coalinga','State Department of Water Resources','Caltrans District 6','City of Huron']);
  assert.deepEqual(reportRecipients(area,null),[]);
  for(const id of Object.keys(contacts.areas))for(const p of reportRecipients({who:whoToCall(contacts,'river:'+id)},contacts))
   assert.ok(p.asks.length>=3&&new Set(p.asks).size===p.asks.length,`${id} ${p.name}`);
@@ -28,7 +28,7 @@ test('a report leads with the ask, then what is seen and why them, and links to 
 const H=3600000,rain={blocks:[.2,1.1,.3].map((value,i)=>({start:now+i*6*H,end:now+(i+1)*6*H,value}))};
 const level={units:'ft',flow:975,stage:null,observed:[],forecast:[{time:now-H,value:9},{time:now+H,value:4.4},{time:now+2*H,value:4.1}]};
 test('each agency gets its own place: the point nearest it, and the rain there',()=>{
- const [coalinga,dwr,huron]=reportRecipients(area,contacts);
+ const [coalinga,dwr,,huron]=reportRecipients(area,contacts);
  assert.deepEqual([coalinga.spot.name,coalinga.spot.gauge,dwr.spot.name,dwr.spot.gauge,huron.spot.name,huron.spot.gauge],['Coalinga',undefined,'El Dorado Ave','LGAC1','Huron','LGAC1']);
  const lines=spotLines({spot:dwr.spot,area:{...area,key:'LGCC1'},title:'Lower creek',level,rain},now);
  assert.deepEqual(lines,['Lower creek: forecast high 4.4 ft, Wed 7:48 AM, about 975 cubic feet per second. No flood level is published there.','Rain at El Dorado Ave: about 1.6 in by Thu 12:48 AM, heaviest Wed 12:48 PM to 6:48 PM.']);

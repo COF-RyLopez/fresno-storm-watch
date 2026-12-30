@@ -23,13 +23,23 @@ An area to watch (`docs/watch-areas.md`) has a **Write agency reports** button i
 
 Ryan (2026-12-30) asked for weather graphics, then for more focus on each agency. Each agency has its own picture: what we need from it at the top, a close-up of the three-day rain with its place marked, radar for the whole county, the creek level nearest it (or drainages at the USGS limit each hour), and rain at its place every six hours. A lake has no level chart. It is drawn again when a request changes, and nothing offers to send it while it does not match the words.
 
-- **A mail link cannot carry a picture.** On a computer the reader copies the picture and pastes it into the email, or saves it. On a phone **Share with picture** hands the words and the picture to the share sheet together. A ready-made draft file (.eml) was left out: people report that the new Outlook opens those read-only or drops what is attached.
+- **A mail link cannot carry a picture.** On a computer the reader copies the picture and pastes it into the email, or saves it. On a phone **Share** hands the words and the picture to the share sheet together. A ready-made draft file (.eml) was left out: people report that the new Outlook opens those read-only or drops what is attached.
 - It is drawn from the sources, not from the map on screen, so it is the same whatever layer is open.
 - A source that fails leaves its panel saying so. A period with no number shows "?", never zero. The email works without the picture.
 - White background and its own rain colors, light to dark, up to 8 inches. The map's colors run the other way for a dark screen and stop at 2 inches.
 - Every time has its day, because the picture may be opened tomorrow.
 
 `site/lib/report-picture.js` draws it. `drawWeatherMap`, `drawBars` and `drawLevel` are separate, take any width and height, and return one line of words, so other sheets can use them.
+
+## The PDF
+
+Ryan (2026-12-30) wanted the other responsible agencies to get what the cities get, but only while risk is raised for them. So **Make PDF** sits in the same window, and there is no list of agencies to pick from on a quiet day.
+
+It is the cities' own page (`command/src/city-pdf.ts`): what we see at the agency's place, what to watch, three small pictures, and each request with a box to type the answer in. Facts and requests are the email's. Anything that could not be read is named on the page. The file is made in the browser; nothing is sent or stored. Words: `site/lib/agency-sheet.js`.
+
+## Which agencies an area brings in
+
+An area can only show up if something is published to compare it with: today the Los Gatos Creek gauge (the only one here with a stage), Pine Flat and Millerton when in their flood space, and the rated burn scars. The Salt scar names only the County, because no other owner or operator there has been found in a published source, so it has no report.
 
 ## Where the requests come from
 

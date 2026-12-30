@@ -78,6 +78,7 @@ export interface Modules {
   "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
   "city-model": typeof import("../../site/lib/city-model.js");
   "city-sheet": typeof import("../../site/lib/city-sheet.js");
+  "agency-sheet": typeof import("../../site/lib/agency-sheet.js");
   "creek-map": typeof import("../../site/lib/creek-map.js");
   "watch-areas": typeof import("../../site/lib/watch-areas.js");
   "report-picture": typeof import("../../site/lib/report-picture.js");

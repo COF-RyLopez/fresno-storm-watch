@@ -23,6 +23,7 @@ const exportsByModule = {
   "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
   "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer", "orderAreas"],
   "burn-scar-watch": ["burnScarAreas"],
+  "agency-sheet": ["agencySheet", "agencyFile"],
   "report-picture": ["drawWeatherMap", "drawBars", "drawLevel", "inchText", "loadReportWeather", "loadSpotRain", "agencyPicture", "levelSeries", "scarHours"],
   "agency-report": ["reportRecipients", "agencyReport", "mailLink", "replyBy", "spotLines"],
   "river-map": ["loadRiverLines", "riverLayer", "riverList", "riverAnswer", "riverGlance"],

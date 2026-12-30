@@ -1,7 +1,7 @@
 import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import type { citySheet } from "../../site/lib/city-sheet.js";
+import type { Sheet } from "../../site/lib/city-sheet.js";
 
-export type Sheet = ReturnType<typeof citySheet>;
+export type { Sheet };
 /** Drawn by the shared weather pictures (site/lib/report-picture.js). `x` counts from the left margin, in points. */
 export interface Picture { x: number; width: number; height: number; jpeg: string }
 const W = 612, H = 792, LEFT = 40, RIGHT = W - 40, LABEL = 82;
@@ -21,11 +21,28 @@ function wrap(text: string, font: PDFFont, size: number, width: number) {
   return line ? [...lines, line] : lines;
 }
 
+/** Draws panels side by side for the strip above the questions. Each gives its width in points and paints that much. */
+export function pictureStrip(panels: [number, (ctx: CanvasRenderingContext2D, width: number, height: number, size: number) => string][], gap = 12, height = 126, size = 7.5): Picture[] {
+  let x = 0;
+  return panels.map(([width, paint]) => {
+    const canvas = document.createElement("canvas"), left = x, ctx = canvas.getContext("2d")!;
+    x += width + gap; canvas.width = width * 3; canvas.height = height * 3; ctx.scale(3, 3);
+    paint(ctx, width, height, size);
+    return { x: left, width, height, jpeg: canvas.toDataURL("image/jpeg", .88) };
+  });
+}
+/** Hands a finished file to the reader's downloads. The link stays off the page: an open dialog makes everything outside it unclickable. */
+export function savePdf(bytes: Uint8Array, name: string) {
+  const a = document.createElement("a"), url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }));
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 /** One page for each city: what we see, what is coming, and boxes the city can type into. Nothing here is sent or stored. */
-export async function cityPdf(sheets: Sheet[], pictures: Picture[][] | null = null): Promise<Uint8Array> {
+export async function cityPdf(sheets: Sheet[], pictures: Picture[][] | null = null, title = "Fresno County storm status by city"): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), form = pdf.getForm();
   const body = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  pdf.setTitle(sheets.length === 1 ? sheets[0]!.title : "Fresno County storm status by city"); pdf.setLanguage("en-US");
+  pdf.setTitle(sheets.length === 1 ? sheets[0]!.title : title); pdf.setLanguage("en-US");
   for (const [i, sheet] of sheets.entries()) {
     // A busy city shrinks its text a little, then loses its pictures, before anything is cut. The questions keep their size.
     let scale = 1, strip = pictures?.[i] ?? [];

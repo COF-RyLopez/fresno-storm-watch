@@ -51,28 +51,19 @@ export function createCityPanel({ tools, moduleAt, feeds, watching, backdrop, se
     } catch { return null; }
   }
   /** The pictures each page carries: rain over the county, the city's rain by six hours, and its creek if that is past a published stage. */
-  async function pictures(outlooks: any[], forecast: any[]): Promise<Picture[][]> {
+  async function pictures(outlooks: any[], forecast: any[], { pictureStrip }: typeof import("./city-pdf")): Promise<Picture[][]> {
     // The rain map gets a limited wait: a page without it still says so, and the numbers are in the text.
     const signal = AbortSignal.timeout(25000), [draw, under] = await Promise.all([moduleAt("report-picture"), backdrop(signal)]);
     const { rain } = await draw.loadReportWeather(signal);
     return outlooks.map((outlook, i) => {
       const { city } = outlook, over = outlook.over[0], shape = feeds().mapContext?.cities?.features.find((f: any) => f.properties.id === city.id)?.geometry ?? null;
       const readings = over && feeds().bundle?.input?.entries?.find((e: any) => e.id === over.id)?.gauge, display = over && feeds().features.find((f: any) => f.properties?.gaugeId === over.id)?.properties?.gaugeDisplay;
-      const level = draw.levelSeries(readings, display), gap = 12, widths = level ? [166, 171, 171] : [196, 324], height = 126, size = 7.5;
-      const panels: ((ctx: CanvasRenderingContext2D, width: number) => string)[] = [
-        (ctx, width) => draw.drawWeatherMap(ctx, { width, height, size, kind: "rain", layer: rain, county: under.county, rivers: under.rivers, outline: shape, point: city.at, name: city.name }),
-        ...(level ? [(ctx: CanvasRenderingContext2D, width: number) => draw.drawLevel(ctx, { width, height, size, title: over.name, ...level })] : []),
-        (ctx, width) => draw.drawBars(ctx, { width, height, size, title: `Rain in ${city.name}, every six hours`, note: "NWS forecast, inches", blocks: forecast[i]?.blocks ?? null, format: draw.inchText, least: .5 }),
-      ];
-      let x = 0;
-      return panels.map((panel, k) => {
-        const canvas = document.createElement("canvas"), width = widths[k]!, left = x;
-        x += width + gap; canvas.width = width * 3; canvas.height = height * 3;
-        const ctx = canvas.getContext("2d")!;
-        ctx.scale(3, 3);
-        panel(ctx, width);
-        return { x: left, width, height, jpeg: canvas.toDataURL("image/jpeg", .88) };
-      });
+      const level = draw.levelSeries(readings, display), widths = level ? [166, 171, 171] : [196, 324];
+      return pictureStrip([
+        [widths[0]!, (ctx, width, height, size) => draw.drawWeatherMap(ctx, { width, height, size, kind: "rain", layer: rain, county: under.county, rivers: under.rivers, outline: shape, point: city.at, name: city.name })],
+        ...(level ? [[widths[1]!, (ctx: CanvasRenderingContext2D, width: number, height: number, size: number) => draw.drawLevel(ctx, { width, height, size, title: over.name, ...level })] as [number, any]] : []),
+        [widths.at(-1)!, (ctx, width, height, size) => draw.drawBars(ctx, { width, height, size, title: `Rain in ${city.name}, every six hours`, note: "NWS forecast, inches", blocks: forecast[i]?.blocks ?? null, format: draw.inchText, least: .5 })],
+      ]);
     });
   }
   let making = false;
@@ -82,16 +73,13 @@ export function createCityPanel({ tools, moduleAt, feeds, watching, backdrop, se
     making = true; notify(ids.length === 1 ? `Making the PDF for ${name}…` : `Making ${ids.length} pages…`);
     try {
       // The writer is large, so it loads only when someone asks for a PDF.
-      const [sheets, { cityPdf }] = await Promise.all([moduleAt("city-sheet"), import("./city-pdf")]);
+      const [sheets, writer] = await Promise.all([moduleAt("city-sheet"), import("./city-pdf")]);
       const rain = await sheets.loadMeasuredRain(AbortSignal.timeout(20000)).catch(() => null);
       const outlooks = ids.map(outlookOf).filter(Boolean), forecast = await Promise.all(outlooks.map(forecastFor));
-      const drawn = await pictures(outlooks, forecast).catch(() => null);
+      const drawn = await pictures(outlooks, forecast, writer).catch(() => null);
       const now = Date.now(), { areas, contacts } = watching();
-      const file = new Blob([await cityPdf(outlooks.map((outlook, i) => sheets.citySheet({ outlook, weather: forecast[i], feeds: feeds(), rain, areas,
-        office: contacts?.agencies.county ?? null, href: location.href }, now)), drawn) as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
-      const a = el("a") as HTMLAnchorElement, url = URL.createObjectURL(file);
-      a.href = url; a.download = sheets.sheetFile(name, now); document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      writer.savePdf(await writer.cityPdf(outlooks.map((outlook, i) => sheets.citySheet({ outlook, weather: forecast[i], feeds: feeds(), rain, areas,
+        office: contacts?.agencies.county ?? null, href: location.href }, now)), drawn), sheets.sheetFile(name, now));
       notify(`${ids.length === 1 ? `PDF for ${name}` : `PDF with ${ids.length} pages`} saved to your downloads. Check it, then email it.`);
     } catch { notify("The PDF could not be made. Try again in a moment."); }
     finally { making = false; }

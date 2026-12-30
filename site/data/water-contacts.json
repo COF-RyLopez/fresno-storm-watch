@@ -68,7 +68,14 @@
    "asks": [
     "Tell us which levees you are checking, and how often.",
     "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
-   ]
+   ],
+   "spot": {
+    "name": "Kings River at Highway 43",
+    "at": [
+     -119.6362,
+     36.4534
+    ]
+   }
   },
   "lsjld": {
    "name": "Lower San Joaquin Levee District",
@@ -77,7 +84,15 @@
    "asks": [
     "Tell us which levees you are checking, and how often.",
     "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
-   ]
+   ],
+   "spot": {
+    "name": "San Joaquin River near Mendota",
+    "at": [
+     -120.3782,
+     36.8105
+    ],
+    "gauge": "SJMC1"
+   }
   },
   "usfs": {
    "name": "US Forest Service",
@@ -124,6 +139,48 @@
     "Tell us which levees you are checking, and how often.",
     "Tell us right away about seepage, erosion or slumping, and if you need crews or rock."
    ]
+  },
+  "caltrans": {
+   "name": "Caltrans District 6",
+   "short": "Caltrans",
+   "phone": "(559) 444-2518",
+   "asks": [
+    "Tell us about flooding or closures where Interstate 5 and the state highways cross the creek.",
+    "Tell us before you close a highway, and which detour you will use."
+   ]
+  },
+  "fwa": {
+   "name": "Friant Water Authority",
+   "short": "Friant Water",
+   "phone": "(559) 562-6305",
+   "asks": [
+    "Tell us how much Millerton water the Friant-Kern Canal can take in the next three days.",
+    "Tell us right away about any trouble on the canal."
+   ],
+   "spot": {
+    "name": "Friant Dam",
+    "at": [
+     -119.705,
+     37.001
+    ]
+   }
+  },
+  "ccid": {
+   "name": "Central California Irrigation District",
+   "short": "Central California Irrigation",
+   "phone": "(209) 826-1421",
+   "asks": [
+    "Tell us before any gate change at Mendota Dam that sends more water downstream.",
+    "Tell us right away about any trouble at the dam."
+   ],
+   "spot": {
+    "name": "Mendota Dam",
+    "at": [
+     -120.3718,
+     36.7884
+    ],
+    "gauge": "SJMC1"
+   }
   }
  },
  "areas": {
@@ -151,6 +208,18 @@
       "at": [
        -120.2089,
        36.1669
+      ],
+      "gauge": "LGAC1"
+     }
+    },
+    {
+     "agency": "caltrans",
+     "role": "Looks after Interstate 5 and the state highways that cross the creek",
+     "spot": {
+      "name": "Interstate 5 crossing",
+      "at": [
+       -120.1855,
+       36.1667
       ],
       "gauge": "LGAC1"
      }
@@ -190,7 +259,8 @@
    "sources": [
     "nld",
     "plan",
-    "aqueduct"
+    "aqueduct",
+    "caltrans"
    ]
   },
   "panoche": {
@@ -334,6 +404,14 @@
     {
      "agency": "lsjld",
      "role": "Looks after San Joaquin River levees and the Chowchilla Bypass"
+    },
+    {
+     "agency": "fwa",
+     "role": "Runs the Friant-Kern Canal, which starts at Friant Dam"
+    },
+    {
+     "agency": "ccid",
+     "role": "Owns and runs Mendota Dam"
     }
    ],
    "cities": [
@@ -396,7 +474,14 @@
     },
     {
      "agency": "krcd",
-     "role": "Named on the levees, along with James Irrigation District"
+     "role": "Named on the levees, along with James Irrigation District",
+     "spot": {
+      "name": "James Bypass",
+      "at": [
+       -120.1803,
+       36.6525
+      ]
+     }
     }
    ],
    "cities": [
@@ -456,6 +541,10 @@
   "release": {
    "label": "Fresno Irrigation on Pine Flat releases",
    "url": "https://fresnoirrigation.com/post/reduced-pine-flat-releases-clear-kings-river-runoff-capacity-as-new-atmospheric-river-arrives"
+  },
+  "caltrans": {
+   "label": "Caltrans District 6 maintenance",
+   "url": "https://dot.ca.gov/caltrans-near-me/district-6/district-6-programs/d6-maintenance"
   }
  },
  "cityAsks": [
