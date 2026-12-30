@@ -30,6 +30,8 @@ export interface Concern {
   revision?: string;
   alertTiming?: { start: number | null; end: number | null };
   alertZones?: string[];
+  /** The NWS event number that stays the same when an alert is sent again. */
+  alertEvent?: { vtec: string[]; issued: number | null; update: boolean };
   /** The alert's shape was drawn by NWS for this alert, not taken from its forecast zones. */
   ownOutline?: boolean;
   alertArea?: string;
@@ -100,6 +102,8 @@ export interface FeedState {
   cities?: any;
   cityPosts?: any;
   burnRain?: any;
+  /** The last few days of forecasts (scripts/build-forecast-history.mjs), to tell what changed. */
+  forecastHistory?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

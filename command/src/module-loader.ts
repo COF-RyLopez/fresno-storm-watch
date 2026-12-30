@@ -32,6 +32,7 @@ const exportsByModule = {
   "day-cards": ["dayCards", "dayMap", "dayLook"],
   "eoc-model": ["current"],
   "gfs-wide": ["createWideWeather"],
+  "forecast-changes": ["forecastChanges", "changesSince", "seenNow", "remember", "heldCreeks"],
   "forecast-timeline": ["createForecastTimeline"],
   "mill-creek-flood-areas": ["loadMillCreekFloodAreas", "millCreekPicture", "millCreekNotes"],
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],

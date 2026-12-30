@@ -24,6 +24,7 @@ site/data/satellite-water/
 site/data/soil-saturation/
 site/data/burn-scars-latest.json
 site/data/burn-scar-estimate.json
+site/data/forecast-history.json
 site/data/prepared-weather/
 site/data/waze-latest.json
 site/data/calls-latest.json

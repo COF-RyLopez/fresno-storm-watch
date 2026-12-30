@@ -287,6 +287,21 @@ small {
 .important small { font-size:14px; color:#f1e3c6; }
 .important button { pointer-events:auto; margin-top:8px; padding:0 14px; background:#121c21d9; border:1px solid #ffffff3d; text-shadow:none; font-weight:600; }
 .important button:hover { background:#34474e; }
+/* What got worse since the last look: the one solid orange thing on the page, and gone once each place is opened. */
+.important .change-bar { display:flex; align-items:center; gap:10px; justify-self:stretch; min-height:48px; padding:5px 12px; border:0; border-radius:8px; background:#ffb84d; color:#14191c; text-align:left; font-weight:400; }
+.important .change-bar:hover { background:#ffc56d; }
+.change-bar::before { content:"▲"; font-size:15px; } .change-bar::after { content:"›"; margin-left:auto; font-size:24px; line-height:1; }
+.important .change-bar span { display:grid; font-size:13px; line-height:1.3; font-weight:400; color:inherit; }
+.change-bar b { font-size:15px; line-height:1.25; }
+.important .change-bar small { display:block; font-size:13px; color:inherit; }
+.change-tag,.focus-card .change-tag { width:fit-content; margin:0 0 10px; padding:3px 10px; border-radius:6px; background:#ffb84d; color:#14191c; font-size:15px; font-weight:700; }
+.change-tag.lower,.focus-card .change-tag.lower { background:#3b4d55; color:#e3ebee; }
+.change-table { width:100%; margin:0 0 8px; border-collapse:collapse; font-size:15px; text-align:left; }
+.change-table :is(th,td) { padding:7px 6px 7px 0; border-top:1px solid #ffffff22; font-weight:400; color:var(--muted); }
+.focus-card small + .focus-strip { margin-top:12px; }
+.change-table tr:first-child > * { padding-top:0; border:0; font-size:13px; }
+.change-table th[scope="row"] { color:#e3ebee; }
+.change-table tr:not(:first-child) td:last-child { color:#fff; font-weight:700; }
 /* A chosen place names itself there instead, and the wide view has its way home there. */
 .map-panel:is(.placed,.wide,:has(#day-view:not([hidden]))) .important { display:none; }
 .storm-words h3 { margin:0 0 6px; font-size:15px; }
@@ -1205,6 +1220,9 @@ summary {
   .map-panel > .important > :is(strong,span,small) { grid-column:1; }
   .map-panel > .important > small { grid-column:1/-1; line-height:1.35; }
   .map-panel > .important > button { grid-column:2; grid-row:1/3; align-self:center; margin:0; }
+  /* The whole width, in place of the rain line, so the map keeps its room. */
+  .map-panel > .important > .change-bar { grid-column:1/-1; grid-row:3; align-self:stretch; margin-top:6px; }
+  .map-panel > .important:has(.change-bar) > small { display:none; }
   #attention-shell,#evidence { --calcite-shell-panel-width:100vw; --calcite-shell-panel-max-width:100vw; }
   .map-tools[layout="horizontal"] { height:60px; }
   .map-tools :is(#attention-toggle,.desk-tool),.maplibregl-ctrl-group { display:none; } /* fingers zoom and tilt; the tab below opens the list */

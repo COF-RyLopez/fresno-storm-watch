@@ -90,6 +90,7 @@ export interface Modules {
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "gfs-wide": typeof import("../../site/lib/gfs-wide.js");
   "focus-card": typeof import("../../site/lib/focus-card.js");
+  "forecast-changes": typeof import("../../site/lib/forecast-changes.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
   "mill-creek-flood-areas": typeof import("../../site/lib/mill-creek-flood-areas.js");
   "satellite-water": typeof import("../../site/lib/satellite-water.js");

@@ -1,3 +1,4 @@
+import type { CardChange } from "../../site/lib/focus-card.js";
 import type { Modules } from "./module-contracts.ts";
 
 type Card = ReturnType<Modules["focus-card"]["focusCard"]>;
@@ -9,7 +10,11 @@ interface FocusViewOptions {
   /** The card changed size. */
   resized(): void;
 }
-export interface FocusState { id: string; card: Card; next: { id: string; name: string } | null; canCall: boolean; forecastOn: boolean; contacts: unknown }
+export interface FocusState { id: string; card: Card; next: { id: string; name: string } | null; canCall: boolean; forecastOn: boolean; contacts: unknown;
+  /** What changed at this place since it was last opened. */
+  change: CardChange | null;
+  /** `next` is another place that changed. */
+  toChange: boolean }
 const el = (tag: string, text?: string, className?: string) => {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;
@@ -22,6 +27,19 @@ const button = (text: string, act: () => void, className?: string) => {
   return b;
 };
 
+/** What changed at a place: one tag, the old and new numbers side by side, and what could still change them. */
+export function changeWords(change: CardChange): HTMLElement[] {
+  const out = [el("p", change.tag, change.lower ? "change-tag lower" : "change-tag")];
+  if (change.table) {
+    const table = el("table", undefined, "change-table"), head = el("tr"), scope = (cell: HTMLElement, to: string) => { cell.setAttribute("scope", to); return cell; };
+    head.append(el("td"), ...change.table.columns.map(c => scope(el("th", c), "col")));
+    table.append(head, ...change.table.rows.map(([name, ...values]) => { const row = el("tr"); row.append(scope(el("th", name), "row"), ...values.map(v => el("td", v))); return row; }));
+    out.push(table);
+  }
+  if (change.note) out.push(el("small", change.note));
+  return out;
+}
+
 /** One alert at a time: the way back, the way on, and one short card. docs/command-weather-layout.md */
 export function createFocusView({ host, back, next, more, forecast, call, resized }: FocusViewOptions) {
   let shown: FocusState | null = null, signature = "", calling = false;
@@ -30,7 +48,7 @@ export function createFocusView({ host, back, next, more, forecast, call, resize
   top.append(home, onward); host.replaceChildren(top, card);
   new ResizeObserver(() => host.style.setProperty("--card-height", `${card.offsetHeight}px`)).observe(card);
   function draw() {
-    const { card: c, canCall, forecastOn } = shown!;
+    const { card: c, canCall, forecastOn, change } = shown!;
     const hadFocus = card.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.act : undefined;
     card.dataset.tone = c.tone;
     const who = el("p", undefined, "focus-who"), title = el("h2", c.headline);
@@ -40,8 +58,10 @@ export function createFocusView({ host, back, next, more, forecast, call, resize
     if (c.gap) out.push(el("p", c.gap, "focus-gap"));
     if (calling) out.push(...call());
     else if (!forecastOn) {
-      if (c.text) out.push(el("p", c.text));
-      if (c.strip) {
+      if (change) { const [tag, ...rest] = changeWords(change); out.push(tag); if (c.text) out.push(el("p", c.text)); out.push(...rest); }
+      else if (c.text) out.push(el("p", c.text));
+      // The old and new numbers already say what a creek's strip would.
+      if (c.strip && !change?.table) {
         const strip = el("dl", undefined, "focus-strip");
         for (const { label, value, level } of c.strip.cells) { const cell = el("div"), v = el("dd", value); if (level !== null) v.dataset.level = String(level); cell.append(el("dt", label), v); strip.append(cell); }
         if (c.strip.cells.length) out.push(strip);
@@ -67,7 +87,8 @@ export function createFocusView({ host, back, next, more, forecast, call, resize
       signature = now;
       if (!state) return;
       onward.hidden = !state.next;
-      if (state.next) onward.setAttribute("aria-label", `Next: ${state.next.name}`);
+      onward.textContent = state.toChange ? "Next change" : "Next";
+      if (state.next) onward.setAttribute("aria-label", `${onward.textContent}: ${state.next.name}`);
       draw();
     },
     /** Puts a keyboard or screen reader on what just opened. */
