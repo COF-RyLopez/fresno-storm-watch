@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "creeks" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
+export type WeatherMode = "off" | "rain" | "creeks" | "rivers" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","creeks","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
+  ["off","rain","creeks","rivers","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -18,6 +18,8 @@ interface WeatherDependencies {
   county?: Promise<any>;
   /** River records and gauge features now on hand, for the Creeks layer. */
   getCreeks?(): {concerns: Concern[]; gauges: any[]};
+  /** Reservoir records, their metric settings and gauge features now on hand, for the Rivers layer. */
+  getRivers?(): {reservoirs: any; settings: any; gauges: any[]};
   /** The layer now on the map, whoever opened it. */
   onMode?(mode: WeatherMode, asked: boolean): void;
   /** The forecast time now on the map, or null when the layer has none. */
@@ -68,7 +70,7 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},getCreeks=()=>({concerns:[],gauges:[]}),county}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},getCreeks=()=>({concerns:[],gauges:[]}),getRivers=()=>({reservoirs:null,settings:null,gauges:[]}),county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
@@ -83,6 +85,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
   let rainPreparation: AbortController | undefined;
   let syncCreeks: (() => void) | undefined;
+  let syncRivers: (() => void) | undefined;
   let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
   let snowDraw: (()=>void | Promise<boolean | undefined>) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
   /** False only when the newest snow picture could not be shown; one replaced or hidden meanwhile is not a failure. */
@@ -489,6 +492,42 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (!getSelection()) snowTimer = setTimeout(() => { if (active() && !weatherSuspended) fit(); }, 150);
   }
 
+  /** How full the two lakes are and what they release, and the rivers they feed. Same records as Details. */
+  async function showRivers(epoch: number) {
+    const info = $("weather-time"), request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    if (!getMap()?.rivers) { info.textContent = "Rivers is on the standard map · switch in the Views menu"; return; }
+    const source = await moduleAt("river-map");
+    if (!active()) return;
+    $("weather-source").replaceChildren(
+      el("p", "Lake cards show the water stored as a share of the full lake. The red mark is where the space kept empty for floods begins. That limit moves with the season and the snowpack, and it can be reported a few days late."),
+      el("p", "River cards show the level on each gauge's own scale, in feet. It is not the depth of the water, and two gauges cannot be compared. \"Steady\" means little change in the last hours. Most of these gauges have no published action stage, so a gray card does not mean safe."),
+      link("Lake reports (CDEC)", "https://cdec.water.ca.gov/reportapp/javareports?name=RES"));
+    let lines: any;
+    try { lines = await source.loadRiverLines(request.signal); }
+    catch { if (active()) info.textContent = "River map unavailable · lake and river levels are in Details"; return; }
+    if (!active()) return;
+    const fit = () => getMap()?.focus([...(phone.matches ? source.RIVER_VIEW_PHONE : source.RIVER_VIEW)] as [number, number, number, number], true, 20);
+    $("weather-extra").replaceChildren(button("Fit rivers", () => { fit(); pane("map"); }));
+    const entry = (name: string, kind: string) => { const n = el("span", name, "legend-band"), mark = el("i", undefined, "legend-swatch"); mark.dataset.level = kind; n.prepend(mark); return n; };
+    const key = (title: string, ...entries: HTMLElement[]) => { const n = el("div", undefined, "creek-key"); n.append(el("strong", title), ...entries); return n; };
+    const rivers = key("River", entry("gauge level", "river"), entry("county line", "county"));
+    $("weather-controls").replaceChildren(key("Lake", entry("water now", "now"), entry("flood space starts", "limit")), rivers);
+    syncRivers = () => {
+      if (!active()) return;
+      const layer = source.riverLayer(lines, getRivers());
+      snowDraw = () => { if (!weatherSuspended && active()) getMap()?.rivers(layer); };
+      snowDraw();
+      info.textContent = layer.cards.length ? "Latest readings" : "Lake and river levels not available";
+      const read = layer.lakes.filter((l: any) => l.time !== null).map((l: any) => `${l.name.replace(" Lake", "")} ${localForecastTime.format(l.time)}`);
+      $("weather-issued").textContent = read.length ? `Lake readings: ${read.join(", ")}` : "";
+    };
+    syncRivers();
+    // As in Creeks: the keys change the map's height first.
+    if (!getSelection()) snowTimer = setTimeout(() => { if (active() && !weatherSuspended) fit(); }, 150);
+  }
+
   function suspendWeather() {
     if (weatherSuspended) return;
     weatherSuspended = true;
@@ -498,6 +537,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (weatherMode === "rain") {getMap()?.rain(null); if (placePoints.length) getMap()?.gustPoints([]);}
     if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
     if (weatherMode === "creeks") getMap()?.creeks?.(null);
+    if (weatherMode === "rivers") getMap()?.rivers?.(null);
     if (weatherMode.startsWith("snow-") || weatherMode === "ground") {
         getMap()?.snowCover(null);
       getMap()?.snowfall(null);
@@ -531,6 +571,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     syncRainSources = undefined; drainRainRefresh = undefined;
     if (syncCreeks) getMap()?.creeks?.(null);
     syncCreeks = undefined;
+    if (syncRivers) getMap()?.rivers?.(null);
+    syncRivers = undefined;
     rainPreparation?.abort(); rainPreparation = undefined;
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
@@ -995,6 +1037,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       await showCreeks(epoch);
       return;
     }
+    if (mode === "rivers") {
+      await showRivers(epoch);
+      return;
+    }
     if (mode === "ground") {
       await showGround(epoch, at);
       return;
@@ -1072,7 +1118,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     /** Move the open layer to this time. False when the layer or the time is not on the map now. */
     seek(mode: WeatherMode, at: number) {return !destroyed && mode === weatherMode && !!seekFrame?.(at);},
     syncAdvisory: syncAdvisoryWeather,
-    syncSources() { if (!destroyed) { syncRainSources?.(); syncCreeks?.(); } },
+    syncSources() { if (!destroyed) { syncRainSources?.(); syncCreeks?.(); syncRivers?.(); } },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
     invalidateScope() {

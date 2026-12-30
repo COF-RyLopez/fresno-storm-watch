@@ -535,6 +535,22 @@ test('Creeks draws the records on hand, follows new ones, and leaves with the la
   h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
 });
 
+test('Rivers draws the readings on hand, follows new ones, and leaves with the layer',async t=>{
+  let built=0;
+  const rivers={RIVER_VIEW:[0,0,1,1],RIVER_VIEW_PHONE:[0,0,1,1],loadRiverLines:async()=>({}),
+    riverLayer:()=>({n:++built,cards:built>2?[]:[{}],lakes:[{name:'Pine Flat Lake',time:Date.now()}]})};
+  const h=setup(t,async name=>name==='river-map'?rivers:snowNow);
+  const last=()=>h.calls.filter(([m])=>m==='rivers').at(-1)?.[1];
+  await h.owner.select('rivers');
+  assert.equal(last().n,1);assert.equal(h.nodes.get('weather-time').textContent,'Latest readings');assert.match(h.nodes.get('weather-issued').textContent,/^Lake readings: Pine Flat /);
+  h.owner.syncSources();assert.equal(last().n,2,'new readings redraw it');
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last(),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,2);
+  h.owner.syncSources();assert.match(h.nodes.get('weather-time').textContent,/not available/);
+  await h.owner.select('off');assert.equal(last(),null);
+  h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
+});
+
 test('an answer opens the rain at its own period with place numbers, and closing clears both',async t=>{
  const now=Date.now(),base=Math.floor(now/(6*3600000))*6*3600000;
  const windows=[0,1,2,3].map(i=>({layer:14+i,issue:now-60000,start:base+i*6*3600000,end:base+(i+1)*6*3600000}));

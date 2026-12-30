@@ -15,7 +15,8 @@ export const CONFIG = Object.freeze({
   county3dGroundRelease: '2026-11-18.0',
   environment: {
     pollMs:300_000,
-    weatherCheckMaxAgeMs:420_000,
+    // Checked on the same 15-minute rhythm as the gauges (rivers.staleMs below): at 7 minutes a current rain forecast dropped out of river Details.
+    weatherCheckMaxAgeMs:22*60_000,
     radarMaxAgeMs:20*60_000,
     qpfMaxAgeMs:24*3_600_000,
     snapshotPollMs:60_000,

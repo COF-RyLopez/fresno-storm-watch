@@ -81,7 +81,7 @@ export function gaugeDisplay(gauge,assessment,station,now=Date.now(),range=null)
   ...(assessment.gaps||[]),
   ...(scale?[`Station display scale ${riverValue(scale.min,m.units)} to ${riverValue(scale.max,m.units)}; capped at ends. Not capacity or water depth.`]:['No threshold scale available.']),
   `NWS NWPS · ${station.id}`].join('\n');
- return {id:station.id,range,forecastOnly,name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,
+ return {id:station.id,range,forecastOnly,name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,forecastOffset:!!assessment.forecastOffset,
   current,status,color:GAUGE_STATES[status].color,label:qualifier,thresholds,trend,forecast,scale,fraction,readout,recent,
   age:age===null?null:Math.round(age*2)/2,shortName:shortGaugeName(gauge?.name||station.name),
   hoverText:[gauge?.name||station.name,reading,qualifier,forecastOnly?forecast?`Forecast high · ${riverValue(forecast.value,m.units)}`:'Forecast unavailable':`Trend · ${trendText}`].join('\n'),

@@ -658,7 +658,7 @@ summary {
   .day-card strong { font-size:15px; }
   .day-unit { display:none; }
   #weather-legend[data-scale] .legend-band { width:32px; }
-  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"],[data-mode="rivers"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
   .weather-dock:not([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-legend { justify-content:flex-start; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
 }
@@ -776,6 +776,10 @@ summary {
 .creek-key [data-level="forecast"] { background:#929da2; }
 .creek-key [data-level="reach"] { background:#4d5a61; }
 .creek-key [data-level="stage"] { height:4px; background:#ff5d4d; vertical-align:middle; }
+.weather-dock[data-mode="rivers"] #weather-controls { display:flex; flex-wrap:wrap; gap:2px 14px; }
+.creek-key [data-level="limit"] { width:4px; height:14px; background:#ff5d4d; vertical-align:middle; }
+.creek-key [data-level="river"] { width:18px; height:5px; background:#3fa9f5; vertical-align:middle; }
+.creek-key [data-level="county"] { width:18px; height:0; background:none; border:0; border-top:2px dashed #8b979d; vertical-align:middle; }
 .creek-key [data-level="snow"] { background:#f5faff; border:1px solid #17466f; }
 #weather-legend { grid-area:legend; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; align-items:center; line-height:1.5; }
 #weather-legend > small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
@@ -1227,7 +1231,7 @@ summary {
   .answer-card { flex:0 0 auto; padding:0 11px; font-size:14px; }
   /* Play and time on one line, colours on the next; the bars do the stepping. */
   .weather-dock,.weather-dock:is([data-mode="radar"],[data-mode="clouds"]) { flex:1 1 100%; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"controls now" "legend legend"; gap:0 10px; }
-  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"],[data-mode="rivers"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
   .weather-now #weather-time { flex:1; }
   #weather-legend { justify-content:flex-start; }
@@ -1394,9 +1398,17 @@ button {
 #flood-zone-note, #satellite-water-notes, #mill-creek-notes { font-size: .85em; opacity: .85; }
 
 /* Paired release and downstream-gauge trends in Details. */
-.release-trend figure { margin: .5rem 0 .75rem; }
-.release-trend h4 { margin: 0 0 .2rem; font-size: .85rem; }
-.release-trend svg { display: block; width: 100%; max-width: 440px; height: auto; }
+/* A river's Details: the numbers first, the rest behind its title. */
+.river-glance { width:100%; border-collapse:collapse; }
+.river-glance :is(th,td) { padding:9px 0; border-bottom:1px solid var(--line); text-align:right; vertical-align:baseline; }
+.river-glance th { padding-right:12px; text-align:left; font-weight:400; color:var(--muted); }
+.river-glance td { font-size:17px; font-weight:600; }
+.river-glance small { display:block; font-size:12px; font-weight:400; color:var(--muted); }
+.river-fold > :is(section, .next-step) > h3:first-child:not(.chart > h3) { display:none; }
+.river-fold > .next-step { margin-top:0; border-top:0; }
+.release-trend figure, .river-fold figure { margin: .5rem 0 .75rem; }
+.release-trend h4, .river-fold h4 { margin: 0 0 .2rem; font-size: .85rem; }
+.release-trend svg, .river-fold figure svg { display: block; width: 100%; max-width: 440px; height: auto; }
 .power-review ul { margin: .25rem 0; padding-left: 1.1rem; max-height: 12rem; overflow: auto; font-size: .85rem; }
 #power-network-note { font-size: .8rem; margin: .25rem 0 .5rem; }
 /* The longest alert names on the narrowest phones. */

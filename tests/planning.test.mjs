@@ -55,7 +55,7 @@ test('current gauge rise remains reviewable when rainfall fails',()=>{
   assert.equal(r.review,true);assert.equal(r.rainfall.maximum,null);assert.equal(r.status,'River change — review');
 });
 test('expired rainfall and stale browser checks invalidate point amounts',()=>{
-  for(const change of [x=>x.rain.cycle.end=now-1,x=>x.rain.checked=now-8*60000,x=>x.rain.cycle.issue=now-25*HOUR]){
+  for(const change of [x=>x.rain.cycle.end=now-1,x=>x.rain.checked=now-23*60000,x=>x.rain.cycle.issue=now-25*HOUR]){
     const x=input('baseline');x.rain.points.MIL.value=1;change(x);assert.equal(lower(evaluateAreas(x,now)).rainfall.maximum,null);
   }
 });
@@ -66,7 +66,7 @@ test('missing newer release record blocks increase while retaining dated last va
   assert.equal(r.increasing,false);assert.equal(r.sample.value,600);assert.match(r.reason,/missing/);
 });
 test('release comparisons reject gaps, identity changes and failed collection',()=>{
-  for(const mutate of [x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).value=null,x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).time-=24*HOUR,x=>x.reservoirs.snapshot.stations[0].metrics.release.sensor=23,x=>x.reservoirs.error='failed',x=>x.reservoirs.checked=now-8*60000]){
+  for(const mutate of [x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).value=null,x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).time-=24*HOUR,x=>x.reservoirs.snapshot.stations[0].metrics.release.sensor=23,x=>x.reservoirs.error='failed',x=>x.reservoirs.checked=now-23*60000]){
     const x=input();mutate(x);const r=releaseEvidence({...x.reservoirs,config:CONFIG.environment},{station:'MIL',metric:'release'},now);assert.equal(r.increasing,false);assert.equal(r.delta,null);
   }
 });

@@ -33,6 +33,10 @@ Watersheds colored by the rain headed for them, with their names, creek lines an
 - **It steps in** to the six creeks when it opens, because their names do not fit in the county view. It stays put when a place is open.
 - **No timeline.** The colors are 3-day totals, so the strip gives only the time they run to.
 
+## Rivers (2026-12-30)
+
+How full the two lakes are, what they release, and the level of the rivers below them, third in the layer row. A tap opens the few numbers that matter, with everything else behind closed titles. Rules: [rivers-layer.md](rivers-layer.md).
+
 ## The whole answer in the headline (2026-12-29)
 
 From the research into faster storm screens: a risk word alone is easy to misread, and a closed panel should say what is in it.
