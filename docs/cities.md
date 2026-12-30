@@ -12,7 +12,7 @@ A city stands out (orange, first in the list) only for something the other citie
 
 - Rain and gusts: the NWS forecast grid cell at the city center, through the last alert's end, or 72 hours. The cell loads when the city is opened. A total with a missing period is not shown.
 - Alerts: matched by the city's forecast zone, else by the alert's own outline. An alert with neither is named as not mapped yet.
-- Creeks: the forecast points listed for the city. Only Los Gatos Creek (LGCC1) publishes an action level today.
+- Creeks: the forecast points listed for the city. Only Los Gatos Creek (LGCC1) publishes an action level today. It also marks Huron, which is downstream, and the panel says the gauge is upstream.
 - Sandbags: active sites on the County list whose address is in the city.
 
 ## City websites (`npm run collect:city-posts`)

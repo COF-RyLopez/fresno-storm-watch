@@ -16,10 +16,11 @@ export const POSTS_MAX_AGE=2*HOUR;
 export const POST_WINDOW=10*DAY;
 
 /** Points and Census ids match command-context.json. `grid` and `zone` were read from api.weather.gov/points on 2026-12-29; each load
- *  checks the cell still holds the city. `creeks` are the forecast points on water that reaches or passes the city.
+ *  checks the cell still holds the city. `creeks` are the forecast points on water that reaches or passes the city;
+ *  those also in `upstream` are well above it, and the panel says so.
  *  `facebook` was found by search or on the city's site; `embed` is true where Facebook's own page box showed posts to a
  *  signed-out visitor on 2026-12-29. `feed` says how the collector reads the city's site; null where it cannot. */
-const city=(name,geoid,at,grid,zone,site,extra={})=>Object.freeze({id:'city:'+geoid,name,at,grid,zone,site,creeks:[],facebook:null,embed:false,alertPage:null,sandbags:null,...extra});
+const city=(name,geoid,at,grid,zone,site,extra={})=>Object.freeze({id:'city:'+geoid,name,at,grid,zone,site,creeks:[],upstream:[],facebook:null,embed:false,alertPage:null,sandbags:null,...extra});
 const civic=site=>({alertPage:site+'AlertCenter.aspx'});
 export const CITIES=Object.freeze([
  city('Clovis','0614218',[-119.7029,36.8252],'HNX/56,103','CAZ307','https://www.clovisca.gov/',{facebook:'clovis.ca',embed:true}),
@@ -27,7 +28,7 @@ export const CITIES=Object.freeze([
  city('Firebaugh','0624134',[-120.456,36.8588],'HNX/29,109','CAZ302','https://firebaugh.org/',{creeks:['SJMC1'],facebook:'people/City-of-Firebaugh/100066769651219'}),
  city('Fowler','0625436',[-119.6785,36.6305],'HNX/55,94','CAZ306','https://www.fowlercity.org/',{facebook:'people/The-City-of-Fowler/61584708455737'}),
  city('Fresno','0627000',[-119.7871,36.7378],'HNX/52,100','CAZ307','https://www.fresno.gov/',{creeks:['SJXC1'],facebook:'FresnoCA'}),
- city('Huron','0636084',[-120.1029,36.2027],'HNX/36,78','CAZ305','https://huronca.gov/',{creeks:['LGAC1'],facebook:'CityofHuron',embed:true}),
+ city('Huron','0636084',[-120.1029,36.2027],'HNX/36,78','CAZ305','https://huronca.gov/',{creeks:['LGCC1','LGAC1'],upstream:['LGCC1'],facebook:'CityofHuron',embed:true}),
  city('Kerman','0638226',[-120.0599,36.7236],'HNX/42,101','CAZ306','https://www.cityofkerman.gov/',{...civic('https://www.cityofkerman.gov/'),sandbags:'https://www.cityofkerman.gov/317/Sandbags-Available',facebook:'CityofKermanCA'}),
  city('Kingsburg','0638562',[-119.554,36.5138],'HNX/58,88','CAZ306','https://www.cityofkingsburg-ca.gov/',{...civic('https://www.cityofkingsburg-ca.gov/'),facebook:'cityofkingsburg',embed:true}),
  city('Mendota','0646828',[-120.3816,36.7536],'HNX/31,104','CAZ302','https://www.cityofmendota.com/',{creeks:['SJMC1','PNEC1'],facebook:'people/City-of-Mendota/100068240576786'}),
@@ -65,7 +66,7 @@ export function cityCreeks(c,features){
   const now=d.current?d.value:null,high=d.forecast;
   if(now===null&&!high)return [];
   const levels=d.thresholds||[],top=Math.max(now??-Infinity,high?.value??-Infinity);
-  return [{id,record:p.id,name:d.name,units:d.units,now,high,over:levels.filter(t=>top>=t.value).at(-1)||null,reached:levels.some(t=>now!==null&&now>=t.value)}];
+  return [{id,record:p.id,name:d.name+(c.upstream.includes(id)?`, upstream of ${c.name}`:''),units:d.units,now,high,over:levels.filter(t=>top>=t.value).at(-1)||null,reached:levels.some(t=>now!==null&&now>=t.value)}];
  });
 }
 /** What each city faces beyond the alerts every city shares. `gaps` names checks that are missing or failed, so quiet is never read as clear.

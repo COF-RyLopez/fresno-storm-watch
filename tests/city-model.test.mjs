@@ -20,8 +20,10 @@ test('a city stands out only for what the others do not share',()=>{
  const o=cityOutlook({alerts:[flood,wind],features:[gauge(8.34)]},now);
  assert.deepEqual(o.cities.filter(c=>c.reasons.length).map(c=>c.city.name),['Coalinga','Firebaugh','Huron','Mendota']);
  assert.deepEqual(byName(o,'Coalinga').reasons,['Los Gatos Creek forecast to 8.3 ft','Wind Advisory']);
+ assert.deepEqual(byName(o,'Huron').reasons,['Los Gatos Creek forecast to 8.3 ft','Wind Advisory']);
+ assert.match(cityBriefing(byName(o,'Huron'),null,now),/near Coalinga, upstream of Huron: forecast to reach 8\.3 ft/);
  assert.deepEqual(byName(o,'Clovis').shared,[flood]);
- assert.equal(citiesFor(flood,o).length,15);assert.deepEqual(citiesFor({id:'river:los-gatos'},o).map(c=>c.name),['Coalinga']);
+ assert.equal(citiesFor(flood,o).length,15);assert.deepEqual(citiesFor({id:'river:los-gatos'},o).map(c=>c.name),['Coalinga','Huron']);
  const [list,...cities]=cityConcerns(o,context.cities);
  assert.equal(list.cityIds.length,15);assert.equal(list.cityIds[0],byName(o,'Coalinga').city.id);
  assert.ok(cities.every(c=>!c.review&&c.features.length===1));
