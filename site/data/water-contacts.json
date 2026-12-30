@@ -37,7 +37,14 @@
    "asks": [
     "Send us the planned Pine Flat Dam releases for the next three days.",
     "Tell us before releases go up, and by how much."
-   ]
+   ],
+   "spot": {
+    "name": "Pine Flat Dam",
+    "at": [
+     -119.325,
+     36.833
+    ]
+   }
   },
   "reclamation": {
    "name": "US Bureau of Reclamation",
@@ -45,7 +52,14 @@
    "asks": [
     "Send us the planned Friant Dam releases for the next three days.",
     "Tell us before releases go up, and by how much."
-   ]
+   ],
+   "spot": {
+    "name": "Friant Dam",
+    "at": [
+     -119.705,
+     37.001
+    ]
+   }
   },
   "krcd": {
    "name": "Kings River Conservation District",
@@ -79,7 +93,14 @@
    "asks": [
     "Tell us if anyone is at Balch Camp or Balch Power House, and how to reach them.",
     "Tell us about any outage or damage there."
-   ]
+   ],
+   "spot": {
+    "name": "Balch Camp",
+    "at": [
+     -119.1232,
+     36.903
+    ]
+   }
   },
   "roads": {
    "name": "Fresno County Roads",
@@ -87,7 +108,14 @@
    "asks": [
     "Check the creek crossings on Trimmer Springs Rd before the heaviest rain, if it is safe.",
     "Tell us right away about slides, blocked culverts or closures."
-   ]
+   ],
+   "spot": {
+    "name": "Trimmer Springs Rd",
+    "at": [
+     -119.1596,
+     36.8886
+    ]
+   }
   },
   "jid": {
    "name": "James Irrigation District",
@@ -117,7 +145,15 @@
      "role": "Runs the aqueduct and basin where the creek ends",
      "asks": [
       "Tell us how much creek water the aqueduct and the basin near Huron can take."
-     ]
+     ],
+     "spot": {
+      "name": "El Dorado Ave",
+      "at": [
+       -120.2089,
+       36.1669
+      ],
+      "gauge": "LGAC1"
+     }
     }
    ],
    "cities": [
@@ -129,7 +165,8 @@
     {
      "geoid": "0636084",
      "name": "Huron",
-     "role": "Downstream, near where the creek ends"
+     "role": "Downstream, near where the creek ends",
+     "gauge": "LGAC1"
     }
    ],
    "note": "About 4.6 miles of levee at Coalinga have no listed owner. Who keeps the creek channel clear was not found.",
@@ -168,7 +205,14 @@
     },
     {
      "agency": "dwr",
-     "role": "Runs the aqueduct the creek crosses"
+     "role": "Runs the aqueduct the creek crosses",
+     "spot": {
+      "name": "Aqueduct crossing",
+      "at": [
+       -120.5675,
+       36.7085
+      ]
+     }
     }
    ],
    "cities": [

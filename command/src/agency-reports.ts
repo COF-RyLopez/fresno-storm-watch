@@ -1,10 +1,12 @@
 import type { ModuleLoader } from "./module-contracts.ts";
-import type { WatchArea } from "../../site/lib/watch-areas.js";
+import type { Spot, WatchArea } from "../../site/lib/watch-areas.js";
 
-interface ReportInput { area: WatchArea; contacts: any; alerts: any[]; alertsMissing: boolean; picture(signal: AbortSignal): Promise<{ canvas: HTMLCanvasElement; words: string }> }
+export interface ReportAgency { name: string; short: string; role: string; asks: string[]; spot: Spot | null }
+type Seeing = { lines: string[]; picture(asks: string[], by: string): { canvas: HTMLCanvasElement; words: string } };
+interface ReportInput { area: WatchArea; contacts: any; alerts: any[]; alertsMissing: boolean; seeing(now: number): (to: ReportAgency, signal: AbortSignal) => Promise<Seeing> }
 type Calcite = HTMLElement & Record<string, any>;
 
-/** One "what to watch" email per agency, written from the area's panel. Nothing is sent or stored here: the reader's own mail app opens
+/** One email per agency, led by what the EOC needs from it, written from the area's panel. Nothing is sent or stored here: the reader's own mail app opens
  *  with the draft. Wording lives in site/lib/agency-report.js, the requests in site/data/water-contacts.json. */
 export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: ModuleLoader; host: HTMLElement; notify(text: string): void }) {
   const make = (tag: string, text = "", className = "") => {
@@ -33,49 +35,60 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
     catch (error) { if ((error as Error).name !== "AbortError") state.textContent = "This phone could not share the picture. Use Open in email instead."; }
   });
   dialog.addEventListener("calciteDialogClose", () => loading?.abort());
-  async function drawPicture(load: ReportInput["picture"], name: string) {
-    loading?.abort(); const mine = loading = new AbortController();
-    const title = make("h3", "The picture"), note = make("p", "Drawing the weather picture…", "week-note");
-    note.setAttribute("role", "status"); image = null; share.hidden = true; copy.hidden = false; mail.setAttribute("appearance", "solid"); picture.replaceChildren(title, note);
-    try {
-      const { canvas, words } = await load(AbortSignal.any([mine.signal, AbortSignal.timeout(60000)]));
-      const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/png"));
-      if (mine.signal.aborted || !blob) { if (!blob) throw Error("No picture"); return; }
-      const file = image = new File([blob], `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, { type: "image/png" });
-      const shown = document.createElement("img"), row = make("div", "", "report-actions"); shown.alt = words; shown.className = "report-picture"; shown.src = URL.createObjectURL(blob);
-      shown.onload = () => URL.revokeObjectURL(shown.src);
-      const phone = matchMedia("(pointer:coarse)").matches && !!navigator.canShare?.({ files: [file] });
-      const copyImage = make("calcite-button", "Copy picture"), save = make("calcite-button", "Save picture"), again = make("calcite-button", "Draw again");
-      again.addEventListener("click", () => void drawPicture(load, name));
-      for (const b of [copyImage, save, again]) b.setAttribute("appearance", "outline");
-      copyImage.addEventListener("click", async () => {
-        try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); note.textContent = "Picture copied. Paste it into the email."; }
-        catch { note.textContent = "This browser blocked copying the picture. Save it and attach it instead."; }
-      });
-      save.addEventListener("click", () => { const a = document.createElement("a"), url = URL.createObjectURL(blob); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000); });
-      row.append(...(phone ? [again] : [copyImage, save, again]));
-      note.textContent = phone ? "“Share with picture” sends the words and this picture together." : "Open the email first, then copy this picture and paste it in.";
-      share.hidden = !phone; copy.hidden = phone; mail.setAttribute("appearance", phone ? "outline" : "solid");
-      picture.replaceChildren(title, shown, row, note);
-    } catch {
-      if (mine.signal.aborted) return;
-      const again = make("calcite-button", "Draw again"); again.setAttribute("appearance", "outline"); again.addEventListener("click", () => void drawPicture(load, name));
-      note.textContent = "The picture could not be drawn. The email still works without it."; picture.append(again);
-    }
+  const button = (text: string, act: () => void) => { const b = make("calcite-button", text); b.setAttribute("appearance", "outline"); b.addEventListener("click", act); return b; };
+  const title = make("h3", "The picture"), note = make("p", "", "week-note"), shown = document.createElement("img"), row = make("div", "", "report-actions");
+  note.setAttribute("role", "status"); shown.className = "report-picture"; shown.hidden = true;
+  shown.onload = () => URL.revokeObjectURL(shown.src);
+  const copyImage = button("Copy picture", async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": image! })]); note.textContent = "Picture copied. Paste it into the email."; }
+    catch { note.textContent = "This browser blocked copying the picture. Save it and attach it instead."; }
+  }), save = button("Save picture", () => {
+    const a = document.createElement("a"), url = URL.createObjectURL(image!); a.href = url; a.download = image!.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }), again = button("Draw again", () => redo());
+  let redo = () => {}, drawing = 0;
+  row.append(copyImage, save, again); picture.append(title, shown, row, note);
+  /** Until a picture matches the words, nothing offers to send one. */
+  function noPicture(text: string, retry = false) {
+    drawing++; image = null; shown.hidden = true; copyImage.hidden = save.hidden = true; again.hidden = !retry;
+    share.hidden = true; copy.hidden = false; mail.setAttribute("appearance", "solid"); note.textContent = text;
+  }
+  async function showPicture({ canvas, words }: ReturnType<Seeing["picture"]>, name: string) {
+    const mine = ++drawing, blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/png"));
+    if (mine !== drawing) return;
+    if (!blob) { noPicture("The picture could not be drawn. The email still works without it.", true); return; }
+    const file = image = new File([blob], `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, { type: "image/png" });
+    const phone = matchMedia("(pointer:coarse)").matches && !!navigator.canShare?.({ files: [file] });
+    shown.alt = words; shown.src = URL.createObjectURL(blob); shown.hidden = again.hidden = false;
+    copyImage.hidden = save.hidden = copy.hidden = phone; share.hidden = !phone; mail.setAttribute("appearance", phone ? "outline" : "solid");
+    note.textContent = phone ? "“Share with picture” sends the words and this picture together." : "Open the email first, then copy this picture and paste it in.";
   }
 
   return {
-    async open({ area, contacts, alerts, alertsMissing, picture: load }: ReportInput) {
+    async open({ area, contacts, alerts, alertsMissing, seeing }: ReportInput) {
       const mine = ++opening;
       let lib;
       try { lib = await moduleAt("agency-report"); } catch { notify("The report could not be loaded. Try again in a moment."); return; }
       if (mine !== opening) return;
       // The report keeps the numbers and the time it was opened with, so they always belong together.
       const now = Date.now(), people = lib.reportRecipients(area, contacts), choices = new Map(people.map(p => [p.name, { off: new Set<string>(), extra: "" }]));
-      let to = people[0]!;
+      const look = seeing(now), day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+      let to = people[0]!, by = lib.replyBy(area, now), found: Seeing | null = null, later: ReturnType<typeof setTimeout> | undefined;
+      const asked = () => { const { off, extra } = choices.get(to.name)!; return [...to.asks.filter(a => !off.has(a)), extra]; };
+      const paint = () => { if (!found) return; try { void showPicture(found.picture(asked(), by), `${area.name} ${to.short} ${day}`); } catch { noPicture("The picture could not be drawn. The email still works without it.", true); } };
+      async function load() {
+        loading?.abort(); clearTimeout(later); const mine = loading = new AbortController(); found = null;
+        noPicture("Drawing the weather picture…");
+        try {
+          const next = await look(to, AbortSignal.any([mine.signal, AbortSignal.timeout(60000)]));
+          if (mine.signal.aborted) return;
+          found = next; write();
+        } catch { if (!mine.signal.aborted) noPicture("The picture could not be drawn. The email still works without it.", true); }
+      }
+      redo = () => void load();
       function write() {
-        const { off, extra } = choices.get(to.name)!;
-        draft = lib!.agencyReport({ area, to, asks: [...to.asks.filter(a => !off.has(a)), extra], from, alerts, alertsMissing, contacts, href: location.href }, now);
+        // The picture carries the asks too: hide the old one at once, and draw again when the typing stops.
+        if (found) { noPicture("Drawing the weather picture…"); clearTimeout(later); later = setTimeout(paint, 350); }
+        draft = lib!.agencyReport({ area, to, asks: asked(), by, lines: found?.lines ?? [], from, alerts, alertsMissing, contacts, href: location.href }, now);
         copy.textContent = "Copy report";
         text.textContent = `Subject: ${draft.subject}\n\n${draft.body}`;
         const url = lib!.mailLink(draft);
@@ -91,6 +104,7 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
       function drawNeeds() {
         const choice = choices.get(to.name)!, fields = make("div", "", "report-fields");
         fields.append(field("Anything else you need from them", choice.extra, value => { choice.extra = value; }),
+          field("When you need it", by, value => { by = value; }),
           field("Your name and phone (optional)", from, value => { from = value; }));
         needs.replaceChildren(make("h3", `What we need from ${to.short}`), ...to.asks.map(ask => {
           const label = make("calcite-label", "", "report-ask"), box = make("calcite-checkbox");
@@ -110,13 +124,13 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
       }));
       group.addEventListener("calciteChipGroupSelect", () => {
         const next = people.find(p => p.name === group.selectedItems?.[0]?.value);
-        if (next && next !== to) { to = next; drawNeeds(); }
+        if (next && next !== to) { to = next; found = null; drawNeeds(); void load(); }
       });
       who.replaceChildren(make("h3", "Write to"), group);
       drawNeeds();
       dialog.setAttribute("heading", `Agency reports: ${area.name}`);
       dialog.open = true;
-      void drawPicture(load, `${area.name} ${new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })}`);
+      void load();
     },
   };
 }

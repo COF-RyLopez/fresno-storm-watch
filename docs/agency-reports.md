@@ -15,9 +15,13 @@ An area to watch (`docs/watch-areas.md`) has a **Write agency reports** button i
 - A failed NWS alert check is said in the email, never read as "no alerts".
 - A mail link over 2,000 characters can be cut off by mail apps on Windows, so a longer report is copy only. The usual ones are under 1,800.
 
+- **The ask comes first**, then what we are seeing at the place that agency looks after, then one line on why them. Ryan asked for that focus on 2026-12-30.
+- **"When you need it"** starts as the time the area is forecast to pass its limit, or "as soon as you can" if it already has. The reader can type over it.
+- It is repeatable: any area to watch, in any storm, with the numbers of the moment it is opened. Nothing is stored between reports.
+
 ## The picture
 
-Ryan (2026-12-30) asked for weather graphics. Each report has one picture for the area: radar, three-day rain, rain at that spot every six hours, and what set the area off (creek level against its published stage, or drainages at the USGS limit each hour). A lake has no such chart.
+Ryan (2026-12-30) asked for weather graphics, then for more focus on each agency. Each agency has its own picture: what we need from it at the top, a close-up of the three-day rain with its place marked, radar for the whole county, the creek level nearest it (or drainages at the USGS limit each hour), and rain at its place every six hours. A lake has no level chart. It is drawn again when a request changes, and nothing offers to send it while it does not match the words.
 
 - **A mail link cannot carry a picture.** On a computer the reader copies the picture and pastes it into the email, or saves it. On a phone **Share with picture** hands the words and the picture to the share sheet together. A ready-made draft file (.eml) was left out: people report that the new Outlook opens those read-only or drops what is attached.
 - It is drawn from the sources, not from the map on screen, so it is the same whatever layer is open.
@@ -30,5 +34,7 @@ Ryan (2026-12-30) asked for weather graphics. Each report has one picture for th
 ## Where the requests come from
 
 `site/data/water-contacts.json`, kept by hand: `asks` on an agency are its usual requests, `asks` on an area's `bringIn` entry are for that place and come first, `cityAsks` go to every city, and `contactAsk` closes every list. They are a first draft written for this feature, not County policy, so the EOC should change them to fit. `npm run check` refuses an empty one.
+
+An agency's place is `spot` (`name`, `at` as longitude and latitude, and `gauge` when a creek point other than the area's own is nearer), on the agency or on an area's `bringIn` entry. A city's place is its center, with an optional `gauge` on the area's city. Without a place, the report uses the area itself. A creek point with no published flood level says so.
 
 Wording and layout of the email: `site/lib/agency-report.js`. Window: `command/src/agency-reports.ts`.

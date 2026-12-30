@@ -43,20 +43,21 @@ export function printRain(data,legend){
 const LAYER_AGE=5*60000,pause=(ms,signal)=>new Promise((done,fail)=>{const t=setTimeout(done,ms);signal.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});
 /** @type {Map<string,{at:number,value:any}>} */
 const held=new Map();
-/** A layer read in the last few minutes is used again. The services drop requests now and then in a storm, so a failure gets two more tries. */
+/** A layer read in the last few minutes is used again. The services drop requests now and then in a storm, or leave one hanging, so each try
+ *  has its own limit and a failure gets two more. */
 async function layer(kind,signal,load){
  const last=held.get(kind);if(last&&Date.now()-last.at<LAYER_AGE)return last.value;
- for(const wait of [1500,4000,null])try{const value=await load();held.set(kind,{at:Date.now(),value});return value;}
+ for(const wait of [1500,4000,null])try{const value=await load(AbortSignal.any([signal,AbortSignal.timeout(15000)]));held.set(kind,{at:Date.now(),value});return value;}
  catch(error){if(signal.aborted||wait===null)throw error;await pause(wait,signal);}
 }
 /** Rain and radar for the whole county, loaded once for any number of pictures. A layer that failed is null, and its map says so.
  * @param {AbortSignal} signal */
 export async function loadReportWeather(signal){
- const [rain,radar]=await Promise.allSettled([layer('rain',signal,async()=>{
+ const [rain,radar]=await Promise.allSettled([layer('rain',signal,async signal=>{
   const r=await loadWatershedRain(REPORT_BOUNDS,{signal});
   return {kind:'rain',image:r.blob?await decode(r.blob,data=>printRain(data,r.legend)):null,coordinates:r.coordinates,start:r.cycle.start,end:r.cycle.end,
    legend:PRINT_RAIN.map((b,i)=>({label:b.value+(i===PRINT_RAIN.length-1?'+':''),color:b.color}))};
- }),layer('radar',signal,async()=>{
+ }),layer('radar',signal,async signal=>{
   const {frames,legend}=await loadMosaicCatalog(signal),frame=frames.at(-1),r=await loadMosaicImage(frame,signal,{bounds:[...REPORT_BOUNDS]});
   return {kind:'radar',image:await decode(r.blob),coordinates:r.coordinates,time:frame.time,legend:legend.map(b=>({label:b.value,color:b.color}))};
  })]);
@@ -86,13 +87,14 @@ function missing(ctx,width,height,title,words,size){
 const rings=g=>g?.type==='Polygon'?g.coordinates:g?.type==='MultiPolygon'?g.coordinates.flat():g?.type==='LineString'?[g.coordinates]:g?.type==='MultiLineString'?g.coordinates:[];
 /** A county map with one weather layer under it. `layer` comes from loadReportWeather(); null draws the reason instead of an empty map.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{width:number,height:number,kind:'rain'|'radar',layer:any,county:any,rivers?:any,outline?:any,point?:[number,number]|null,name?:string,size?:number}} input */
-export function drawWeatherMap(ctx,{width,height,kind,layer,county,rivers=null,outline=null,point=null,name='',size=13}){
+ * @param {{width:number,height:number,kind:'rain'|'radar',layer:any,county:any,rivers?:any,outline?:any,point?:[number,number]|null,name?:string,size?:number,
+ *  bounds?:readonly number[],second?:{name:string,at:[number,number]}|null}} input `bounds` zooms in; `second` is another place to name. */
+export function drawWeatherMap(ctx,{width,height,kind,layer,county,rivers=null,outline=null,point=null,name='',size=13,bounds=REPORT_BOUNDS,second=null}){
  const title=kind==='rain'?'Rain forecast':'Radar';
  if(!layer)return missing(ctx,width,height,title,`${title} could not be loaded.`,size);
  const period=kind==='rain'?`Total inches, ${when(layer.start)} to ${when(layer.end)}`:when(layer.time);
  const top=start(ctx,width,height,title,period,size),key=size*1.9,h=height-top-key;
- const [w,s,e,n]=REPORT_BOUNDS,[x0,y0]=mercator(w,s),[x1,y1]=mercator(e,n),scale=Math.max(width/(x1-x0),h/(y1-y0));
+ const [w,s,e,n]=bounds,[x0,y0]=mercator(w,s),[x1,y1]=mercator(e,n),scale=Math[bounds===REPORT_BOUNDS?'max':'min'](width/(x1-x0),h/(y1-y0));
  const at=([lon,lat])=>{const [x,y]=mercator(lon,lat);return [width/2+(x-(x0+x1)/2)*scale,top+h/2-(y-(y0+y1)/2)*scale];};
  const path=g=>{ctx.beginPath();for(const ring of rings(g))ring.forEach((p,i)=>ctx[i?'lineTo':'moveTo'](...at(p)));};
  ctx.save();ctx.beginPath();ctx.rect(0,top,width,h);ctx.clip();ctx.fillStyle=LAND;ctx.fillRect(0,top,width,h);
@@ -109,7 +111,8 @@ export function drawWeatherMap(ctx,{width,height,kind,layer,county,rivers=null,o
  const dot=([x,y],r,color)=>{ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=PAPER;ctx.lineWidth=size*.1;ctx.stroke();};
  const dots=[];
  if(point){const p=at(point);dot(p,size*.36,HOT);if(name)label(name,p,700,HOT);}
- for(const [text,...place] of PLACES){if(text===name)continue;const p=at(/** @type {[number,number]} */(place));if(label(text,p,500,INK))dots.push(p);}
+ if(second){const p=at(second.at);dot(p,size*.36,INK);label(second.name,p,700,INK);}
+ for(const [text,...place] of PLACES){if(text===name||text===second?.name)continue;const p=at(/** @type {[number,number]} */(place));if(label(text,p,500,INK))dots.push(p);}
  for(const p of dots)dot(p,size*.18,INK);
  ctx.restore();ctx.strokeStyle=LINE;ctx.lineWidth=1;ctx.strokeRect(.5,top+.5,width-1,h-1);
  const unit=kind==='rain'?'in':'dBZ';font(ctx,size*.8);const room=ctx.measureText(unit).width+6,step=(width-room)/layer.legend.length;
@@ -173,24 +176,48 @@ export function levelSeries(gauge,display){
  if(!gauge||!display)return null;
  const read=(series,on=true)=>{const key=series?.units===display.units?'value':series?.secondaryUnits===display.units?'secondary':null;return on&&key?series.points.map(p=>({time:p.time,value:p[key]})):[];};
  const stage=display.thresholds?.find(t=>known(t.value));
- return {units:display.units,observed:read(gauge.observed,!!display.current),forecast:read(gauge.forecast,!!display.forecast),
+ // Peak flow, when the forecast gives it beside the level.
+ const flows=display.forecast&&display.units==='ft'&&gauge.forecast?.secondaryUnits==='kcfs'?gauge.forecast.points.map(p=>p.secondary).filter(v=>known(v)&&v>0):[];
+ return {units:display.units,flow:flows.length?Math.max(...flows)*1000:null,observed:read(gauge.observed,!!display.current),forecast:read(gauge.forecast,!!display.forecast),
   stage:stage?{label:{action:'Action stage',minor:'Minor flood stage',moderate:'Moderate flood stage',major:'Major flood stage'}[stage.level]??'Published stage',value:stage.value}:null};
 }
 const W=800,GAP=24,SIZE=15;
-/** The whole picture for one area: radar and rain maps, what set the area off, and rain at that spot.
- * @param {{area:any,weather:{rain:any,radar:any},spot:any,county:any,rivers:any,outline:any,level:any,hours?:{start:number,end:number,value:number}[]|null}} input
+/** Bounds that hold every point given with room around them, never closer than about 40 miles across. */
+export function closeUp(points){
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),mid=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];
+ const x=Math.max(.36,(Math.max(...xs)-Math.min(...xs))*.62),y=Math.max(.27,(Math.max(...ys)-Math.min(...ys))*.62);
+ return [mid[0]-x,mid[1]-y,mid[0]+x,mid[1]+y];
+}
+function wrap(ctx,text,width){
+ const lines=[];let line='';
+ for(const word of text.split(/\s+/)){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>width){lines.push(line);line=word;}else line=next;}
+ return line?[...lines,line]:lines;
+}
+/** The whole picture for one agency: what the EOC needs from it, then what we are seeing at the place it looks after.
+ * @param {{area:any,to:{name:string,short:string},asks:string[],by?:string,spot?:{name:string,at:[number,number]}|null,weather:{rain:any,radar:any},rain:any,county:any,rivers:any,outline:any,
+ *  level:any,levelTitle?:string,hours?:{start:number,end:number,value:number}[]|null}} input
  * @returns {{canvas:HTMLCanvasElement,words:string}} */
-export function areaPicture({area,weather,spot,county,rivers,outline,level,hours=null},now=Date.now()){
- const canvas=document.createElement('canvas'),middle=level||hours,mapH=350,rowH=230,head=62,H=GAP+head+mapH+GAP+(middle?rowH+GAP:0)+rowH+GAP+44;
- canvas.width=W*2;canvas.height=H*2;const ctx=/** @type {CanvasRenderingContext2D} */(canvas.getContext('2d')),words=[];ctx.scale(2,2);ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
- const stamp=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(now);
- ctx.fillStyle=INK;font(ctx,26,700);ctx.fillText(area.name,GAP,GAP+24,W-2*GAP);ctx.fillStyle=MUTED;font(ctx,SIZE);ctx.fillText(`As of ${stamp} Pacific`,GAP,GAP+47);
- const inner=W-2*GAP,put=(x,y,draw)=>{ctx.save();ctx.translate(x,y);words.push(draw());ctx.restore();},half=(inner-GAP)/2;let y=GAP+head;
- const map={width:half,height:mapH,county,rivers,outline,point:area.point,name:area.name,size:SIZE};
- put(GAP,y,()=>drawWeatherMap(ctx,{...map,kind:'radar',layer:weather.radar}));put(GAP+half+GAP,y,()=>drawWeatherMap(ctx,{...map,kind:'rain',layer:weather.rain}));y+=mapH+GAP;
- if(middle){put(GAP,y,()=>level?drawLevel(ctx,{width:inner,height:rowH,title:`${area.name} level`,...level,size:SIZE},now)
+export function agencyPicture({area,to,asks,by='',spot=null,weather,rain,county,rivers,outline,level,levelTitle=area.name,hours=null},now=Date.now()){
+ const canvas=document.createElement('canvas'),ctx=/** @type {CanvasRenderingContext2D} */(canvas.getContext('2d')),inner=W-2*GAP,needs=asks.map(a=>a.trim()).filter(Boolean);
+ font(ctx,17);const asked=needs.map(n=>wrap(ctx,n,inner-66)),box=asked.length?50+asked.reduce((h,l)=>h+l.length*23+6,0)+8:0;
+ const middle=level||hours,mapH=330,rowH=215,head=62,H=GAP+head+(box?box+GAP:0)+34+mapH+GAP+(middle?rowH+GAP:0)+rowH+GAP+44;
+ canvas.width=W*2;canvas.height=H*2;ctx.scale(2,2);ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
+ const stamp=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(now),words=[];
+ ctx.fillStyle=INK;font(ctx,26,700);ctx.fillText(`${area.name}: for ${to.short}`,GAP,GAP+24,inner);ctx.fillStyle=MUTED;font(ctx,SIZE);ctx.fillText(`Fresno County EOC. As of ${stamp} Pacific`,GAP,GAP+47,inner);
+ let y=GAP+head;
+ if(box){
+  ctx.fillStyle='#fff4ec';ctx.fillRect(GAP,y,inner,box);ctx.fillStyle=HOT;ctx.fillRect(GAP,y,6,box);
+  font(ctx,20,700);ctx.fillText(`What we need from you${by.trim()?`, ${by.trim()}`:''}`,GAP+22,y+32,inner-34);let line=y+62;
+  asked.forEach((lines,i)=>{ctx.fillStyle=HOT;font(ctx,17,700);ctx.fillText(`${i+1}.`,GAP+22,line);ctx.fillStyle=INK;font(ctx,17);for(const l of lines){ctx.fillText(l,GAP+48,line);line+=23;}line+=6;});
+  words.push(`What we need from ${to.short}: ${needs.join(' ')}`);y+=box+GAP;
+ }
+ ctx.fillStyle=INK;font(ctx,20,700);ctx.fillText('What we are seeing',GAP,y+16);y+=34;
+ const put=(x,top,draw)=>{ctx.save();ctx.translate(x,top);words.push(draw());ctx.restore();},half=(inner-GAP)/2,near=[area.point,...(spot?[spot.at]:[]),...rings(outline).flat()];
+ const map={width:half,height:mapH,county,rivers,outline,point:area.point,name:area.name,second:spot,size:SIZE};
+ put(GAP,y,()=>drawWeatherMap(ctx,{...map,kind:'rain',layer:weather.rain,bounds:closeUp(near)}));put(GAP+half+GAP,y,()=>drawWeatherMap(ctx,{...map,second:null,kind:'radar',layer:weather.radar}));y+=mapH+GAP;
+ if(middle){put(GAP,y,()=>level?drawLevel(ctx,{width:inner,height:rowH,title:`${levelTitle} level`,...level,size:SIZE},now)
   :drawBars(ctx,{width:inner,height:rowH,title:'Drainages forecast to reach the USGS mudslide limit, each hour',note:'Our own check of NOAA forecast rain. Not an official forecast or a warning.',blocks:hours,format:v=>v?String(v):'',color:HOT,size:SIZE}));y+=rowH+GAP;}
- put(GAP,y,()=>drawBars(ctx,{width:inner,height:rowH,title:'Rain at this spot, every six hours',note:'NWS forecast, inches of water. Snow counts as the water in it.',blocks:spot?.blocks??null,format:inchText,least:.5,size:SIZE}));y+=rowH+GAP;
+ put(GAP,y,()=>drawBars(ctx,{width:inner,height:rowH,title:`Rain at ${spot?.name??area.name}, every six hours`,note:'NWS forecast, inches of water. Snow counts as the water in it.',blocks:rain?.blocks??null,format:inchText,least:.5,size:SIZE}));y+=rowH+GAP;
  ctx.fillStyle=MUTED;font(ctx,12.5);ctx.fillText(`Sources: National Weather Service radar and rain forecast${level?', and its river forecast':hours?', NOAA HRRR forecast rain and USGS limits':''}. Orange: the area to watch.`,GAP,y,inner);
  ctx.fillText('Forecasts change, so check the link in the email before acting.',GAP,y+18,inner);
  return {canvas,words:words.join(' ')};

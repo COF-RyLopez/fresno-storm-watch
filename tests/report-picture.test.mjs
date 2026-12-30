@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawBars,drawLevel,drawWeatherMap,inchText,levelSeries,printRain,scarHours} from '../site/lib/report-picture.js';
+import {closeUp,drawBars,drawLevel,drawWeatherMap,inchText,levelSeries,printRain,scarHours} from '../site/lib/report-picture.js';
 
 const now=Date.parse('2026-12-30T15:00:00Z'),HOUR=3600000;
 /** A canvas context that only remembers its words. */
@@ -14,6 +14,10 @@ test('bars name the most and when, and a period with no number is said, not draw
  assert.match(drawBars(paper().ctx,{width:600,height:200,title:'Rain',blocks:six([null,null]),format:inchText}),/could not be loaded/);
  assert.match(drawBars(paper().ctx,{width:600,height:200,title:'Rain',blocks:null,format:inchText}),/could not be loaded/);
  assert.match(drawBars(paper().ctx,{width:600,height:200,title:'Rain',blocks:six([0,0]),format:inchText}),/None in this forecast/);
+});
+test('a close-up holds every place given and is never tighter than about 40 miles',()=>{
+ const one=closeUp([[-120,36]]);assert.ok(one[2]-one[0]>.7&&one[3]-one[1]>.5);
+ const [w,s,e,n]=closeUp([[-120.5,36.1],[-119.1,36.9]]);assert.ok(w<-120.5&&e>-119.1&&s<36.1&&n>36.9);
 });
 test('a level chart puts whole steps on its lines and names the stage and the high',()=>{
  const {ctx,words}=paper(),line=drawLevel(ctx,{width:700,height:200,title:'Creek level',units:'ft',stage:{label:'Action stage',value:5},
@@ -34,7 +38,7 @@ test('rain is repainted by the amount in the publisher legend, and class outline
 test('a gauge is drawn in the units its card shows, and old readings are left out',()=>{
  const gauge={observed:{units:'kcfs',secondaryUnits:'ft',points:[{time:now,value:1,secondary:3}]},forecast:{units:'ft',points:[{time:now+HOUR,value:4}]}};
  const display={units:'ft',current:true,forecast:{value:4},thresholds:[{level:'action',value:5}]};
- assert.deepEqual(levelSeries(gauge,display),{units:'ft',observed:[{time:now,value:3}],forecast:[{time:now+HOUR,value:4}],stage:{label:'Action stage',value:5}});
+ assert.deepEqual(levelSeries(gauge,display),{units:'ft',flow:null,observed:[{time:now,value:3}],forecast:[{time:now+HOUR,value:4}],stage:{label:'Action stage',value:5}});
  const old=levelSeries(gauge,{...display,current:false,forecast:null});assert.deepEqual([old.observed,old.forecast],[[],[]]);
  assert.equal(levelSeries(null,display),null);
 });
