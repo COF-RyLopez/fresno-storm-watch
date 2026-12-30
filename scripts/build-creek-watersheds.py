@@ -27,6 +27,8 @@ CREEKS = {
 INSIDE = {"LGAC1": ["LGCC1", "WARC1"]}
 # Name spots picked by hand where the middle of the land is under the creek's own card or the City of Coalinga.
 LABELS = {"LGCC1": (-120.625, 36.27), "WARC1": (-120.59, 36.075), "LGAC1": (-120.33, 36.045)}
+# Creek points that share one Command record: one outline around all their land, for the areas to watch.
+TOGETHER = [["LGCC1", "WARC1", "LGAC1"]]
 HEIGHTS = range(2000, 7001, 500)
 OUTLINE, HIGH, LINE = .0012, .0015, .0006  # degrees kept when simplifying
 SLIVER = 2e-5  # square degrees, about 0.08 square miles
@@ -104,6 +106,12 @@ def rounded(g):
     return {"type": m["type"], "coordinates": walk(m["coordinates"])}
 
 
+def together(lands):
+    """One edge around neighbouring watersheds: closes the slivers simplifying left between them, and any holes."""
+    whole = unary_union([land.buffer(.0015) for land in lands]).buffer(-.0015)
+    return polygons(unary_union([Polygon(p.exterior) for p in polygons(whole).geoms]).simplify(OUTLINE).buffer(0))
+
+
 def main(path):
     with ThreadPoolExecutor(6) as pool:
         basins, stems = dict(pool.map(outline, CREEKS.items())), dict(pool.map(stem, CREEKS.items()))
@@ -126,6 +134,9 @@ def main(path):
         for feet, high in high_ground(land).items():
             add("high", high, feet=feet)
         print(creek, name, round(land.area / basins[creek].area, 2), file=sys.stderr)
+    for creeks in TOGETHER:
+        lands = [shape(f["geometry"]) for f in features if f["properties"]["kind"] == "watershed" and f["properties"]["creek"] in creeks]
+        features.append({"type": "Feature", "properties": {"kind": "area", "creeks": creeks}, "geometry": rounded(together(lands))})
     with open(path, "w") as out:
         json.dump({"type": "FeatureCollection", "source": "USGS NLDI basins and flowlines; USGS 3DEP elevation", "features": features}, out, separators=(",", ":"))
         out.write("\n")

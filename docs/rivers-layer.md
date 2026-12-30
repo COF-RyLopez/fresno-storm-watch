@@ -14,7 +14,7 @@ still allowing them to get that additional information if they need to?" Rivers 
 
 ## Rules
 
-- Display only. It never changes a river's status, its place in the list, or an alert.
+- Display only. It never changes a river's status or an alert. Separately, a river past a published stage, or a lake in its flood space, leads the Needs attention list: [watch-areas.md](watch-areas.md).
 - The flood limit is storage less CDEC sensor 200 ("above top of conservation", negative while below) from the same report. It moves with the
   season and can be posted days late, so Details gives its date. A limit more than 7 days old is not drawn.
 - Full lake: 520,500 acre-feet for Millerton, 1,000,000 for Pine Flat.
