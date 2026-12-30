@@ -10,4 +10,4 @@ crons = ["*/2 * * * *"]
 [[kv_namespaces]]
 binding = "STATE"
 # Made once with: npx wrangler kv namespace create STATE
-id = "REPLACE_WITH_NAMESPACE_ID"
+id = "c176efb654b24197a7d36e46fcc45204"
