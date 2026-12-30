@@ -1,4 +1,4 @@
-/** Reference tools moved from Classic Storm Watch into Command: county sandbag sites, Caltrans river-area cameras and
+/** Reference tools moved from Classic Storm Watch into Command: county sandbag sites and
  * FEMA flood zones. Each stays reference context (group 3, never "needs attention" on its own) and keeps the
  * qualifications Classic showed: sandbag status is not stock, a camera catalog time is not an image time, and a FEMA
  * zone is a planning map, not a flood forecast. Renderer-neutral: features are plain GeoJSON for either map. */
@@ -16,10 +16,10 @@ import { WAZE_NOTE, WAZE_MAX_AGE, validateWazeSnapshot, wazeReports, wazeTraffic
 import { fresh } from './source-health-model.js';
 import { CALLS_NOTE, CALL_CATEGORIES, CALL_COLORS, CALL_GREY, CHP_MAX_AGE, CHP_PAGE, FIRE_DASHBOARD, FIRE_MAX_AGE, callRows, validateCallsSnapshot } from './calls-model.js';
 import { SENSOR_DASHBOARD, SENSOR_MAP_AGE, SENSOR_NOTE, ageText, levelText, sensorCheckFresh, sensorRows, validateCreekSensors } from './creek-sensor-model.js';
-import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
 
-export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
+export { CAMERA_FEED } from './camera-model.js';
 export { createCameraVideo } from './camera-video.js';
+export { cameraConcerns, loadRidgeCameras } from './live-cameras.js';
 
 const when = ms => Number.isFinite(ms) && ms > 0
   ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }).format(ms)
@@ -65,42 +65,6 @@ export function sandbagConcerns(snapshot, now = Date.now()) {
       `Prepared collection ${when(health.checked)}${d.appSubtitle ? ' · county app: ' + d.appSubtitle : ''}.`,
       'Gold points: marked active. Muted points: status unknown. Inactive and address-only sites are listed in search, not drawn here.',
       ...(d.error ? ['Latest collection failed: ' + d.error] : [])] }, ...rows];
-}
-
-// ---------- Caltrans river-area cameras ----------
-export const CAMERA_STALE_MS = 10 * 60000;
-
-/** @param {{cameras:object[], coverageGaps?:string}} watchlist camera-watchlist.json @param {object|null} catalog Caltrans D6 catalog
- * @param {string|null} feedError @param {number} [now] @returns {import("../../command/src/contracts.ts").Concern[]} */
-export function cameraConcerns(watchlist, catalog, feedError = null, now = Date.now()) {
-  if (!Array.isArray(watchlist?.cameras)) throw Error('Camera watchlist has an unexpected format.');
-  const cameras = catalog ? normalizeCameras(catalog, watchlist.cameras, catalog.checkedAt ?? now)
-    : watchlist.cameras.map(s => ({ ...s, checked: null, inService: null, error: feedError || 'Waiting for the Caltrans catalog' }));
-  const common = { kind: 'camera', group: 3, review: false, evidence: [],
-    nextAction: 'Open the still image and read its on-image timestamp. River visibility from this camera is unverified.' };
-  const rows = cameras.map(c => {
-    const a = cameraAvailability(c, feedError, now, CAMERA_STALE_MS), review = !!c.imageReview?.needsReview;
-    const usable = a.usable && !review;
-    return { ...common, id: c.id, name: `${c.name} camera`,
-      change: !a.usable ? a.label : review ? 'Image placeholder at last visual check' : 'Still image and video on demand',
-      time: c.checked, timeLabel: 'Catalog checked (not the image time)',
-      quality: `${c.corridor} · ${c.scopeRole} · ${a.reason || 'river visibility unverified'}`,
-      features: [point(c.id, c.longitude, c.latitude, { name: c.name, kind: 'camera', color: usable ? '#8fd3ff' : '#aab5bf',
-        hoverText: `${c.name} · Caltrans camera\n${a.label}` })],
-      details: [`Publisher county: ${c.county}. ${c.note}`,
-        ...(review ? [`Visual check ${c.imageReview.checked}: publisher image showed “Temporarily Unavailable.” A new file time does not prove recovery.`] : []),
-        c.imageIntervalMs ? `Publisher image interval: ${c.imageIntervalMs / 60000} min.` : 'Publisher image interval not supplied.',
-        `Catalog record changed ${when(c.recordChanged)}. This is not the image time.`],
-      links: [...(c.imageUrl ? [{ label: 'Caltrans still image', url: c.imageUrl }] : []),
-        { label: 'Caltrans camera documentation', url: watchlist.documentationUrl || 'https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm' }],
-      camera: { imageUrl: a.usable ? c.imageUrl : null, videoUrl: a.usable ? c.videoUrl : null, usable, intervalMs: c.imageIntervalMs, gaugeId: c.gaugeId || null } };
-  });
-  const usable = rows.filter(r => r.camera.usable).length;
-  return [{ ...common, id: 'cameras', name: 'Caltrans river-area cameras', time: catalog ? (catalog.checkedAt ?? now) : null,
-    timeLabel: 'Catalog checked', change: catalog ? `${usable} of ${rows.length} cameras usable now` : feedError ? 'Catalog check failed' : 'Checking the Caltrans catalog',
-    quality: feedError ? `Catalog check failed · ${feedError}` : 'Highway cameras near river crossings · fields of view not verified as river views',
-    features: rows.flatMap(r => r.features),
-    details: [watchlist.selection, watchlist.coverageGaps].filter(Boolean), links: [{ label: 'Caltrans District 6 camera catalog', url: CAMERA_FEED }] }, ...rows];
 }
 
 // ---------- FEMA flood zones ----------

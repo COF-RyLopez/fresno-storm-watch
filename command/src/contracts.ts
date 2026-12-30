@@ -57,13 +57,20 @@ export interface Concern {
   forecastReview?: ForecastReview | null;
   powerRow?: any;
   networkGeometry?: any;
-  camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
+  /** Pictures this entry can show. */
+  cameras?: LiveCamera[];
+  /** On the "cameras" entry: the cameras to open for each creek, river, lake or burn scar. */
+  cameraPlaces?: Record<string, LiveCamera[]>;
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
     publisher: string; text: string; customers: number | null;
     restoration: { key: string; label: string; passed: boolean; time?: number | null };
     estimateChange?: { type: string; previous: string; current: string; detected: number };
   };
+}
+export interface LiveCamera {
+  id: string; record: string; name: string; publisher: "caltrans" | "alertcalifornia";
+  imageUrl: string | null; videoUrl: string | null; pageUrl: string | null; usable: boolean; status: string; intervalMs: number;
 }
 export interface TrendPoint { time: number; value: number | null; kind?: string }
 export interface TrendSeries { title: string; units: string; observed: TrendPoint[]; health: string; current: boolean; domain: [number, number] }
