@@ -253,10 +253,16 @@ function refreshAreas() {
   if (areaShapesAsked || !areas.some(a => typeof a.outline === "string")) return;
   areaShapesAsked = true;
   void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
-    .then(shapes => { areaShapes = shapes; updateMap(); }, () => { areaShapesAsked = false; });
+    .then(shapes => { areaShapes = shapes; updateMap(); renderEvidence(); }, () => { areaShapesAsked = false; });
 }
-const alertsAt = (area: WatchArea) => feeds.concerns.filter(c => c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
-  && model.advisoryMatches(c, { geometry: { type: "Point", coordinates: area.point } }));
+/** Flood alerts for one agency's report: over the area, the place that agency looks after, or, for a city, any part of the city. The alerts are the
+ *  ones on screen when the report was opened. */
+function reportAlerts(area: WatchArea) {
+  const alerts = feeds.concerns;
+  return (to: ReportAgency, now: number) => areaTools!.alertsFor(alerts, [{ name: area.name, at: area.point, shape: areaTools!.areaShape(area, areaShapes) },
+    ...(to.spot ? [{ name: to.spot.name, at: to.spot.at }] : []),
+    ...(to.city ? [{ name: to.short, shape: feeds.mapContext?.cities?.features.find((f: any) => f.properties.id === to.city)?.geometry ?? null }] : [])], now);
+}
 const agencyReports = createAgencyReports({ moduleAt, host: document.body, notify });
 /** What one agency's report needs beyond the area's own words: the weather, and the forecast at the place it looks after. A source that
  *  fails leaves its panel saying so. The readings are the ones on screen when the report was opened, so its words and pictures agree. */
@@ -285,7 +291,7 @@ function reportSeeing(area: WatchArea, now: number) {
 /** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
 function reportButton(area: WatchArea) {
   if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
-  return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alerts: alertsAt(area),
+  return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alertsFor: reportAlerts(area),
     alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
@@ -1067,8 +1073,8 @@ function renderEvidence() {
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
   const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
-  const inside = c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
-    ? areas.filter(a => model.advisoryMatches(c, { geometry: { type: "Point", coordinates: a.point } })) : [];
+  const inside = c.kind === "alert"
+    ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
   const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,

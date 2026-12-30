@@ -41,3 +41,7 @@ test('lakes and creeks past a limit bring in the owners their own record names',
  assert.deepEqual(names('san-joaquin-lower'),['Reclamation','Levee district','Friant Water','Central California Irrigation','Fresno','Mendota','Firebaugh']);
  assert.deepEqual(names('kings-lower'),['Army Corps','Kings River district','Sanger','Reedley','Kingsburg']);
 });
+test('an alert on the page says how sure its match is',()=>{
+ const a=area(),[to]=reportRecipients(a,contacts),row=page(a,to,{alerts:[{name:'Flash Flood Warning',alertTiming:{end:now+3600000},note:'We could not tell.'}]}).ahead.find(r=>r.value==='Flash Flood Warning');
+ assert.match(row.note,/\. We could not tell\.$/);
+});

@@ -82,3 +82,9 @@ test('the risky window bridges a short lull, leaves out a far later storm, and s
   assert.equal(windowText(riskWindow([3,0,2],ends(3),522,at),at),'now to 8 AM','few at once, but enough in all');
   assert.equal(riskWindow([0,0],ends(2),522,at),null);assert.equal(riskWindow(undefined,ends(2),522,at),null);
 });
+
+test('a warning that crosses the edge of a scar counts even where it touches no drainage point',()=>{
+  const corners=garnet.outline.coordinates.flatMap(p=>p[0]),clear=corners.find(c=>garnet.drainages.every(d=>Math.abs(d.point[0]-c[0])>.002||Math.abs(d.point[1]-c[1])>.002));
+  const edge={...alert('Flash Flood Warning',clear),features:[{geometry:box(clear,.001)}]};
+  assert.equal(warningFor(garnet,[edge],now),edge);
+});
