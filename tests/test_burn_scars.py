@@ -39,6 +39,18 @@ class BurnScarTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 burn.plan(NOW, *runs)
 
+    def test_a_run_with_an_hour_still_missing_is_passed_over(self):
+        noon = NOW.replace(hour=12, minute=0)
+        globals_ = burn.newest.__globals__
+        real, globals_["posted"] = globals_["posted"], lambda run, hour: (run, hour) != (noon, 16)
+        try:
+            self.assertEqual(burn.newest(noon + timedelta(minutes=79), 18, 1, 4), noon + timedelta(hours=1))
+            self.assertEqual(burn.newest(noon + timedelta(minutes=30), 18, 1, 4), noon - timedelta(hours=1))
+            globals_["posted"] = lambda run, hour: False
+            self.assertIsNone(burn.newest(noon, 18, 1, 4))
+        finally:
+            globals_["posted"] = real
+
     def test_a_drainage_counts_at_its_own_limit(self):
         ends = [NOW + timedelta(hours=h) for h in range(3)]
         rain = np.array([[.2, .2, .1], [.5, .9, .1], [.6, .1, .1]])

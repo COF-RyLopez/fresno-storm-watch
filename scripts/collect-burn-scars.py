@@ -103,9 +103,14 @@ def posted(run: datetime, hour: int) -> bool:
 
 
 def newest(now: datetime, last: int, step: int, age: int) -> datetime | None:
-    """Newest run whose last needed file is out; files are posted in order."""
+    """Newest run with every hour out. The last hour alone is no proof: hour 16 has come out eight minutes after hour 18."""
     start = now.replace(hour=now.hour // step * step, minute=0, second=0, microsecond=0)
-    return next((run for back in range(0, age + 1, step) if posted(run := start - timedelta(hours=back), last)), None)
+    with ThreadPoolExecutor(12) as pool:
+        for back in range(0, age + 1, step):
+            run = start - timedelta(hours=back)
+            if posted(run, last) and all(pool.map(lambda hour: posted(run, hour), range(1, last))):
+                return run
+    return None
 
 
 def plan(now: datetime, short: datetime | None, long: datetime | None) -> list[tuple[datetime, datetime, int]]:
