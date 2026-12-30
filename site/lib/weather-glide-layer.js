@@ -1,6 +1,6 @@
 /** One weather picture that moves without a break from each time to the next, drawn on the graphics card in a single pass.
  *  A frame is either a `surface` (weather-field.js: class edges slide) or a `picture` (an ImageBitmap: colours blend).
- *  Flat on the ground plane, so only for a map seen from straight above; weather-glide.js hands over when it is tilted. */
+ *  Seen from above it is drawn straight onto the map. On a tilted map (`draped`) MapLibre lays it over the terrain, tile by tile. */
 const vertex=`#version 300 es
 uniform mat4 matrix;uniform vec4 area;uniform float level;
 out vec2 at;
@@ -49,7 +49,7 @@ function build(gl){
 
 /** @param {{MercatorCoordinate:any,id:string,opacity?:(zoom:number)=>number,now?:()=>number,later?:any,cancel?:any,onFailure?:()=>void}} options */
 export function createGlideLayer({MercatorCoordinate,id,opacity=()=>1,now=()=>performance.now(),later=setTimeout,cancel=clearTimeout,onFailure=()=>{}}){
- let map,gl,program,vao,where={},from=null,to=null,move=null,failed=false;
+ let map,gl,program,vao,where={},from=null,to=null,move=null,failed=false,draped=false;
  const textures=new Map();
  const box=frame=>{
   if(!frame)return null;
@@ -77,8 +77,62 @@ export function createGlideLayer({MercatorCoordinate,id,opacity=()=>1,now=()=>pe
   for(const [key,value]of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,key,value);
   textures.set(frame,texture);return texture;
  }
+ /** Upload what is needed and start the clock; true when there is something to draw. */
+ function prepare(){
+  if(from)upload(from);if(to)upload(to);
+  // The first upload of a frame takes a moment; the move starts once it is ready.
+  if(move&&!move.started){move.started=true;move.start=now();guard();}
+ }
+ function advance(p){if(move){if(p>=.5)move.middle();if(p>=1)finish(true);}if(move)map.triggerRepaint();}
+ function fail(error){failed=true;console.warn('Smooth weather',error.message);finish(false);queueMicrotask(onFailure);}
+ /** Draw the moment `p` with a matrix from the square world map to the target. */
+ function draw(matrix,level,p){
+  const before=from?upload(from):null,after=to?upload(to):null;
+  const a=from??to,b=to??from,boxA=box(a),boxB=box(b),look=(b.surface??a.surface);
+  gl.useProgram(program);gl.bindVertexArray(vao);
+  gl.uniformMatrix4fv(where.matrix,false,matrix);
+  gl.uniform4f(where.area,Math.min(boxA[0],boxB[0]),Math.min(boxA[1],boxB[1]),Math.max(boxA[2],boxB[2]),Math.max(boxA[3],boxB[3]));
+  gl.uniform1f(where.level,level);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,before??after);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,after??before);
+  gl.bindSampler(0,null);gl.bindSampler(1,null);
+  gl.uniform1i(where.before,0);gl.uniform1i(where.after,1);
+  gl.uniform4f(where.beforeBox,...boxA);gl.uniform4f(where.afterBox,...boxB);
+  gl.uniform4f(where.beforeLocal,...(a.local??[0,0,0,0]));gl.uniform4f(where.afterLocal,...(b.local??[0,0,0,0]));
+  gl.uniform1f(where.fade,b.fade??a.fade??1);
+  // Arriving from nothing, or leaving, only the strength changes.
+  gl.uniform1f(where.progress,from&&to?p:1);
+  gl.uniform1f(where.opacity,opacity(map.getZoom())*(from&&to?1:to?p:1-p));
+  gl.uniform1i(where.surface,look?1:0);
+  if(look){
+   gl.uniform1f(where.soft,look.soft);gl.uniform1i(where.classes,look.colors.length);
+   const colors=new Float32Array(40);look.colors.forEach(([r,g,blue,alpha],i)=>{const k=alpha/255;colors.set([r/255*k,g/255*k,blue/255*k,k],4*i);});
+   gl.uniform4fv(where.colors,colors);
+  }
+  gl.disable(gl.DEPTH_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);
+  gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.TRIANGLES,0,6);
+  gl.bindVertexArray(null);gl.activeTexture(gl.TEXTURE0);
+ }
+ function drawTile(_gl,{tileID:{canonical:{x,y,z}}}){
+  if(failed||!to&&!from)return;
+  const n=2**z;
+  try{draw(new Float32Array([2*n,0,0,0, 0,-2*n,0,0, 0,0,1,0, -2*x-1,2*y+1,0,1]),0,moment);}catch(error){fail(error);}
+ }
+ let moment=1; // every tile of one picture shows the same moment
  return {
   id,type:'custom',renderingMode:'2d',
+  /** MapLibre redraws the ground's copy when this changes, and only drapes a layer that has `renderToTerrainTile`. */
+  terrainTileRevision:0,
+  get renderToTerrainTile(){return draped?drawTile:undefined;},
+  get draped(){return draped;},
+  /** Lay the picture over the terrain, or draw it flat. The same frame carries on at the same moment. */
+  set draped(value){if(value===draped)return;draped=value;this.terrainTileRevision++;map?.triggerRepaint();},
+  /** Once per picture, before any tile is drawn. */
+  prerender(){
+   if(!draped||failed||!to&&!from)return;
+   try{const p=(prepare(),progress());if(move||moment!==p){moment=p;this.terrainTileRevision++;map.triggerRepaint();}advance(p);}catch(error){fail(error);}
+  },
   onAdd(owner,context){
    gl=context;program=build(gl);vao=gl.createVertexArray();map=owner;
    where=Object.fromEntries(['matrix','area','level','before','after','beforeBox','afterBox','beforeLocal','afterLocal','progress','opacity','soft','fade','surface','classes','colors'].map(name=>[name,gl.getUniformLocation(program,name)]));
@@ -93,7 +147,7 @@ export function createGlideLayer({MercatorCoordinate,id,opacity=()=>1,now=()=>pe
    return new Promise(resolve=>{
     let passed=false;
     move={start:now(),started:false,duration:durationMs,resolve,middle:()=>{if(!passed){passed=true;onMiddle();}},timer:undefined};
-    guard();map?.triggerRepaint();
+    this.terrainTileRevision++;guard();map?.triggerRepaint();
    });
   },
   /** Finish the move in hand quickly: a pause lands on a published time, never between two. */
@@ -106,44 +160,14 @@ export function createGlideLayer({MercatorCoordinate,id,opacity=()=>1,now=()=>pe
   render(_gl,{defaultProjectionData}){
    if(failed||!to&&!from)return;
    try{
-    gl.activeTexture(gl.TEXTURE0);
-    const before=from?upload(from):null,after=to?upload(to):null;
-    // The first upload of a frame takes a moment; the move starts once it is ready.
-    if(move&&!move.started){move.started=true;move.start=now();guard();}
-    const p=progress(),a=from??to,b=to??from,boxA=box(a),boxB=box(b),look=(b.surface??a.surface);
-    gl.useProgram(program);gl.bindVertexArray(vao);
-    gl.uniformMatrix4fv(where.matrix,false,defaultProjectionData.mainMatrix);
-    gl.uniform4f(where.area,Math.min(boxA[0],boxB[0]),Math.min(boxA[1],boxB[1]),Math.max(boxA[2],boxB[2]),Math.max(boxA[3],boxB[3]));
+    prepare();const p=progress();
     // With terrain on, the camera is measured from the ground at the middle of the view, so draw at that height.
     const centre=map.getCenter(),ground=map.terrain?map.transform?.elevation??0:0;
-    gl.uniform1f(where.level,MercatorCoordinate.fromLngLat(centre,ground).z);
-    gl.bindTexture(gl.TEXTURE_2D,before??after);
-    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,after??before);
-    gl.bindSampler(0,null);gl.bindSampler(1,null);
-    gl.uniform1i(where.before,0);gl.uniform1i(where.after,1);
-    gl.uniform4f(where.beforeBox,...boxA);gl.uniform4f(where.afterBox,...boxB);
-    gl.uniform4f(where.beforeLocal,...(a.local??[0,0,0,0]));gl.uniform4f(where.afterLocal,...(b.local??[0,0,0,0]));
-    gl.uniform1f(where.fade,b.fade??a.fade??1);
-    // Arriving from nothing, or leaving, only the strength changes.
-    gl.uniform1f(where.progress,from&&to?p:1);
-    gl.uniform1f(where.opacity,opacity(map.getZoom())*(from&&to?1:to?p:1-p));
-    gl.uniform1i(where.surface,look?1:0);
-    if(look){
-     gl.uniform1f(where.soft,look.soft);gl.uniform1i(where.classes,look.colors.length);
-     const colors=new Float32Array(40);look.colors.forEach(([r,g,blue,alpha],i)=>{const k=alpha/255;colors.set([r/255*k,g/255*k,blue/255*k,k],4*i);});
-     gl.uniform4fv(where.colors,colors);
-    }
-    gl.disable(gl.DEPTH_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);
-    gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.drawArrays(gl.TRIANGLES,0,6);
-    gl.bindVertexArray(null);gl.activeTexture(gl.TEXTURE0);
-    if(move){if(p>=.5)move.middle();if(p>=1)finish(true);}
-    if(move)map.triggerRepaint();
-   }catch(error){
-    failed=true;console.warn('Smooth weather',error.message);finish(false);queueMicrotask(onFailure);
-   }
+    draw(defaultProjectionData.mainMatrix,MercatorCoordinate.fromLngLat(centre,ground).z,p);
+    advance(p);
+   }catch(error){fail(error);}
   },
-  clear(){finish(false);from=to=null;drop();map?.triggerRepaint();},
+  clear(){finish(false);from=to=null;drop();this.terrainTileRevision++;map?.triggerRepaint();},
   onRemove(){finish(false);from=to=null;drop();if(program)gl.deleteProgram(program);if(vao)gl.deleteVertexArray(vao);program=vao=null;map=gl=null;},
  };
 }

@@ -2,15 +2,21 @@
  *  can then slide each class edge from one place to the next, the way weather apps do, instead of fading one picture over
  *  another. On a published time the edges are exactly the published ones: only the time between is a drawing. */
 
+const ROWS=48; // rows worked through between looks at the clock
 const REACH=8; // pixels over which a class with nothing above it (or nothing below) levels off
 const pause=()=>new Promise(done=>setTimeout(done,0));
+/** Lets the map draw whenever this work has held the page for `most` milliseconds: a quarter of one picture at 60 a second. */
+function breather(yieldTo,most=4){
+ let since=performance.now();
+ return async()=>{if(performance.now()-since<most)return;await yieldTo();since=performance.now();};
+}
 
 /** Distance in pixels to the nearest marked pixel, in two sweeps. Infinity when nothing is marked.
- *  @param {(cls:number)=>boolean} marked */
-function distances(classes,width,height,marked){
+ *  @param {(cls:number)=>boolean} marked @param {()=>Promise<void>} rest */
+async function distances(classes,width,height,marked,rest){
  const d=new Float32Array(classes.length),far=1e9,side=1,corner=Math.SQRT2;
  for(let i=0;i<d.length;i++)d[i]=marked(classes[i])?0:far;
- for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i++){
+ for(let y=0,i=0;y<height;y++){if(y%ROWS===0)await rest();for(let x=0;x<width;x++,i++){
   let v=d[i];if(!v)continue;
   if(x&&d[i-1]+side<v)v=d[i-1]+side;
   if(y){const u=i-width;
@@ -18,8 +24,8 @@ function distances(classes,width,height,marked){
    if(x&&d[u-1]+corner<v)v=d[u-1]+corner;
    if(x<width-1&&d[u+1]+corner<v)v=d[u+1]+corner;}
   d[i]=v;
- }
- for(let y=height-1,i=d.length-1;y>=0;y--)for(let x=width-1;x>=0;x--,i--){
+ }}
+ for(let y=height-1,i=d.length-1;y>=0;y--){if(y%ROWS===0)await rest();for(let x=width-1;x>=0;x--,i--){
   let v=d[i];if(!v)continue;
   if(x<width-1&&d[i+1]+side<v)v=d[i+1]+side;
   if(y<height-1){const u=i+width;
@@ -27,7 +33,7 @@ function distances(classes,width,height,marked){
    if(x&&d[u-1]+corner<v)v=d[u-1]+corner;
    if(x<width-1&&d[u+1]+corner<v)v=d[u+1]+corner;}
   d[i]=v;
- }
+ }}
  return d;
 }
 
@@ -35,11 +41,14 @@ function distances(classes,width,height,marked){
  *  is missing data and stays missing. Works in short steps so a playing map keeps moving.
  *  @param {Int8Array} classes @returns {Promise<Float32Array>} pairs of height and 1 (known) or 0 (missing) */
 export async function classSurface(classes,width,height,{yieldTo=pause}={}){
- const out=new Float32Array(classes.length*2),present=new Set(classes);
- for(const k of [...present].filter(k=>k>=0).sort((a,b)=>a-b)){
-  const below=distances(classes,width,height,c=>c>=0&&c<k);await yieldTo();
-  const above=distances(classes,width,height,c=>c>k);await yieldTo();
+ const out=new Float32Array(classes.length*2),present=new Uint8Array(128),rest=breather(yieldTo);
+ for(let i=0;i<classes.length;i++)if(classes[i]>=0)present[classes[i]]=1;
+ for(let k=0;k<present.length;k++){
+  if(!present[k])continue;
+  const below=await distances(classes,width,height,c=>c>=0&&c<k,rest);
+  const above=await distances(classes,width,height,c=>c>k,rest);await rest();
   for(let i=0;i<classes.length;i++){
+   if(i%(ROWS*width)===0)await rest();
    if(classes[i]!==k)continue;
    const low=below[i]<1e8?below[i]-.5:null,high=above[i]<1e8?above[i]-.5:null;
    out[2*i]=k+(low===null?high===null?(k?.5:0):REACH/(REACH+high):low/(low+(high??REACH)));
