@@ -632,9 +632,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         swatch = el("i", undefined, "legend-swatch");
       swatch.style.backgroundColor = b.color;
       const label = String(b.label ?? b.value);
-      // On a scale each colour starts at its own lower limit.
+      // On a scale each colour starts at its own lower limit. A colour without a number keeps a blank, so it stays in line.
       if (scale) span.title = label;
-      span.append(swatch, document.createTextNode(scale ? /^[\d.]+\+?/.exec(label)?.[0] ?? "" : label));
+      span.append(swatch, document.createTextNode(scale ? /^[\d.]+\+?/.exec(label)?.[0] ?? "\u00a0" : label));
       box.append(span);
     }
     // The caution stays with the map for screen readers and in Weather details; only the wide view shows it in the strip.
