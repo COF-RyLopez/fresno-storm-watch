@@ -61,8 +61,17 @@ export async function fetchRegionalAlerts(counties, config, fetcher = fetch, now
   return normalizeAlerts(batches, now());
 }
 
-/** The NWS county list controls membership; intersecting forecast-zone polygons can include neighboring alerts. */
-export async function fetchFresnoAlerts(county, config, fetcher = fetch, now = Date.now) {
+/** Stored outlines of the forecast zones an alert names (scripts/build-nws-zones.mjs), for when its own outline is missing.
+ *  Only zones NWS itself lists as forecast zones count: county and polygon warnings and fire weather zones never get one. */
+function zoneOutlines(properties, zones) {
+  const ids = (Array.isArray(properties.affectedZones) ? properties.affectedZones : [])
+    .map(url => /\/zones\/forecast\/([A-Z]{2}Z\d{3})$/.exec(url)?.[1]);
+  return ids.some(id => !id) ? [] : ids.filter(id => Object.hasOwn(zones, id)).map(id => countyGeometry(zones[id].geometry));
+}
+
+/** The NWS county list controls membership; intersecting forecast-zone polygons can include neighboring alerts.
+ *  `loadZones` is only called when an alert came without an outline. */
+export async function fetchFresnoAlerts(county, config, fetcher = fetch, now = Date.now, loadZones = async () => ({})) {
   if (county?.properties?.GEOID !== '06019') throw Error('Fresno county geometry is required.');
   // Geometry refresh is optional. A new county alert must remain visible before the map service catches up.
   const geometryRequest = queryCounty(county, config, fetcher)
@@ -116,6 +125,18 @@ export async function fetchFresnoAlerts(county, config, fetcher = fetch, now = D
       signature:`${key}|${fingerprint(content + JSON.stringify(geometries))}`,
     });
   }
-  return [...alerts.values()].filter(alert => !superseded.has(alert.capId))
+  const current = [...alerts.values()].filter(alert => !superseded.has(alert.capId));
+  if (current.some(alert => !alert.geometries.length)) {
+    // The stored outlines are a convenience: without them the alert still shows, only without a shape.
+    try {
+      const zones = await loadZones();
+      for (const alert of current) {
+        if (alert.geometries.length) continue;
+        const outlines = zoneOutlines(JSON.parse(alert.content), zones);
+        if (outlines.length) Object.assign(alert, { geometries: outlines, wholeZones: true, signature: `${alert.key}|${fingerprint(alert.content + JSON.stringify(outlines))}` });
+      }
+    } catch { /* No outline. */ }
+  }
+  return current
     .sort((a,b) => CATEGORIES[a.category].order-CATEGORIES[b.category].order || b.issued-a.issued || a.key.localeCompare(b.key));
 }
