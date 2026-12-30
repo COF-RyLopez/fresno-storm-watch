@@ -54,10 +54,16 @@ const range=(lo,hi)=>feet(lo)===feet(hi)?`${feet(lo)} ft`:`${feet(lo)} to ${feet
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric'});
 const weekday=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short'});
 
-/** What falls on the high ground while it is wet. @returns {{kind:'rain'|'top'|'mixed'|'unknown',text:string}} */
-export function snowText(id,freezing){
- if(freezing===null)return {kind:'unknown',text:'CNRFC gives no freezing level for the wet hours.'};
+/** What falls on the high ground while it is wet. `missing` of the `wet` 6-hour periods have no freezing level, and any of them could be
+ * colder, so with a gap it never says rain to the top. @returns {{kind:'rain'|'top'|'mixed'|'partial'|'unknown',text:string}} */
+export function snowText(id,freezing,missing=0,wet=missing){
+ if(freezing===null)return {kind:'unknown',text:'No current CNRFC freezing level for the wet hours.'};
  const line=freezing-SNOW_BELOW_FT,share=shareAbove(id,line);
+ if(missing){
+  const gap=`no freezing level for ${missing} of the ${wet} wet 6-hour periods`;
+  return share!==null&&share<1?{kind:'unknown',text:`Rain or snow on the high ground is not known: ${gap}.`}
+   :{kind:'partial',text:`Snow is possible above about ${feet(line)} ft, and maybe lower: ${gap}.`};
+ }
  if(share!==null&&share<1)return {kind:'rain',text:'Rain is expected all the way to the top of the basin.'};
  return share!==null&&share<20
   ?{kind:'top',text:`Mostly rain. Snow is possible above about ${feet(line)} ft, the highest ${Math.round(share)}% of the basin.`}
@@ -74,15 +80,15 @@ export function basinRow(snapshot,station,now=Date.now()){
  const total=next.reduce((sum,b)=>sum+b.rain,0),wet=next.filter(b=>b.rain>=WET),levels=wet.map(b=>b.freezing).filter(v=>v!==null);
  const peak=next.reduce((best,b)=>b.rain>best.rain?b:best);
  const lo=levels.length?Math.min(...levels):null,hi=levels.length?Math.max(...levels):null;
- const snow=wet.length?snowText(station.id,lo):{kind:'dry',text:'Little or no rain expected.'};
+ const missing=wet.length-levels.length,snow=wet.length?snowText(station.id,lo,missing,wet.length):{kind:'dry',text:'Little or no rain expected.'};
  const days=[...new Set(blocks.map(b=>b.day))].map(day=>{
   const list=blocks.filter(b=>b.day===day),known=list.map(b=>b.freezing).filter(v=>v!==null);
   const name=weekday.format(snapshot.start+day*DAY);
-  return `${list.length<4?`Rest of ${name}`:name}: ${inches(list.reduce((s,b)=>s+b.rain,0))}${known.length?`, freezing level ${range(Math.min(...known),Math.max(...known))}`:''}`;
+  return `${list.length<4?`Rest of ${name}`:name}: ${inches(list.reduce((s,b)=>s+b.rain,0))}${known.length?`, freezing level ${range(Math.min(...known),Math.max(...known))}${known.length<list.length?' (some hours missing)':''}`:''}`;
  });
  return {id:station.id,name:station.name,total:inches(total),inches:total,
   /** Height (ft) above which snow is possible in the wet hours; null when it is rain to the top, dry or not given. */
-  snowLine:lo!==null&&['top','mixed'].includes(snow.kind)?lo-SNOW_BELOW_FT:null,
- freezing:lo===null?wet.length?'Not given':'Little rain':range(lo,hi),snow:snow.kind,snowText:snow.text,
+  snowLine:lo!==null&&['top','mixed','partial'].includes(snow.kind)?lo-SNOW_BELOW_FT:null,
+ freezing:lo===null?wet.length?'Not given':'Little rain':`${range(lo,hi)}${missing?', some hours missing':''}`,snow:snow.kind,snowText:snow.text,
   heaviest:peak.rain>=WET?`Heaviest: ${inches(peak.rain)} from ${clock.format(peak.start)} to ${clock.format(peak.end)}.`:null,days,issued:snapshot.issued,top:BASINS[station.id].top};
 }
