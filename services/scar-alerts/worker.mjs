@@ -99,7 +99,7 @@ export async function check(env, now = Date.now(), fetchImpl = fetch) {
   let current = null;
   try { current = readEstimate(await getJson(`${DATA}burn-scar-estimate.json`, fetchImpl), now, today); }
   catch (error) { console.error('Our estimate was skipped:', error.message); }
-  const link = scar => scar ? current?.find(c => c.scar.id === scar.id)?.scar.link ?? `${APP}#/watch?${new URLSearchParams({ place: scar.id })}` : APP;
+  const link = scar => scar ? current?.find(c => c.scar.id === scar.id)?.scar.link ?? `${APP}command/index.html#/watch?${new URLSearchParams({ place: scar.id })}` : APP;
 
   let warnings = [];
   try {

@@ -31,14 +31,15 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   get('weather-details-open').onclick=()=>show('weather');
   get('map-key-open').onclick=()=>show('key');
   for(const id of ['place','weather','key'] as const)get('inspector-'+id).onclick=()=>show(id);
-  const back=()=>show(returnPanel);
-  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?`Back to ${name||'details'}`:'Choose a place';};
-  get('reading-back').onclick=back;
-  get('reading-flow-item').addEventListener('calciteFlowItemBack',event=>{event.preventDefault();back();});
+  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?`Back to ${name||'details'}`:'Back to the map';};
   get('inspector-map').onclick=()=>{pane('map');get('command-map').focus({preventScroll:true});};
   const close=()=>{panel=null;render();pane('map');get('command-map').focus({preventScroll:true});};
   get('evidence-close').onclick=close;
   get('reading-close').onclick=close;
+  // A gauge tapped on the open map has nothing behind it, so back goes to the map, not to an empty panel.
+  const back=()=>returnPanel==='place'&&!selected?close():show(returnPanel);
+  get('reading-back').onclick=back;
+  get('reading-flow-item').addEventListener('calciteFlowItemBack',event=>{event.preventDefault();back();});
   // Calcite picks the last panel itself if it finishes loading after the first render, which would split Details with an empty reading.
   if(typeof customElements!=='undefined')void customElements.whenDefined('calcite-flow').then(async()=>{
     await (get('inspector-root').parentElement as any)?.componentOnReady?.();
