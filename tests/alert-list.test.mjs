@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupAlerts,alertWhen,alertWhere,FRESNO_ZONES} from '../site/lib/alert-list.js';
+import {groupAlerts,alertWhen,alertWhere,FRESNO_ZONES,alertGlance} from '../site/lib/alert-list.js';
 import {gustAnswer,gustHorizon} from '../site/lib/weather-answers.js';
 
 const H=3600000,now=Date.parse('2026-12-23T15:00:00Z'); // Wed 7 AM Pacific
@@ -52,4 +52,17 @@ test('the wind card stops where the wind map stops',()=>{
  assert.equal(gustHorizon(manifest,now),run+48*H);
  assert.equal(gustHorizon({...manifest,generatedAt:new Date(now-2*H).toISOString()},now),null,'a field the map would hide sets no limit');
  assert.equal(gustHorizon(null,now),null);
+});
+
+test('an alert opens with its key facts in NWS words',()=>{
+ const now=Date.parse('2026-12-29T21:00:00-08:00'),c={kind:'alert',name:'Blizzard Warning',alertTiming:{start:now-1,end:Date.parse('2027-01-02T04:00:00-08:00')},alertZones:['CAZ326','CAZ327','CAZ328','CAZ329'],
+  guidance:{what:'Heavy snow and gusty winds expected above 6,000 feet. The worst conditions will be mainly above 8,000 feet.',impacts:'Travel could be very difficult to impossible. Very strong winds could cause damage.',tags:[]}};
+ assert.deepEqual(alertGlance(c,now),{title:'Blizzard Warning',headline:'Heavy snow and gusty winds expected above 6,000 feet.',rows:[
+  {label:'In effect',value:'Until Sat 4 AM',note:null},{label:'Where',value:'Kaiser to Rodgers Ridge',note:'and 3 more areas'},{label:'Travel',value:'Very difficult to impossible',note:null}]});
+ const later={...c,alertTiming:{start:now+3600000,end:null},alertZones:[],alertArea:'Fresno, CA',guidance:{what:'Heavy snow expected. Total snow accumulations up to 12 inches. More later.',impacts:'',tags:[{label:'Flash-flood damage threat',value:'CONSIDERABLE'}]}};
+ const glance=alertGlance(later,now);
+ assert.equal(glance.headline,'Heavy snow expected. Total snow accumulations up to 12 inches.','a first sentence that says little brings the next');
+ assert.deepEqual(glance.rows.map(r=>[r.label,r.value]),[['Flash-flood damage threat','Considerable'],['When','From 10 PM, no end time given'],['Where','Fresno, CA']]);
+ assert.equal(alertGlance({...later,guidance:{what:'Winds along U.S. Highway 395 up to 60 mph expected through Friday',impacts:'',tags:[]}},now).headline,'Winds along U.S. Highway 395 up to 60 mph expected through Friday');
+ assert.equal(alertGlance({kind:'river'},now),null);
 });

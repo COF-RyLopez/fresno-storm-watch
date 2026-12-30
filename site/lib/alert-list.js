@@ -15,8 +15,9 @@ const NAMED=2;
 
 /** Fresno County places in the alert. Falls back to the words NWS sent when the alert carries no zone we know (county or
  *  polygon warnings, or a renumbered zone), so an area is never dropped silently. */
+const fresnoPlaces=concern=>[...FRESNO_ZONES].filter(([id])=>(concern.alertZones||[]).includes(id)).map(([,name])=>name);
 export function alertWhere(concern){
- const zones=concern.alertZones||[],known=[...FRESNO_ZONES].filter(([id])=>zones.includes(id)).map(([,name])=>name);
+ const known=fresnoPlaces(concern);
  if(!known.length)return concern.alertArea||'Area not supplied';
  const more=known.length-NAMED;
  return known.slice(0,NAMED).join(', ')+(more>0?` and ${more} more area${more===1?'':'s'}`:'');
@@ -33,6 +34,34 @@ export function alertWhen(concern,now=Date.now()){
   return `${a} – ${day&&b.startsWith(day)?b.slice(day.length):b}`;
  }
  return end===null?'In effect, no end time given':`Now until ${at(end,now)}`;
+}
+
+/** The first sentence of an NWS text, word for word, and the second too when the first says little ("Heavy snow expected."). */
+function opening(text){
+ const parts=[];let from=0;
+ for(const m of text.matchAll(/[.!?](?=\s+[A-Z0-9])/g)){
+  if(/\b(?:U\.S|[ap]\.m|St|Mt|No|Hwy|Rd)$/i.test(text.slice(from,m.index)))continue;
+  parts.push(text.slice(from,m.index+1).trim());from=m.index+1;
+  if(parts.length===2)break;
+ }
+ if(parts.length<2)parts.push(text.slice(from).trim());
+ return parts[0].length<45&&!/\d/.test(parts[0])?parts.slice(0,2).join(' ').trim():parts[0];
+}
+/** The few facts that open an alert's Details; the full NWS text waits behind them. Every value is NWS's own wording or a
+ *  time or place from the alert. Null when there is no guidance to open with.
+ *  @returns {{title:string,headline:string,rows:{label:string,value:string,note:string|null}[]}|null} */
+export function alertGlance(concern,now=Date.now()){
+ const g=concern.guidance;if(concern.kind!=='alert'||!g)return null;
+ const when=alertWhen(concern,now),known=fresnoPlaces(concern),places=known.length?known:(concern.alertArea||'').split(';').map(p=>p.trim()).filter(Boolean),more=places.length-1;
+ const until=/^(?:Now until |In effect, )(.+)$/.exec(when),travel=/\btravel (?:could|will|may|is expected to) (?:be|become) ([^.,;]{3,48})[.,;]/i.exec(g.impacts||'');
+ const upper=text=>text[0].toUpperCase()+text.slice(1),row=(label,value,note=null)=>({label,value,note});
+ return {title:concern.name,headline:opening(g.what||concern.name),rows:[
+  // A warning's damage threat is the most urgent thing in it.
+  ...(g.tags||[]).map(t=>row(t.label,upper(t.value.toLowerCase()))),
+  until?row('In effect',when.startsWith('Now')?`Until ${until[1]}`:upper(until[1])):row('When',when),
+  row('Where',places[0]||'Area not supplied',more>0?`and ${more} more area${more===1?'':'s'}`:null),
+  ...(travel?[row('Travel',upper(travel[1]))]:[]),
+ ]};
 }
 
 /** 'now' while in effect or when NWS gave no start, 'inbound' before the start. */

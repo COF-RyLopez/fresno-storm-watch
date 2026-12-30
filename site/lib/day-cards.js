@@ -64,21 +64,27 @@ export function heaviestRain(days,now=Date.now()){
  return bars.length?Math.max(now,bars.reduce((a,b)=>b.value>a.value?b:a).start):null;
 }
 const span=m=>`${clock.format(m.at)} to ${clock.format(m.at+BLOCK)}`;
-/** What to look for, plainly: official alerts first, then the flash flood outlook, then the forecast's own peaks. */
+/** What to look for: the day's numbers first, then its official alerts, then the rest. `notes` are gaps in the sources and
+ *  are never folded away, so a missing check cannot pass for a quiet day.
+ *  @returns {{rows:{label:string,value:string,note:string|null}[],alerts:{text:string,alert:string}[],notes:string[],more:string[]}} */
 export function dayLook(day,{alertsChecked=true,outlook=null}={},now=Date.now()){
- const lines=[],seen=new Set();
+ const rows=[],alerts=[],notes=[],more=[],seen=new Set(),row=(label,value,note=null)=>rows.push({label,value,note});
+ const peak=m=>`${m.name}, heaviest ${span(m)}`,{rain,fresno,snow,gust,thunder}=day;
  for(const a of day.alerts){
   const {start=null,end=null}=a.alertTiming||{},when=alertStage(a,now)==='now'?end===null?'in effect':`until ${shortTime(end,now)}`:`${shortTime(start,now)}${end===null?'':` to ${shortTime(end,now)}`}`,text=`${a.name}: ${when}`;
-  if(!seen.has(text)){seen.add(text);lines.push({text,alert:a.id});}
+  if(!seen.has(text)){seen.add(text);alerts.push({text,alert:a.id});}
  }
- if(!alertsChecked)lines.push({text:'Official alerts could not be checked.'});
- if(day.flood)lines.push({text:`Flash flood outlook: ${day.flood.level.toLowerCase()}, ${day.flood.chance} somewhere in the county.`});
- else if(outlook?.missing&&day.start<now+5*24*HOUR)lines.push({text:'Flash flood outlook could not be fully checked.'});
- const {rain,fresno,snow,gust,thunder}=day;
- if(rain?.value>=.01)lines.push({text:`Rain: most without snow at ${rain.name}, ${depth(rain.value)}, heaviest ${span(rain)}.${fresno&&fresno.name!==rain.name?` Fresno ${depth(fresno.value)}.`:''}`});
- else lines.push({text:rain?'No rain in the forecast.':'Rain amounts are not available for the whole day.'});
- if(snow?.value>=.1)lines.push({text:`Snow: most at ${snow.name}, ${depth(snow.value)}, heaviest ${span(snow)}.`});
- if(gust)lines.push({text:`Gusts: to ${Math.round(gust.value)} mph at ${gust.name}, ${span(gust)}.${day.alerts.some(a=>/\bwind\b/i.test(a.name))?' The wind alert may expect more than this forecast grid.':''}`});
- if(thunder?.value>=10)lines.push({text:`Thunder: up to ${Math.round(thunder.value)}% chance at ${thunder.name}.`});
- return lines;
+ if(!alertsChecked)notes.push('Official alerts could not be checked.');
+ if(snow?.value>=.1)row('Snow',depth(snow.value),peak(snow));
+ if(rain?.value>=.01){
+  row('Rain',depth(rain.value),peak(rain));
+  if(fresno&&fresno.name!==rain.name)more.push(`Fresno: ${depth(fresno.value)} of rain.`);
+  if(snow?.value>=.1)more.push('Rain is the most at a place without new snow that day, because the forecast counts melted snow as rain.');
+ }else row('Rain',rain?'None':'Not available',rain?null:'for the whole day');
+ if(gust)row('Gusts',`${Math.round(gust.value)} mph`,`${gust.name}, ${span(gust)}${day.alerts.some(a=>/\bwind\b/i.test(a.name))?'. The wind alert may expect more':''}`);
+ if(day.flood)row('Flash flood',day.flood.level,`${day.flood.chance} somewhere in the county`);
+ else if(outlook?.missing&&day.start<now+5*24*HOUR)notes.push('Flash flood outlook could not be fully checked.');
+ if(thunder?.value>=10)row('Thunder',`${Math.round(thunder.value)}% chance`,thunder.name);
+ if(day.high!==null)more.push(`High in Fresno: ${day.high}°F.`);
+ return {rows,alerts,notes,more};
 }

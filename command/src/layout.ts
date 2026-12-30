@@ -8,8 +8,9 @@ export function layoutPresentation(input: LayoutInput) {
   const {width,height,pane,inspectorOpen,attentionCollapsed}=input;
   const compact=width<=700||height<=520;
   if(compact)return {compact,attention:pane==='attention',evidence:pane==='details'&&inspectorOpen,map:pane==='map'||pane==='details'&&!inspectorOpen};
-  const evidence=inspectorOpen&&(width>1150||pane!=='attention');
-  return {compact,attention:!attentionCollapsed&&(width>1150||!evidence),evidence,map:true};
+  // One side panel at a time: opening a place or a day folds the list away, and closing it brings the list back.
+  const evidence=inspectorOpen&&pane!=='attention';
+  return {compact,attention:!attentionCollapsed&&!evidence,evidence,map:true};
 }
 
 interface LayoutOptions {

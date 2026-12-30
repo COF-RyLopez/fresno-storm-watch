@@ -31,6 +31,8 @@ export interface Concern {
   alertTiming?: { start: number | null; end: number | null };
   alertZones?: string[];
   alertArea?: string;
+  /** The whole NWS message, as sent. */
+  alertText?: string;
   guidance?: {
     publisher: string; issued: number | null;
     what: string; where: string; when: string; impacts: string; source: string; instruction: string;
