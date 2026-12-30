@@ -2,7 +2,7 @@ import type { Modules, ModuleLoader } from "./module-contracts.ts";
 
 type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never}[keyof T];
 const exportsByModule = {
-  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere"],
+  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance"],
   "auth": ["setupAuth"],
   "command-assets": ["createCommandAssets"],
   "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],

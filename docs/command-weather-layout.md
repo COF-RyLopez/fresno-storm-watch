@@ -13,12 +13,21 @@ Ryan: Command "is still really text heavy and it feels visually overwhelming", t
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
 
-## Between two open panels (2026-12-29)
+## One side panel at a time (2026-12-30)
 
-Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly". When the panels leave the map about 720 px or less on a computer:
+Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly", then chose this layout from two pictures. Where a later section says an open day covers the map's corner, this one is current.
+
+- **One panel.** On a computer of any width, opening an alert, a place or a day folds the Needs attention list away. Closing it brings the list back if it was open. The list button swaps them at any time.
+- **A day opens in the side panel**, with the days before and after one tap away. Opening an alert, Weather details or the Map key replaces it. A tap on the map for a reading keeps the day behind a Back button. On a phone the day stays under the map, with the same content.
+- **Key facts first.** An alert opens with NWS's own first sentence (the second too when the first says little and has no number), when it is in effect, where in Fresno County, any damage threat NWS set, and travel when NWS's impacts give it. A day opens with snow, rain, gusts, flash flood level and thunder.
+- **The rest is folded, not removed:** Full NWS text (the whole message), Affected places and instructions, Roads named by NWS, Next review, Nearby concerns, Sources and limits; for a day, its alerts and More about this day. Sections the reader opened stay open when the data refreshes.
+- **Never folded:** a failed alert or outlook check, a missing alert outline, and a rain amount that is not available for the whole day. The wind note stays beside the gusts, because the forecast grid can show less than the alert.
+
+## A narrow map (2026-12-29)
+
+When a panel leaves the map about 720 px or less on a computer:
 
 - **Nothing overlaps or is cut off.** Layer names wrap to a second line, and the colour key sits under Play and the time.
-- **An open day** keeps its buttons in place and fades out where there is more to scroll to. The zoom buttons it covers are hidden until it closes.
 - **An alert's Details** does not repeat its own name under the title.
 
 ## Smooth playback (2026-12-29)

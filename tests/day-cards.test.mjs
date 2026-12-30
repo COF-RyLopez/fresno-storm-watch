@@ -31,15 +31,19 @@ test('a hole in the forecast is not a dry day',()=>{
  const hole=place('Fresno');hole.rows.rain[5].value=null;
  const [today,mon,tue]=dayCards([hole],{},now);
  assert.equal(today.summary,'No rain');assert.equal(mon.rain,null);assert.equal(mon.summary,'Rain not available');assert.equal(tue.summary,'No rain');
- assert.match(dayLook(mon,{},now).map(l=>l.text).join(' '),/not available for the whole day/);
+ assert.deepEqual(dayLook(mon,{},now).rows[0],{label:'Rain',value:'Not available',note:'for the whole day'});
  assert.equal(dayCards([{name:'Fresno',error:'x',rows:{}}],{},now)[0].summary,'Rain not available');
 });
-test('what to look for: official alerts first, then the outlook, then the heaviest hours',()=>{
- const lines=dayLook(week()[3],{alertsChecked:true,outlook},now);
- assert.deepEqual(lines[0],{text:'Flood Watch: Tue 4 PM to Sat 4 AM',alert:'f'});
- assert.equal(lines[1].text,'Flash flood outlook: moderate, at least 40% somewhere in the county.');
- assert.equal(lines[2].text,'Rain: most without snow at Auberry, 3.0 in, heaviest 10 PM to 4 AM. Fresno 0.5 in.');
- assert.match(dayLook(week()[1],{alertsChecked:false,outlook:{days:[],missing:2}},now).map(l=>l.text).join(' '),/alerts could not be checked.*could not be fully checked/);
+test('what to look for: the numbers first, alerts and the rest behind them, and gaps never folded',()=>{
+ const look=dayLook(week()[3],{alertsChecked:true,outlook},now);
+ assert.deepEqual(look.rows.map(r=>[r.label,r.value,r.note]),[
+  ['Snow','20 in','Huntington Lake, heaviest 10 PM to 4 AM'],['Rain','3.0 in','Auberry, heaviest 10 PM to 4 AM'],
+  ['Gusts','40 mph','Huntington Lake, 4 PM to 10 PM'],['Flash flood','Moderate','at least 40% somewhere in the county']]);
+ assert.deepEqual(look.alerts,[{text:'Flood Watch: Tue 4 PM to Sat 4 AM',alert:'f'}]);
+ assert.deepEqual(look.notes,[]);assert.equal(look.more[0],'Fresno: 0.5 in of rain.');
+ const windy={...week()[3],alerts:[{...alert,name:'High Wind Warning'}]};
+ assert.match(dayLook(windy,{},now).rows[2].note,/wind alert may expect more$/);
+ assert.match(dayLook(week()[1],{alertsChecked:false,outlook:{days:[],missing:2}},now).notes.join(' '),/alerts could not be checked.*could not be fully checked/);
 });
 test('maps are offered only as far as they reach',()=>{
  const days=dayCards([place('Fresno',{rain:{5:10,14:10}})],{},now);
@@ -77,6 +81,19 @@ test('a click opens the day and its map; a day past the maps clears the picture;
   }finally{Date.now=real;}
  });
 });
+test('elsewhere the day takes the side panel, once, and gives it back when something else opens',async()=>{
+ await withGlobals({document:{createElement:tag=>new FakeElement(tag),activeElement:null}},async()=>{
+  const host=page(),view=page(),panel=[],cards=await import('../site/lib/day-cards.js'),real=Date.now;Date.now=()=>now;let cleared=0;
+  try{
+   const ui=createDayCards({moduleAt:async n=>n==='day-cards'?cards:{loadWeek:async()=>[place('Fresno',{rain:{5:10}})]},host,view,seek(){},select(){},
+    context:()=>({alerts:[],alertsChecked:true,outlook:null}),show(){},clear:()=>cleared++,panel:open=>panel.push(open),schedule:()=>0});
+   await ui.refresh();ui.close();assert.deepEqual(panel,[]);
+   host.children[1].children[0].onclick();host.children[2].children[0].onclick();assert.deepEqual(panel,[true],'stepping keeps the panel');
+   ui.dismiss();assert.deepEqual(panel,[true,false]);assert.equal(view.hidden,true);assert.equal(cleared,0,'the map stays');
+   host.children[1].children[0].onclick();ui.close();assert.deepEqual(panel,[true,false,true,false]);
+  }finally{Date.now=real;}
+ });
+});
 test('on a phone an open day steps to its neighbours, and Back returns to the week',async()=>{
  const entries=[{state:null}];let ui;
  const history={get state(){return entries.at(-1).state;},pushState:s=>entries.push({state:s}),replaceState:s=>{entries.at(-1).state=s;},back(){entries.pop();ui.returned(this.state);}};
@@ -91,7 +108,7 @@ test('on a phone an open day steps to its neighbours, and Back returns to the we
    host.children[0].children[0].onclick();assert.equal(maps,1);assert.equal(header()[1].disabled,true,'nothing before today');
    header()[2].onclick();assert.equal(title(),'Monday, Dec 28');assert.equal(entries.length,2,'stepping adds no history');
    // The alert takes over the screen; Back finds the same day again.
-   view.children[1].children[1].children[0].children[0].onclick();assert.deepEqual(picked,['f']);assert.equal(view.hidden,true);
+   view.children[1].children.find(n=>n.tagName==='DETAILS'||n.localName==='details'||n.className==='river-fold').children[1].children[0].children[0].onclick();assert.deepEqual(picked,['f']);assert.equal(view.hidden,true);
    ui.returned(history.state);assert.equal(view.hidden,false);assert.equal(title(),'Monday, Dec 28');
    header()[0].onclick();assert.equal(view.hidden,true);assert.equal(entries.length,1);assert.equal(cleared,1,'the day takes its map with it');
   }finally{Date.now=real;}

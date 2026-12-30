@@ -401,6 +401,7 @@ export function alertConcerns(alerts) {
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
       alertZones: a.zones ?? [],
       alertArea: a.area || "",
+      alertText: a.description || "",
       guidance: nwsGuidance(a),
       quality: a.quality || "Official NWS " + a.category,
       nextAction: advisoryProfile(a.type).nextAction,

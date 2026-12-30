@@ -662,7 +662,7 @@ summary {
   .weather-dock:not([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-legend { justify-content:flex-start; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
 }
-/* Between two open side panels every layer keeps its name in view, and the colour key goes under the time instead of over it. */
+/* On a narrow map every layer keeps its name in view, and the colour key goes under the time instead of over it. */
 @media (min-width:701px) and (min-height:521px) {
   @container (max-width:720px) {
     .weather-answers:not([hidden]) { flex-wrap:wrap; }
@@ -671,13 +671,12 @@ summary {
     .weather-dock #weather-legend { justify-content:flex-start; margin-top:4px; }
   }
 }
-.day-view { padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:10px; }
-.map-viewport > .day-view { position:absolute; z-index:3; left:16px; bottom:16px; width:min(370px,calc(100% - 32px)); max-height:calc(100% - 32px); display:flex; flex-direction:column; box-shadow:0 8px 30px #0008; }
-.map-viewport > .day-view[hidden] { display:none; }
-/* The day covers the zoom buttons; only their edge would show. */
-.map-viewport:has(> .day-view:not([hidden])) .maplibregl-ctrl-bottom-left { visibility:hidden; }
-/* The day's buttons stay put, and text that runs on fades out instead of stopping mid-line. */
-.map-viewport > .day-view .day-body { min-height:0; overflow-y:auto; padding-bottom:22px; mask-image:linear-gradient(#000 calc(100% - 26px),transparent); }
+/* On a computer an open day has the side panel to itself, whose own title and close button replace "All days". */
+.day-view { padding:0; }
+#day-inspector .day-back { display:none; }
+#day-inspector header { grid-template-columns:auto 1fr auto; }
+#day-inspector .day-step[data-move="next"] { grid-column:3; }
+#day-inspector h2 { margin:8px 0 4px; }
 .day-view header { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px; }
 .day-view header button { min-height:44px; padding:0 12px; white-space:nowrap; }
 .day-back { justify-self:start; }
@@ -1415,10 +1414,15 @@ button {
 /* A river's Details: the numbers first, the rest behind its title. */
 .river-glance { width:100%; border-collapse:collapse; }
 .river-glance :is(th,td) { padding:9px 0; border-bottom:1px solid var(--line); text-align:right; vertical-align:baseline; }
-.river-glance th { padding-right:12px; text-align:left; font-weight:400; color:var(--muted); }
+.river-glance th { padding-right:12px; text-align:left; font-weight:400; color:var(--muted); overflow-wrap:normal; }
 .river-glance td { font-size:17px; font-weight:600; }
 .river-glance small { display:block; font-size:12px; font-weight:400; color:var(--muted); }
 .river-fold > :is(section, .next-step) > h3:first-child:not(.chart > h3) { display:none; }
+.river-fold { border-top:1px solid var(--line); }
+.river-fold > summary { min-height:44px; padding:12px 0; }
+.river-fold + .river-fold { margin-top:0; }
+.evidence .river-fold > p { font-size:14px; line-height:1.5; }
+.day-view .river-glance { margin-bottom:12px; }
 .river-fold > .next-step { margin-top:0; border-top:0; }
 .release-trend figure, .river-fold figure { margin: .5rem 0 .75rem; }
 .release-trend h4, .river-fold h4 { margin: 0 0 .2rem; font-size: .85rem; }

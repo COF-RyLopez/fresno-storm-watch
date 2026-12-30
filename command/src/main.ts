@@ -155,7 +155,14 @@ const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.re
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 // The tools can finish loading after the first layout and put back their own direction, so set it again once they are ready.
 void customElements.whenDefined("calcite-action-bar").then(() => ($("map-action-bar") as any).componentOnReady?.()).then(() => layout.refresh());
-const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
+/** Set once the week exists; the inspector draws itself before that. */
+let openDay: { close(): void; dismiss(): void } | undefined;
+const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>{
+  layout.inspector(panel!==null);
+  // On a phone an open day sits under the map and has its own way back.
+  if (matchMedia(COMPACT_VIEW_QUERY).matches || panel === "day" || panel === "reading") return;
+  if (panel === null) openDay?.close(); else openDay?.dismiss();
+}});
 /** Fresno County's outline, shared with the radar reading so a phone downloads it once. */
 let countyLoaded: (shape: any) => void = () => {};
 const county = new Promise<any>(resolve => { countyLoaded = resolve; });
@@ -177,13 +184,16 @@ const dayCards = createDayCards({
   ready: at => { if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
   compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
+  panel: open => { if (!open || !matchMedia(COMPACT_VIEW_QUERY).matches) inspector.day(open); },
 });
+openDay = dayCards;
 window.addEventListener("popstate", e => dayCards.returned(e.state));
-/** An open day sits under the map on a phone and over its lower left corner elsewhere. */
+/** An open day sits under the map on a phone and has the side panel elsewhere, also after the window changes size. */
 function placeDayView() {
-  const view = $("day-view"), dock = $("forecast-dock"), viewport = document.querySelector<HTMLElement>(".map-viewport")!;
-  if (!matchMedia(COMPACT_VIEW_QUERY).matches) { if (view.parentElement !== viewport) viewport.append(view); }
-  else if (view.nextElementSibling !== dock) dock.before(view);
+  const view = $("day-view"), dock = $("forecast-dock"), side = $("day-inspector");
+  if (!matchMedia(COMPACT_VIEW_QUERY).matches) {
+    if (view.parentElement !== side) { side.append(view); if (!view.hidden) inspector.day(true); }
+  } else if (view.nextElementSibling !== dock) { dock.before(view); inspector.day(false); }
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
@@ -925,7 +935,7 @@ function renderEvidence() {
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
     return;
   }
-  const glance = riverGlance(c);
+  const alert = alertList.alertGlance(c), glance = alert ?? riverGlance(c);
   const signature = JSON.stringify([
     c.id,
     c.revision,
@@ -955,7 +965,7 @@ function renderEvidence() {
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
   evidenceId = c.id;
-  /** On a river the numbers come first and everything else waits behind its title. Elsewhere sections stay as they are. */
+  /** On a river or an alert the key facts come first and everything else waits behind its title. Elsewhere sections stay as they are. */
   const put = (title: string, ...nodes: Node[]) => {
     if (!glance) { out.append(...nodes); return; }
     if (!nodes.length) return;
@@ -974,7 +984,8 @@ function renderEvidence() {
       table.append(row);
     }
     out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []), table,
-      el("p", `${c.change} · ${c.quality}`, "quality"));
+      // An official alert says so in its title; anything else about its standing stays in view.
+      ...(alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", alert ? c.quality : `${c.change} · ${c.quality}`, "quality")]));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
     ...utilityFacts(c),
@@ -982,7 +993,13 @@ function renderEvidence() {
     el("p", c.quality, "quality"),
   );
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
-  if (c.guidance) {
+  if (c.guidance && alert) {
+    const g = c.guidance, whole = (c.alertText || "").split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);
+    put("Full NWS text", ...(whole.length ? whole : [g.what, g.impacts, g.when].filter(Boolean)).map(part => el("p", part)),
+      el("p", `${g.publisher} · issued ${date(g.issued)} · ${c.timeLabel?.toLowerCase()} ${date(c.time)}`, "when"),
+      ...c.links.map(l => link(l.label, l.url)));
+    put("Affected places and instructions", ...[g.where, g.instruction, g.source && "NWS source · " + g.source].filter(Boolean).map(part => el("p", part)));
+  } else if (c.guidance) {
     const g = c.guidance, guidance = el("section", undefined, "nws-guidance");
     guidance.append(el("h3", "NWS expects"), el("p", g.what));
     if (g.impacts) guidance.append(el("h3", "Potential impacts"), el("p", g.impacts));
@@ -1073,8 +1090,10 @@ function renderEvidence() {
     if (glance) snowSections.push(snow); else out.append(snow);
   }
   if (c.kind === "alert") {
-    out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
-    for (const l of c.links) out.append(link(l.label, l.url));
+    if (!alert) {
+      out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
+      for (const l of c.links) out.append(link(l.label, l.url));
+    }
     if (!c.features.length) out.append(el("p", "NWS supplied no usable map footprint. Local overlap is not assessed; review the official affected locations."));
     const tools = el("div", undefined, "actions");
     tools.append(button("Open focused map", () => { pane("map"); focus.request(c.id); void ensureMap().then(updateMap); }),
@@ -1085,7 +1104,7 @@ function renderEvidence() {
       pane("map");
       syncAdvisoryWeather(true);
     }));
-    out.append(tools);
+    if (alert) next.append(tools); else out.append(tools);
     const context = advisoryRoadContext?.id === c.id ? advisoryRoadContext : undefined;
     if (c.guidance?.corridors.length) {
       const roads = el("section", undefined, "nws-corridors");
@@ -1100,7 +1119,7 @@ function renderEvidence() {
         if (context.failed.length || context.limited) roads.append(el("p", "Some reference segments could not be assessed. Corridor coverage is incomplete.", "quality"));
         roads.append(el("p", "Named-corridor reference. Check current closures and access.", "when"));
       }
-      out.append(roads);
+      put("Roads named by NWS", roads);
     }
   }
   const summaries = [
@@ -1124,12 +1143,13 @@ function renderEvidence() {
     if (c.forecastReview) put("Forecast models", forecastSection(c.forecastReview));
     put("Next review", next);
   }
-  const near = el("details", undefined, "nearby");
+  const near = el("details", undefined, glance ? "nearby river-fold" : "nearby") as HTMLDetailsElement;
+  near.dataset.fold = "Nearby concerns";
   near.append(
-    el("summary", c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),
+    el("summary", !alert && c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),
     el("p", c.kind === "alert" ? model.advisoryProfile(c.name).qualification : "Map proximity only. Connections and access are not established."),
   );
-  (near as HTMLDetailsElement).open = !glance && (c.kind === "alert" || !!c.trigger?.relatedIds?.length);
+  near.open = glance ? opened.has("Nearby concerns") : (c.kind === "alert" || !!c.trigger?.relatedIds?.length);
   const related = nearby(c);
   for (const r of related.slice(0, c.kind === "alert" ? 5 : 8))
     near.append(button(r.name + " · " + r.change, () => select(r.id)));
@@ -1147,8 +1167,9 @@ function renderEvidence() {
       ),
     );
   out.append(near);
-  const details = el("details");
-  details.append(el("summary", "Sources, limits & other observations"));
+  const details = el("details", undefined, glance ? "river-fold" : undefined) as HTMLDetailsElement;
+  details.dataset.fold = "Sources and limits"; details.open = !!glance && opened.has("Sources and limits");
+  details.append(el("summary", alert ? "Sources and limits" : "Sources, limits & other observations"));
   for (const d of c.details.filter(Boolean)) details.append(el("p", d));
   for (const e of c.evidence.filter((e) => !summaries.includes(e)))
     details.append(chart(e));
