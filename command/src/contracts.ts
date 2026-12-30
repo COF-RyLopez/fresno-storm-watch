@@ -49,6 +49,10 @@ export interface Concern {
   private?: boolean;
   mapGap?: string;
   memberIds?: string[];
+  /** The cities list: affected cities first. */
+  cityIds?: string[];
+  /** A city facing something the others do not. */
+  affected?: boolean;
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;
   powerRow?: any;
@@ -83,6 +87,9 @@ export interface FeedState {
   timeline?: any;
   counties?: any[];
   mapContext?: any;
+  /** cityOutlook() and the last city website snapshot, from site/lib/city-model.js. */
+  cities?: any;
+  cityPosts?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

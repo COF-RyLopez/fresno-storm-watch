@@ -18,6 +18,7 @@ const exportsByModule = {
   "command-search": ["createCommandSearch"],
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
   "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
+  "city-model": ["cityRows", "cityPostRows", "citySandbagRow", "cityBriefing", "cityWeather", "loadCityWeather", "citiesFor", "facebookPage", "facebookEmbed"],
   "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
   "river-map": ["loadRiverLines", "riverLayer", "riverList", "riverAnswer", "riverGlance"],
   "command-weather-player": ["createForecastPlayback"],
