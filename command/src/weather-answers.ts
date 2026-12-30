@@ -7,9 +7,10 @@ export interface Answer { state: "expected" | "none" | "gap"; headline: string; 
 /** The storm in the official alerts: the cards then cover all of it, and the wind card names its wind alert. */
 export interface StormSpan { end: number | null; wind: string | null }
 const STORM_CARDS = new Set(["rain", "wind", "snow"]);
-interface Card { id: string; name: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "rain" | "gust" | "snow" | "radar" | "sky" | "ground" }
+interface Card { id: string; name: string; mode: WeatherMode; question: string; icon: string; headline: string; detail: string; load?: "creeks" | "rain" | "gust" | "snow" | "radar" | "sky" | "ground" }
 export const CARDS: readonly Card[] = [
   { id: "rain", name: "Rain", mode: "rain", question: "Rain coming?", icon: "rain", headline: "Checking…", detail: "NWS forecast", load: "rain" },
+  { id: "creeks", name: "Creeks", mode: "creeks", question: "Creeks rising?", icon: "creeks", headline: "Checking…", detail: "CNRFC forecast", load: "creeks" },
   { id: "wind", name: "Wind", mode: "gust", question: "How windy?", icon: "wind", headline: "Checking…", detail: "NWS forecast", load: "gust" },
   { id: "radar", name: "Radar", mode: "radar", question: "Raining now?", icon: "radar", headline: "Checking…", detail: "NWS radar", load: "radar" },
   { id: "clouds", name: "Clouds", mode: "clouds", question: "Clouds or fog?", icon: "clouds", headline: "Checking…", detail: "HRRR forecast", load: "sky" },
@@ -25,6 +26,7 @@ const REFRESH = 15 * 60000;
 export function openOptions(card: Card, answer?: Answer) {
   // The day the ground is forecast to be soaked; the layer itself decides when there is none.
   if (card.id === "ground") return answer?.state === "expected" && answer.at !== null ? { at: answer.at } : {};
+  if (card.id === "creeks") return {};
   if (!card.load || card.id === "radar") return { autoplay: true };
   if (answer?.state === "expected" && answer.at !== null) return { at: answer.at, autoplay: card.id === "rain" || card.id === "clouds" };
   return {};
@@ -106,6 +108,8 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
   }
   return {
     refresh: () => refresh(),
+    /** Creeks reads the river records the app already holds, so its answer comes from there. */
+    creeks(answer: Answer) { if (!request.signal.aborted) show("creeks", answer); },
     /** The official alerts changed: re-read only the cards whose span depends on the storm. */
     storm(next: StormSpan) {
       if (next.end === storm.end && next.wind === storm.wind) return;

@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
+export type WeatherMode = "off" | "rain" | "creeks" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
+  ["off","rain","creeks","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -16,6 +16,8 @@ interface WeatherDependencies {
   onProductChange?(): void;
   /** Fresno County's outline, once the app has loaded it. */
   county?: Promise<any>;
+  /** River records and gauge features now on hand, for the Creeks layer. */
+  getCreeks?(): {concerns: Concern[]; gauges: any[]};
   /** The layer now on the map, whoever opened it. */
   onMode?(mode: WeatherMode, asked: boolean): void;
   /** The forecast time now on the map, or null when the layer has none. */
@@ -66,7 +68,7 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},county}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},getCreeks=()=>({concerns:[],gauges:[]}),county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
@@ -80,6 +82,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let rainTimer: ReturnType<typeof setTimeout> | undefined;
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
   let rainPreparation: AbortController | undefined;
+  let syncCreeks: (() => void) | undefined;
   let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
   let snowDraw: (()=>void | Promise<boolean | undefined>) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
   /** False only when the newest snow picture could not be shown; one replaced or hidden meanwhile is not a failure. */
@@ -441,6 +444,49 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     await update();
   }
 
+  /** Rain headed for each creek's watershed, and how high the creek is forecast to get. Same records as the tables in Details. */
+  async function showCreeks(epoch: number) {
+    const info = $("weather-time"), request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    if (!getMap()?.creeks) { info.textContent = "Creeks is on the standard map · switch in the Views menu"; return; }
+    const source = await moduleAt("creek-map");
+    if (!active()) return;
+    $("weather-source").replaceChildren(
+      el("p", "Each shape is the land that drains to that creek's gauge, and its color is CNRFC's average rain over it for the next 3 days. White marks ground high enough for snow. Lower Los Gatos is drawn below the two creeks that feed it."),
+      el("p", "Cards show the creek level in feet: now, then the forecast high. About 1 in 10 CNRFC model runs go above the \"could reach\" level. These are unofficial forecast points. A card turns orange when the forecast passes a published action stage. Most of these creeks have none, so a gray card does not mean safe."),
+      link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
+    let shapes: any;
+    try { shapes = await source.loadCreekShapes(request.signal); }
+    catch { if (active()) info.textContent = "Watershed map unavailable · creek forecasts are in Details"; return; }
+    if (!active()) return;
+    const fit = () => getMap()?.focus([...(phone.matches ? source.CREEK_VIEW_PHONE : source.CREEK_VIEW)] as [number, number, number, number], true, 20);
+    $("weather-extra").replaceChildren(button("Fit creeks", () => { fit(); pane("map"); }));
+    const key = el("div", undefined, "creek-key"), title = el("strong", "Creek level");
+    const entry = (name: string, kind: string) => { const n = el("span", name, "legend-band"), mark = el("i", undefined, "legend-swatch"); mark.dataset.level = kind; n.prepend(mark); return n; };
+    key.append(title, entry("now", "now"), entry("forecast", "forecast"), entry("could reach", "reach"), entry("action stage", "stage"));
+    const snowMark = entry("snow possible", "snow");
+    $("weather-controls").replaceChildren(key);
+    syncCreeks = () => {
+      if (!active()) return;
+      const {concerns, gauges} = getCreeks(), layer = source.creekLayer(shapes, concerns, gauges);
+      snowDraw = () => { if (!weatherSuspended && active()) getMap()?.creeks(layer); };
+      snowDraw();
+      const issued = layer.creeks.map((c: any) => c.basin?.issued).filter(Boolean);
+      const runs = gauges.map(g => g.properties?.gaugeDisplay?.range?.cycle).filter(Boolean);
+      info.textContent = !layer.creeks.length ? "Creek forecasts not available"
+        : issued.length ? `Rain to ${stripTime.format(Date.now() + 72 * 3600000).replace(",", "")}` : "Creek levels · no current rain forecast";
+      $("weather-issued").textContent = [issued.length && `Rain issued ${localForecastTime.format(Math.max(...issued))}`,
+        runs.length && `model runs from ${localForecastTime.format(Math.max(...runs))}`].filter(Boolean).join(" · ");
+      if (layer.snow.length) key.append(snowMark); else snowMark.remove();
+      colors(source.CREEK_RAIN, "in. of rain on each watershed, next 3 days", "", true);
+    };
+    syncCreeks();
+    // From the whole county the watershed names do not fit, so step in to the six creeks unless a place is open. The keys above
+    // change the map's height, and a map still at its opening view is framed again then, so wait for that first.
+    if (!getSelection()) snowTimer = setTimeout(() => { if (active() && !weatherSuspended) fit(); }, 150);
+  }
+
   function suspendWeather() {
     if (weatherSuspended) return;
     weatherSuspended = true;
@@ -449,6 +495,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (weatherMode === "clouds") cloudView?.suspend();
     if (weatherMode === "rain") {getMap()?.rain(null); if (placePoints.length) getMap()?.gustPoints([]);}
     if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
+    if (weatherMode === "creeks") getMap()?.creeks?.(null);
     if (weatherMode.startsWith("snow-") || weatherMode === "ground") {
         getMap()?.snowCover(null);
       getMap()?.snowfall(null);
@@ -480,6 +527,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   function pauseWeather() {
     onProductChange();
     syncRainSources = undefined; drainRainRefresh = undefined;
+    if (syncCreeks) getMap()?.creeks?.(null);
+    syncCreeks = undefined;
     rainPreparation?.abort(); rainPreparation = undefined;
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
@@ -940,6 +989,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       await showSnowpack(epoch);
       return;
     }
+    if (mode === "creeks") {
+      await showCreeks(epoch);
+      return;
+    }
     if (mode === "ground") {
       await showGround(epoch, at);
       return;
@@ -1017,7 +1070,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     /** Move the open layer to this time. False when the layer or the time is not on the map now. */
     seek(mode: WeatherMode, at: number) {return !destroyed && mode === weatherMode && !!seekFrame?.(at);},
     syncAdvisory: syncAdvisoryWeather,
-    syncSources() { if (!destroyed) syncRainSources?.(); },
+    syncSources() { if (!destroyed) { syncRainSources?.(); syncCreeks?.(); } },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
     invalidateScope() {

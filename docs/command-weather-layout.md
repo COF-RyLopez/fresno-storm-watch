@@ -26,6 +26,13 @@ Ryan: the weather animations are "really clunky looking" and do not feel "very s
 - **Still steps:** the tilted map and the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
 - **Not measured:** frame rate on a real phone. The checks ran on software graphics.
 
+## Creeks (2026-12-29)
+
+Watersheds colored by the rain headed for them, with their names, creek lines and level cards, second in the layer row. Rules: [creeks-layer.md](creeks-layer.md).
+
+- **It steps in** to the six creeks when it opens, because their names do not fit in the county view. It stays put when a place is open.
+- **No timeline.** The colors are 3-day totals, so the strip gives only the time they run to.
+
 ## The whole answer in the headline (2026-12-29)
 
 From the research into faster storm screens: a risk word alone is easy to misread, and a closed panel should say what is in it.

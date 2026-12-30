@@ -519,6 +519,21 @@ test('ground saturation opens on marked rain or the day a card names, and clears
   await h.owner.select('off');assert.deepEqual(last('snowPoints'),[]);
 });
 
+test('Creeks draws the records on hand, follows new ones, and leaves with the layer',async t=>{
+  let built=0;
+  const creeks={CREEK_RAIN:[{label:'0–<1',color:'#111111'}],CREEK_VIEW:[0,0,1,1],CREEK_VIEW_PHONE:[0,0,1,1],loadCreekShapes:async()=>({}),
+    creekLayer:()=>({n:++built,creeks:[{basin:{issued:Date.now()}}],snow:[]})};
+  const h=setup(t,async name=>name==='creek-map'?creeks:snowNow);
+  const last=()=>h.calls.filter(([m])=>m==='creeks').at(-1)?.[1];
+  await h.owner.select('creeks');
+  assert.equal(last().n,1);assert.match(h.nodes.get('weather-time').textContent,/^Rain to /);
+  h.owner.syncSources();assert.equal(last().n,2,'new river records redraw it');
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last(),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,2);
+  await h.owner.select('off');assert.equal(last(),null);
+  h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
+});
+
 test('an answer opens the rain at its own period with place numbers, and closing clears both',async t=>{
  const now=Date.now(),base=Math.floor(now/(6*3600000))*6*3600000;
  const windows=[0,1,2,3].map(i=>({layer:14+i,issue:now-60000,start:base+i*6*3600000,end:base+(i+1)*6*3600000}));

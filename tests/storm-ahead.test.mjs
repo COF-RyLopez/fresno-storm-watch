@@ -103,7 +103,7 @@ test('a storm found after the first check re-reads only rain, wind and snow, onc
   for(const id of ['rain','wind','snow'])assert.deepEqual(asked.filter(a=>a[0]===id).map(a=>a[1]),[null,9]);
   assert.equal(asked.filter(([id])=>id==='radar').length,1);
   const n=asked.length;ui.storm({end:9,wind:'High Wind Watch'});await new Promise(r=>setTimeout(r,5));assert.equal(asked.length,n,'unchanged storm asks nothing');
-  assert.equal(host.children[1].children.at(-1).textContent,'High Wind Watch');
+  assert.equal(host.children.find(c=>c.dataset.answer==='wind').children.at(-1).textContent,'High Wind Watch');
   ui.destroy();
  });
 });

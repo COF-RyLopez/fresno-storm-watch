@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {CREEK_COLORS,CREEK_RAIN,creekAnswer,creekLayer,creekLevel,creekList,levelText,loadCreekShapes,rainColor} from '../site/lib/creek-map.js';
+import {RANGE_CREEKS} from '../site/lib/creek-range-model.js';
+
+const now=Date.parse('2026-12-30T02:00:00Z'),shapes=JSON.parse(await readFile(new URL('../site/data/creek-watersheds.json',import.meta.url)));
+const display=(over={})=>({units:'ft',current:true,value:2.6,forecast:{value:8.3},thresholds:[{level:'action',value:5}],range:{cycle:now-6*3600000,stage:{tenth:11.3}},...over});
+const gauge=(id,d)=>({type:'Feature',geometry:{type:'Point',coordinates:[-120,36]},properties:{id:'river:'+id,gaugeId:id,gaugeDisplay:d}});
+const basin=(id,inches,over={})=>({id,total:`${inches.toFixed(1)} in`,inches,snowLine:null,snowText:'Rain is expected all the way to the top of the basin.',...over});
+
+test('every CNRFC creek has a watershed that holds its own name, and a creek line that ends at the gauge',()=>{
+ const inside=([x,y],ring)=>ring.reduce((c,a,i)=>{const b=ring[(i+1)%ring.length];return (a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]?!c:c;},false);
+ for(const {id} of RANGE_CREEKS){
+  const own=shapes.features.filter(f=>f.properties.creek===id),land=own.find(f=>f.properties.kind==='watershed');
+  assert(land.geometry.coordinates.some(p=>inside(land.properties.label,p[0])),id);
+  assert.equal(own.filter(f=>f.properties.kind==='creek').length,1);
+ }
+ // The lower watershed is drawn without the two above it, so no land is coloured twice.
+ const lower=shapes.features.find(f=>f.properties.creek==='LGAC1'&&f.properties.kind==='watershed');
+ for(const id of ['LGCC1','WARC1']){const {label}=shapes.features.find(f=>f.properties.creek===id&&f.properties.kind==='watershed').properties;
+  assert(!lower.geometry.coordinates.some(p=>inside(label,p[0])),id);}
+});
+test('a level turns orange when the forecast or the reading passes a published stage, and stays quiet without one',()=>{
+ assert.deepEqual(creekLevel(display(),now),{current:2.6,forecast:8.3,reach:11.3,stage:5,state:'action'});
+ assert.equal(creekLevel(display({forecast:{value:4}}),now).state,'quiet');
+ assert.equal(creekLevel(display({forecast:null,value:5}),now).state,'action','a creek already there');
+ assert.equal(creekLevel(display({thresholds:[]}),now).state,'quiet');assert.match(levelText('Mill Creek',creekLevel(display({thresholds:[]}),now)),/No published action stage/);
+ assert.equal(creekLevel(display({thresholds:[{level:'action',value:5},{level:'minor',value:8}]}),now).state,'flood');
+});
+test('an old reading, an old model run or a flow in cfs never becomes a level',()=>{
+ assert.equal(creekLevel(display({current:false}),now).current,null);
+ assert.equal(creekLevel(display({range:{cycle:now-40*3600000,stage:{tenth:11.3}}}),now).reach,null);
+ assert.deepEqual(creekLevel(display({units:'cfs'}),now),{current:null,forecast:null,reach:null,stage:null,state:'quiet'});
+ assert.equal(creekLevel(display({forecast:{value:11.3}}),now).reach,null,'the forecast already covers it');
+ assert.equal(creekLevel(undefined,now).current,null);
+});
+test('rain colours climb with the amount; no forecast has a colour of its own',()=>{
+ assert.equal(rainColor(0),CREEK_RAIN[0].color);assert.equal(rainColor(3.99),CREEK_RAIN[3].color);assert.equal(rainColor(4),CREEK_RAIN[4].color);assert.equal(rainColor(9),CREEK_RAIN[5].color);
+ assert.equal(rainColor(undefined),CREEK_COLORS.unknown);assert(!CREEK_RAIN.some(b=>b.color===CREEK_COLORS.unknown));
+});
+test('the layer draws each creek on hand, white where snow is possible, and says when rain is missing',()=>{
+ const concerns=[{basins:[basin('MLPC1',6.5,{snowLine:5400}),basin('LGCC1',4.9)]}],gauges=[gauge('MLPC1',display({thresholds:[]})),gauge('LGCC1',display()),gauge('PNEC1',display({thresholds:[]})),gauge('ELSE',display())];
+ const layer=creekLayer(shapes,concerns,gauges,now);
+ assert.deepEqual(layer.creeks.map(c=>c.id),['MLPC1','LGCC1','PNEC1']);
+ for(const kind of ['areas','lines','labels','cards'])assert.equal(layer[kind].length,3,kind);
+ assert.deepEqual(layer.snow.map(f=>f.properties.creek),['MLPC1']);
+ assert.equal(layer.snow[0].geometry,shapes.features.find(f=>f.properties.creek==='MLPC1'&&f.properties.feet===5500).geometry);
+ assert.equal(layer.labels[0].properties.title,'Mill Creek\nwatershed');assert.equal(layer.labels[0].properties.amount,'6.5 in rain');
+ assert.equal(layer.labels[2].properties.amount,'No rain forecast');assert.equal(layer.areas[2].properties.color,CREEK_COLORS.unknown);
+ assert.equal(layer.areas[1].properties.id,'river:LGCC1','a tap opens the creek in Details');
+ assert.equal(layer.cards[1].properties.rank,0,'the creek with news keeps its card');
+ assert.deepEqual(creekLayer(shapes,[],[],now).cards,[]);
+ const low=creekLayer(shapes,[{basins:[basin('MLPC1',3,{snowLine:1200})]}],gauges,now);
+ assert.equal(low.snow[0].geometry,low.areas[0].geometry,'snow to the bottom covers the whole watershed');
+});
+test('the button answers with the creek past its stage, then the most rain, then that it could not check',()=>{
+ const list=(concerns,gauges)=>creekAnswer(creekList(concerns,gauges,now)),rain=[{basins:[basin('MLPC1',6.5),basin('LGCC1',4.9)]}];
+ const quiet=gauge('MLPC1',display({thresholds:[]}));
+ assert.deepEqual(list(rain,[quiet,gauge('LGCC1',display())]),{state:'expected',headline:'Los Gatos Creek to 8.3 ft',detail:'Forecast past its 5.0 ft action stage',at:null});
+ assert.equal(list(rain,[gauge('LGCC1',display({value:6}))]).headline,'Los Gatos Creek is high');
+ assert.equal(list(rain,[quiet]).headline,'Up to 6.5 in of rain');
+ assert.equal(list([{basins:[basin('MLPC1',0)]}],[quiet]).state,'none');assert.equal(list([],[quiet]).state,'gap');
+});
+test('outlines that fail to load or are not outlines are refused',async()=>{
+ await assert.rejects(loadCreekShapes(undefined,async()=>({ok:false})),/unavailable/);
+ await assert.rejects(loadCreekShapes(undefined,async()=>({ok:true,json:async()=>({type:'FeatureCollection',features:[]})})),/invalid/);
+});
