@@ -18,6 +18,7 @@ const exportsByModule = {
   "command-search": ["createCommandSearch"],
   "command-snow": ["loadSnowAdvisory", "loadSnowCover", "loadSnowForecast", "loadSnowGrid", "loadSnowGridImage", "snowWindow"],
   "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
+  "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
   "command-weather-player": ["createForecastPlayback"],
   "day-cards": ["dayCards", "dayMap", "dayLook"],
   "eoc-model": ["current"],

@@ -39,7 +39,7 @@ export interface Concern {
   };
   watershed?: string;
   /** CNRFC rain and freezing level over the basin above each creek point. */
-  basins?: Array<{ id: string; name: string; total: string; freezing: string; snow: string; snowText: string; heaviest: string | null;
+  basins?: Array<{ id: string; name: string; total: string; inches: number; snowLine: number | null; freezing: string; snow: string; snowText: string; heaviest: string | null;
     days: string[]; issued: number; top: number }>;
   /** CNRFC model runs beside the main forecast, one row per creek. */
   ranges?: Array<{ id: string; name: string; forecast: string; high: string; runs: number; cycle: number; end: number;

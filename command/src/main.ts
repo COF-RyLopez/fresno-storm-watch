@@ -3,7 +3,7 @@ import type { Concern, FeedState } from "./contracts";
 import type { Bounds, Camera, TerrainMap } from "./module-contracts";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./weather-controller";
-import { createWeatherAnswers } from "./weather-answers";
+import { createWeatherAnswers, type Answer } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
 import { createDayCards } from "./day-cards";
@@ -196,6 +196,14 @@ const weatherAnswers = createWeatherAnswers({
   close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
 $("weather-close").onclick = () => openWeather("off");
+const creekRecords = () => ({ concerns: feeds?.reference ?? [], gauges: feeds?.features.filter((f: any) => f.properties?.gaugeDisplay) ?? [] });
+/** The Creeks button's answer follows the river records, whether or not its layer is open. */
+async function answerCreeks() {
+  try {
+    const source = await moduleAt("creek-map"), { concerns, gauges } = creekRecords(), creeks = source.creekList(concerns, gauges);
+    if (creeks.length) weatherAnswers.creeks(source.creekAnswer(creeks) as Answer);
+  } catch { /* The button still opens the layer. */ }
+}
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
@@ -204,6 +212,7 @@ const weather = createCommandWeather({
   county,
   onProductChange:()=>inspector.clearReading(),
   onFrame:time=>dayCards.frame(time),
+  getCreeks: creekRecords,
   onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);dayCards.layer(mode);
     const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
     if (mode === "off") setWide(false);
@@ -2181,6 +2190,7 @@ const collector = data.createCommandFeeds({
     feedFrame = requestAnimationFrame(() => {
       feedFrame = 0;
       weather.syncSources();
+      void answerCreeks();
       renderList();
       renderCoverage();
       renderEvidence();

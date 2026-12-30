@@ -5,6 +5,7 @@ export class FakeElement extends EventTarget{
   append(...nodes){for(const n of nodes){if(n&&typeof n==='object'){if(n.parentElement)n.parentElement.children=n.parentElement.children.filter(c=>c!==n);n.parentElement=this;}this.children.push(n);}}
   prepend(...nodes){this.children.unshift(...nodes);}
   replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+  remove(){const p=this.parentElement;if(p){p.children=p.children.filter(c=>c!==this);this.parentElement=null;}}
   get lastChild(){return this.children.at(-1);}
   contains(n){return this===n||this.children.some(c=>c instanceof FakeElement&&c.contains(n));}
   setAttribute(k,v){this.attributes.set(k,String(v));}

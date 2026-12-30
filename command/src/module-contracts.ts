@@ -76,6 +76,7 @@ export interface Modules {
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
+  "creek-map": typeof import("../../site/lib/creek-map.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");
   "day-cards": typeof import("../../site/lib/day-cards.js");
   "eoc-model": typeof import("../../site/lib/eoc-model.js");

@@ -646,6 +646,9 @@ summary {
 .day-bar[data-storm="true"]::after { background:#ffbf69; }
 .day-bars:hover .day-bar:hover i { filter:brightness(1.2); }
 .forecast-dock:has(.forecast-timeline input:focus-visible) .day-cards { outline:2px solid #a3eef1; outline-offset:2px; border-radius:6px; }
+/* Creeks has two keys: rain beside the time, creek level on its own line. */
+.weather-dock[data-mode="creeks"] { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"now legend" "controls controls"; gap:0 12px; }
+.weather-dock[data-mode="creeks"] #weather-controls { justify-self:end; }
 /* A map squeezed between open panels: smaller scale, days stacked, no units (the colour bar names them). */
 .map-viewport,.forecast-dock { container-type:inline-size; }
 .forecast-dock > * { min-width:0; }
@@ -655,7 +658,7 @@ summary {
   .day-card strong { font-size:15px; }
   .day-unit { display:none; }
   #weather-legend[data-scale] .legend-band { width:32px; }
-  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
   .weather-dock:not([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-legend { justify-content:flex-start; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
 }
@@ -765,6 +768,15 @@ summary {
   margin:0;
   line-height:1.45;
 }
+/* Creek level key: the same marks as the column on each card. */
+.creek-key { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; font-size:12px; line-height:1.5; color:var(--muted); }
+.creek-key strong { color:var(--calcite-color-text-1); font-weight:600; }
+.creek-key .legend-band { margin:0; white-space:nowrap; }
+.creek-key [data-level="now"] { background:#fff; }
+.creek-key [data-level="forecast"] { background:#929da2; }
+.creek-key [data-level="reach"] { background:#4d5a61; }
+.creek-key [data-level="stage"] { height:4px; background:#ff5d4d; vertical-align:middle; }
+.creek-key [data-level="snow"] { background:#f5faff; border:1px solid #17466f; }
 #weather-legend { grid-area:legend; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; align-items:center; line-height:1.5; }
 #weather-legend > small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .map-panel.wide #weather-legend > small { position:static; width:auto; height:auto; clip-path:none; }
@@ -1215,7 +1227,7 @@ summary {
   .answer-card { flex:0 0 auto; padding:0 11px; font-size:14px; }
   /* Play and time on one line, colours on the next; the bars do the stepping. */
   .weather-dock,.weather-dock:is([data-mode="radar"],[data-mode="clouds"]) { flex:1 1 100%; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"controls now" "legend legend"; gap:0 10px; }
-  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
+  .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
   .weather-now #weather-time { flex:1; }
   #weather-legend { justify-content:flex-start; }

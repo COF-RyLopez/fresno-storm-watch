@@ -80,6 +80,9 @@ export function basinRow(snapshot,station,now=Date.now()){
   const name=weekday.format(snapshot.start+day*DAY);
   return `${list.length<4?`Rest of ${name}`:name}: ${inches(list.reduce((s,b)=>s+b.rain,0))}${known.length?`, freezing level ${range(Math.min(...known),Math.max(...known))}`:''}`;
  });
- return {id:station.id,name:station.name,total:inches(total),freezing:lo===null?wet.length?'Not given':'Little rain':range(lo,hi),snow:snow.kind,snowText:snow.text,
+ return {id:station.id,name:station.name,total:inches(total),inches:total,
+  /** Height (ft) above which snow is possible in the wet hours; null when it is rain to the top, dry or not given. */
+  snowLine:lo!==null&&['top','mixed'].includes(snow.kind)?lo-SNOW_BELOW_FT:null,
+ freezing:lo===null?wet.length?'Not given':'Little rain':range(lo,hi),snow:snow.kind,snowText:snow.text,
   heaviest:peak.rain>=WET?`Heaviest: ${inches(peak.rain)} from ${clock.format(peak.start)} to ${clock.format(peak.end)}.`:null,days,issued:snapshot.issued,top:BASINS[station.id].top};
 }
