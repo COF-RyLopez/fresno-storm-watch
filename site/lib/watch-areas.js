@@ -11,7 +11,9 @@ import {shortTime} from './weather-answers.js';
 /** @typedef {{bringIn:Contact[],cities:AreaCity[],note:string|null,owners:Owner[],lead:string,sources:{label:string,url:string}[]}} WhoToCall */
 /** `id` is the record a tap opens; `key` names the place itself (a gauge or lake), so a layer that already draws it can say so.
  * @typedef {{id:string,key:string,name:string,state:'action'|'flood',reason:string,short:string,headline:string,time:number|null,
- *   point:[number,number],outline:string|null,who:WhoToCall}} WatchArea */
+ *   point:[number,number],outline:string|any|null,who:WhoToCall,
+ *   fills?:any[],rows?:{label:string,value:string,note?:string}[],quality?:string,caption?:string,folds?:{title:string,lines:string[],links?:{label:string,url:string}[]}[]}} WatchArea
+ * `outline` is a creek id or a GeoJSON shape. `fills` are the trouble spots inside, drawn while the area is open. */
 
 const CREEKS={MLPC1:'Mill Creek',LTDC1:'Little Dry Creek',LGCC1:'Los Gatos Creek',WARC1:'Warthan Creek',LGAC1:'Lower Los Gatos Creek',PNEC1:'Panoche Creek'};
 const LEVELS={action:'action stage',minor:'minor flood stage',moderate:'moderate flood stage',major:'major flood stage'};
@@ -75,12 +77,14 @@ function lakeArea(lake,now){
  return {id:lake.concern,key:lake.id,name:lake.name,state:'action',point:[lake.station.longitude,lake.station.latitude],outline:null,time:now,
   reason:'In its flood space now',short:'In flood space',headline:`In its flood space by ${over} acre-ft${lake.release===null?'':`, releasing ${Math.round(lake.release).toLocaleString('en-US')} cfs`}.`};
 }
+/** Flood stages and warnings first, then the soonest. @param {any[]} list */
+export const orderAreas=list=>list.sort((a,b)=>Number(b.state==='flood')-Number(a.state==='flood')||(a.time??Infinity)-(b.time??Infinity)||a.name.localeCompare(b.name));
 /** Every area past a published limit: flood stages first, then the soonest. One entry per record, its most serious place.
  * @param {{gauges:any[],reservoirs:any,settings:any,contacts:any}} sources @returns {WatchArea[]} */
 export function watchAreas({gauges,reservoirs,settings,contacts},now=Date.now()){
  const found=[...gauges.filter(g=>String(g.properties?.id).startsWith('river:')).map(g=>gaugeArea(g,now)),
   ...riverList({reservoirs,settings},now).lakes.filter(l=>l.state!=='quiet').map(l=>lakeArea(l,now))].filter(Boolean);
- found.sort((a,b)=>Number(b.state==='flood')-Number(a.state==='flood')||(a.time??Infinity)-(b.time??Infinity)||a.name.localeCompare(b.name));
+ orderAreas(found);
  const seen=new Set();
  return /** @type {WatchArea[]} */(found.filter(a=>!seen.has(a.id)&&seen.add(a.id)).map(a=>({...a,who:whoToCall(contacts,a.id)??{bringIn:[],cities:[],note:null,owners:[],lead:'',sources:[]}})));
 }
@@ -89,19 +93,20 @@ export function watchAreas({gauges,reservoirs,settings,contacts},now=Date.now())
  * @param {WatchArea[]} areas @param {any} [shapes] @param {string|null} [open] */
 export function areaLayer(areas,shapes=null,open=null){
  return {cards:areas.filter(a=>a.id!==open).map((a,rank)=>({type:'Feature',geometry:{type:'Point',coordinates:a.point},
-   properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.name,line:a.short,state:a.state}}})),
+   properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.name,line:a.short,state:a.state},east:a.point[0]>-119.4}})),
+  fills:areas.filter(a=>a.id===open).flatMap(a=>(a.fills??[]).map(coordinates=>({type:'Feature',geometry:{type:'Polygon',coordinates},properties:{id:a.id}}))),
   outlines:areas.flatMap(a=>{const own=kind=>shapes?.features.find(f=>f.properties.kind===kind&&(f.properties.creek===a.outline||f.properties.creeks?.includes(a.outline)));
    // Creeks that share a record share one edge, around the land above and between them.
-   const shape=a.outline&&(own('area')??own('watershed'));
+   const shape=a.outline&&(a.outline.type?{geometry:a.outline}:own('area')??own('watershed'));
    return shape?[{type:'Feature',geometry:shape.geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
 }
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 /** The place's name over one short reason, in the frame every level card uses. */
-export function areaCard({name,line,state},{createCanvas=()=>document.createElement('canvas')}={}){
+export function areaCard({name,line,state,pointer=.5},{createCanvas=()=>document.createElement('canvas')}={}){
  const probe=createCanvas().getContext('2d');if(!probe)throw Error('Area card rendering unavailable');
  const measure=(text,weight,size)=>{probe.font=`${weight} ${size}px ${FONT}`;return probe.measureText(text).width;};
  const W=Math.ceil(Math.max(measure(name,700,27),measure(line,600,23)))+44,B=88;
- const {c,text}=cardFrame({W,B,pointer:.5,edge:CREEK_COLORS[state],strong:true,createCanvas});
+ const {c,text}=cardFrame({W,B,pointer,edge:CREEK_COLORS[state],strong:true,createCanvas});
  text(name,22,39,27,700,'#fff');text(line,22,69,23,600,state==='flood'?'#ffb3a8':'#ffcf94');
  return c.getImageData(0,0,W,B+26);
 }

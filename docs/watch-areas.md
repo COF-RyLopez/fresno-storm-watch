@@ -6,6 +6,7 @@ Ryan (2026-12-29) wanted a glance to say "these are the areas we need to watch a
 
 - **A creek or river**: its reading, or its current official forecast, is at or above a published NWS stage. On 2026-12-30 only Los Gatos Creek near Coalinga has one (5 ft action stage).
 - **A lake**: Millerton or Pine Flat holds more than the point where its flood space starts.
+- **A burn scar**: a flash flood warning covers it, or forecast rain reaches its USGS limits (`docs/burn-scars.md`).
 
 An old reading, an expired forecast, a forecast that does not fit its own gauge (James Bypass), a high model run and a County creek sensor never raise an area. A creek is judged by the same code as its card in the Creeks layer.
 
@@ -31,4 +32,4 @@ Any creek or river with known owners also has "Who owns, who runs, who leads" fo
 
 ## Adding another kind of area
 
-Return the `WatchArea` shape in `site/lib/watch-areas.js` and add it to the list in `refreshAreas()` (`command/src/main.ts`). The map card, list row, panel and alert links follow. A city becomes a link once a record with its `city:` id exists.
+Return the `WatchArea` shape in `site/lib/watch-areas.js` and add it to the list in `refreshAreas()` (`command/src/main.ts`). The map card, list row, panel and alert links follow. `site/lib/burn-scar-watch.js` is an example with its own shape, facts and folded sections. A city becomes a link once a record with its `city:` id exists.

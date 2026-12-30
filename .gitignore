@@ -22,6 +22,7 @@ site/data/ndfd-snow/
 site/data/snodas/
 site/data/satellite-water/
 site/data/soil-saturation/
+site/data/burn-scars-latest.json
 site/data/prepared-weather/
 site/data/waze-latest.json
 site/data/calls-latest.json

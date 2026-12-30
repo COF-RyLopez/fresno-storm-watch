@@ -90,6 +90,7 @@ export interface FeedState {
   /** cityOutlook() and the last city website snapshot, from site/lib/city-model.js. */
   cities?: any;
   cityPosts?: any;
+  burnRain?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

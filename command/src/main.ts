@@ -233,21 +233,23 @@ async function answerRivers() {
 }
 /** Areas past a published limit, and who to bring in. They show up by themselves in the list, on the map and in Details, and go the
  *  same way: docs/watch-areas.md. */
-let areaTools: Modules["watch-areas"] | undefined, areaContacts: any = null, areaShapes: any = null, areaShapesAsked = false, areaContactsFailed = false;
+let areaTools: Modules["watch-areas"] | undefined, scarTools: Modules["burn-scar-watch"] | undefined, areaContacts: any = null, areaShapes: any = null, areaShapesAsked = false, areaContactsFailed = false;
 let areas: WatchArea[] = [];
 async function loadAreaTools() {
-  areaTools = await moduleAt("watch-areas");
+  [areaTools, scarTools] = await Promise.all([moduleAt("watch-areas"), moduleAt("burn-scar-watch")]);
   try { areaContacts = await areaTools.loadWaterContacts(AbortSignal.timeout(25000)); areaContactsFailed = false; }
   catch { areaContactsFailed = true; } // the areas still show, and the panel says the list is missing
   // Before the first river records there is nothing to draw, and the rest of the page may not be ready.
   if (feeds.bundle) { refreshAreas(); renderList(); renderEvidence(); updateMap(); }
 }
 function refreshAreas() {
-  if (!areaTools || !feeds.bundle) { areas = []; return; }
+  if (!areaTools || !scarTools || !feeds.bundle) { areas = []; return; }
   const { reservoirs, settings } = riverRecords();
   areas = areaTools.watchAreas({ gauges: creekRecords().gauges, reservoirs, settings, contacts: areaContacts });
+  if (feeds.burnRain) areas = areaTools.orderAreas([...areas, ...scarTools.burnScarAreas({ ...feeds.burnRain, context: feeds.mapContext, contacts: areaContacts,
+    alerts: feeds.concerns.filter(c => c.kind === "alert") })]);
   // Watershed outlines are fetched the first time a creek needs one.
-  if (areaShapesAsked || !areas.some(a => a.outline)) return;
+  if (areaShapesAsked || !areas.some(a => typeof a.outline === "string")) return;
   areaShapesAsked = true;
   void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
     .then(shapes => { areaShapes = shapes; updateMap(); }, () => { areaShapesAsked = false; });
@@ -710,10 +712,12 @@ function renderList() {
   }
   $("list-title").textContent = q ? "Matching places" : "Needs attention";
   // Areas past a limit lead the list, and do not come up a second time further down.
-  const shown = !q && (filter === "all" || filter === "river") ? areas : [];
+  const shown = q ? [] : areas.filter(a => filter === "all" || filter === (a.id.startsWith("river:") ? "river" : "burn-scar"));
   const unchecked = !q && (filter === "all" || filter === "river") && !!feeds.errors["River & reservoir evidence"];
-  if (shown.length || unchecked) target.append(el("h3", "Areas to watch", "alert-stage"));
+  const scarsUnchecked = !q && filter === "all" && !!feeds.errors["Burn scar rain check"];
+  if (shown.length || unchecked || scarsUnchecked) target.append(el("h3", "Areas to watch", "alert-stage"));
   if (unchecked) target.append(el("p", "River and creek levels could not be checked, so an area past its limit may be missing here.", "quality"));
+  if (scarsUnchecked) target.append(el("p", "Forecast rain over the burn scars could not be checked, so a scar at risk may be missing here.", "quality"));
   for (const area of shown) {
     const b = button("", () => select(area.id), "concern watch-area");
     b.setAttribute("aria-pressed", String(area.id === state.value.selected));
@@ -1017,7 +1021,7 @@ function renderEvidence() {
   const area = areaFor(c), known = riverGlance(c);
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: known?.rows ?? [] } : known ?? city);
+  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
     ? areas.filter(a => model.advisoryMatches(c, { geometry: { type: "Point", coordinates: a.point } })) : [];
@@ -1080,7 +1084,8 @@ function renderEvidence() {
       ...(area ? bringInSections(area) : []), ...(inside.length ? [insideSection(inside)] : []),
       ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", alert ? c.quality : `${c.change} · ${c.quality}`, "quality")]));
+      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+    for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
     ...utilityFacts(c),
@@ -1533,9 +1538,10 @@ function updateMap() {
   map.watershed(basin);
   $("map-panel").classList.toggle("placed", !!c);
   $("map-caption").hidden = !c && !millCreek && !satellite;
-  $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
+  const shownArea = c && areaFor(c);
+  $("map-place").textContent = (shownArea?.caption && shownArea.name) || c?.name || "Fresno County & upstream watersheds";
   // A phone has room for one short line here; Details has the whole note.
-  $("map-scope").textContent = (c?.kind === "alert" && c.mapGap && c.features.length ? "Whole forecast zones. The alert may cover only part." : c?.mapGap) || (weatherAsked && c?.kind === "alert"
+  $("map-scope").textContent = shownArea?.caption || (c?.kind === "alert" && c.mapGap && c.features.length ? "Whole forecast zones. The alert may cover only part." : c?.mapGap) || (weatherAsked && c?.kind === "alert"
     ? "Outlined while weather is shown"
     : triggerFeatures.length
     ? c?.kind === "care" ? "Highlighted records prompted review · proximity only" : "Highlighted points prompted review"

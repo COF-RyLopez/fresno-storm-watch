@@ -219,6 +219,14 @@ jobs:
         run: |
           work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_soil_saturation.py'
           work/ndfd-env/bin/python scripts/collect-soil-saturation.py
+      - name: Compare forecast rain with the USGS mudslide limits in recent burn scars
+        id: burn-scars
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_burn_scars.py'
+          work/ndfd-env/bin/python scripts/collect-burn-scars.py --reuse-published
       - name: Collect public NWS Hanford briefing
         id: briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
