@@ -1,11 +1,20 @@
 /** Keeps a playing forecast from redrawing the whole map. MapLibre paints the ground (land, roads, water, weather) into textures
  *  that it lays over the terrain, and by default it throws all of them away whenever anything on the map changes. */
-const FLOOR='command-weather-floor',CEILING='command-weather-ceiling';
+export const WEATHER_FLOOR='command-weather-floor';
+const CEILING='command-weather-ceiling';
+
+/** The basemap layer that weather goes under: the first one above the filled ocean and lakes. The basemap paints those after its
+ *  first river lines, so weather placed under the first line was hidden by them, and storms ended at the coast.
+ *  @param {{id:string,type:string}[]} layers from the bottom up @returns {string|undefined} */
+export function aboveWater(layers){
+ const water=layers.findLastIndex(l=>l.type==='fill'&&/^(Marine area|Water area|frog-waterbody)/.test(l.id));
+ return (water<0?layers.find(l=>l.type==='line'||l.type==='symbol'):layers[water+1])?.id;
+}
 
 /** Two empty layers that the weather goes between, so the ground below and the lines above keep their own textures while the
  *  weather's changes. Returns the layer that weather is added under. */
 export function addWeatherShelf(map,before){
- for(const id of [FLOOR,CEILING])map.addLayer({id,type:'custom',renderingMode:'2d',render(){}},before);
+ for(const id of [WEATHER_FLOOR,CEILING])map.addLayer({id,type:'custom',renderingMode:'2d',render(){}},before);
  return CEILING;
 }
 
