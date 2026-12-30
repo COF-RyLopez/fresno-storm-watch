@@ -24,6 +24,8 @@ MODEL = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
 PUBLISHED = "https://cof-rylopez.github.io/fresno-storm-watch/data/burn-scars-latest.json"
 REFERENCE = Path(__file__).resolve().parents[1] / "site/data/burn-scars.json"
 SCHEMA = 1
+RADAR = REFERENCE.parent / "mrms"  # written earlier in the same site update
+MAX_RADAR_AGE = timedelta(hours=6)
 SHORT, LONG = 18, 48  # hours ahead: every run, and the runs at 00, 06, 12 and 18 UTC
 MAX_SHORT_AGE, MAX_LONG_AGE = 4, 13
 MM = 25.4
@@ -138,6 +140,31 @@ def judge(limits: np.ndarray, rain: np.ndarray, on_snow: np.ndarray, ends: list[
             "hourly": [round(float(v), 2) for v in rain.max(axis=1)]}
 
 
+def add_radar(document: dict, scars: list[dict], now: datetime, folder: Path = RADAR) -> dict:
+    """Rain already measured in the last day, from the collected MRMS grid. Left out, not guessed, when it is missing or old."""
+    for entry in document["scars"]:
+        entry["radar"] = None
+    try:
+        grid = json.loads((folder / "latest.json").read_text())["grid"]
+        total = json.loads((folder / "total-24h.json").read_text())
+        valid = datetime.fromisoformat(total["valid"])
+        if not timedelta(0) <= now - valid <= MAX_RADAR_AGE or len(total["rain"]) != grid["width"] * grid["height"]:
+            raise ValueError("Radar rain is old or does not match its grid")
+        rain = np.array(total["rain"], float).reshape(grid["height"], grid["width"])
+        for entry, scar in zip(document["scars"], scars):
+            points = np.array([d["point"] for d in scar["drainages"]])
+            columns = np.rint((points[:, 0] - grid["x0"]) / grid["dx"]).astype(int)
+            rows = np.rint((points[:, 1] - grid["y0"]) / grid["dy"]).astype(int)
+            if min(rows.min(), columns.min()) < 0 or rows.max() >= grid["height"] or columns.max() >= grid["width"]:
+                raise ValueError("A burn scar is outside the radar grid")
+            values = rain[rows, columns]
+            if np.isfinite(values).all():
+                entry["radar"] = {"valid": total["valid"], "hours": total["hours"], "typical": round(float(np.median(values)), 1), "most": round(float(values.max()), 1)}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        LOG.warning("Radar rain over the burn scars not added: %s", error)
+    return document
+
+
 def collect(output: Path, now: datetime, reuse: bool) -> None:
     scars = json.loads(REFERENCE.read_text())["scars"]
     points = np.array([d["point"] for s in scars for d in s["drainages"]])
@@ -149,7 +176,7 @@ def collect(output: Path, now: datetime, reuse: bool) -> None:
             previous = json.loads(fetch(PUBLISHED + f"?check={int(now.timestamp())}"))
             if previous["schemaVersion"] == SCHEMA and previous["runs"] == runs and previous["hourEnds"][0] == stamp(hours[0][0]) \
                     and [s["id"] for s in previous["scars"]] == [s["id"] for s in scars]:
-                write(output, previous)
+                write(output, add_radar(previous, scars, now))
                 LOG.info("Kept the published comparison; no newer run")
                 return
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
@@ -164,8 +191,8 @@ def collect(output: Path, now: datetime, reuse: bool) -> None:
         limits = np.array([d["limit"] for d in scar["drainages"]])
         results.append({"id": scar["id"], "drainages": size, **judge(limits, rain[:, part], on_snow[:, part], ends)})
         at += size
-    write(output, {"schemaVersion": SCHEMA, "generatedAt": stamp(now), "source": "https://rapidrefresh.noaa.gov/hrrr/", "runs": runs,
-                   "hourEnds": [stamp(end) for end in ends], "scars": results})
+    write(output, add_radar({"schemaVersion": SCHEMA, "generatedAt": stamp(now), "source": "https://rapidrefresh.noaa.gov/hrrr/", "runs": runs,
+                   "hourEnds": [stamp(end) for end in ends], "scars": results}, scars, now))
     LOG.info("Burn scars from %s: %s", runs, {r["id"]: (len(r["reached"]), r["drainages"], r["peakHour"], r["worstHourEnd"], r["rainOnSnow"]) for r in results})
 
 

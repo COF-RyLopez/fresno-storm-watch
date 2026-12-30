@@ -16,11 +16,11 @@ from shapely.geometry import mapping, shape
 OUTPUT = Path(__file__).resolve().parents[1] / "site/data/burn-scars.json"
 MM = 25.4
 SCARS = {
-    "garnet": {"id": "burn-scar-garnet-2025", "name": "Garnet burn scar", "burned": "2025-08-24", "issued": "2025-09-24",
+    "garnet": {"id": "burn-scar-garnet-2025", "fire": "GARNET", "name": "Garnet burn scar", "burned": "2025-08-24", "issued": "2025-09-24",
                "source": "https://www.sciencebase.gov/catalog/item/68d406ced4be023091a48085"},
-    "basin": {"id": "burn-scar-basin-2024", "name": "Basin burn scar", "burned": "2024-06-26", "issued": "2024-07-29",
+    "basin": {"id": "burn-scar-basin-2024", "fire": "BASIN", "name": "Basin burn scar", "burned": "2024-06-26", "issued": "2024-07-29",
               "source": "https://www.sciencebase.gov/catalog/item/68c492d1d4be021a00d8cc38"},
-    "salt": {"id": "burn-scar-salt-2025", "name": "Salt burn scar", "burned": "2025-09-02", "issued": "2025-09-25",
+    "salt": {"id": "burn-scar-salt-2025", "fire": "SALT", "name": "Salt burn scar", "burned": "2025-09-02", "issued": "2025-09-25",
              "source": "https://www.sciencebase.gov/catalog/item/68d575a8d4be0223320027b4"},
 }
 

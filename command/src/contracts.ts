@@ -83,6 +83,7 @@ export interface FeedState {
   timeline?: any;
   counties?: any[];
   mapContext?: any;
+  burnRain?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

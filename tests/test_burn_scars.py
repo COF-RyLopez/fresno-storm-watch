@@ -1,7 +1,9 @@
 """Offline checks for the burn scar rain comparison."""
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import runpy
+import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -45,6 +47,18 @@ class BurnScarTests(unittest.TestCase):
         dry = burn.judge(np.full(3, 5.), rain, rain, ends)
         self.assertEqual((dry["reached"], dry["firstHourEnd"], dry["worstHourEnd"]), ([], None, burn.stamp(ends[1])))
         self.assertEqual(dry["rainOnSnow"], {"share": .67, "most": 1.3})
+
+    def test_radar_rain_is_read_at_each_drainage_or_left_out(self):
+        scars = [{"drainages": [{"point": [-119.0, 37.0]}, {"point": [-118.9, 37.0]}]}]
+        grid = {"width": 2, "height": 1, "x0": -119, "y0": 37, "dx": .1, "dy": -.1}
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / "latest.json").write_text(json.dumps({"grid": grid}))
+            (folder / "total-24h.json").write_text(json.dumps({"valid": "2026-12-30T06:00:00Z", "hours": 24, "rain": [1, 2]}))
+            self.assertEqual(burn.add_radar({"scars": [{}]}, scars, NOW, folder)["scars"][0]["radar"],
+                             {"valid": "2026-12-30T06:00:00Z", "hours": 24, "typical": 1.5, "most": 2.0})
+            for when, where in ((NOW + timedelta(hours=9), folder), (NOW, folder / "missing")):
+                self.assertIsNone(burn.add_radar({"scars": [{}]}, scars, when, where)["scars"][0]["radar"])
 
 
 if __name__ == "__main__":
