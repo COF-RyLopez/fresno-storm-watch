@@ -44,7 +44,7 @@ th { width:130px; font-weight:650; }
   .bar { display:none; }
   main { max-width:none; padding:0; }
   h1 { font-size:21pt; }
-  h2 { margin:11pt 0 3pt; font-size:12.5pt; color:var(--blue); break-after:avoid; }
+  h2 { margin:9pt 0 3pt; font-size:12.5pt; color:var(--blue); break-after:avoid; }
   p,ol,ul { margin:3pt 0; }
   li { margin:2.2pt 0; }
   a { text-decoration:none; }
