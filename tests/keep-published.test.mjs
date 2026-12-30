@@ -38,7 +38,8 @@ test('no collection step can stop the deploy, and each says what to do when it f
   const at=text=>{const i=verify.indexOf(text);assert.ok(i>0,text);return i;};
   const [first,second]=[...verify.matchAll(/run: node scripts\/keep-published\.mjs( map-pilot)?$/gm)];
   assert.ok(!first[1]&&second[1]);
-  for(const id of ids.filter(id=>!['map-pilot','weather-replay'].includes(id)))assert.ok(at(`id: ${id}\n`)<first.index,id);
+  for(const id of ids.filter(id=>!['map-pilot','weather-replay','scar-estimate'].includes(id)))assert.ok(at(`id: ${id}\n`)<first.index,id);
+  assert.ok(first.index<at('id: scar-estimate\n'),'the estimate reads the burn scar feed, so that is put back first');
   assert.ok(first.index<at('id: map-pilot\n')&&at('id: map-pilot\n')<second.index&&second.index<at('id: weather-replay\n')&&second.index<at('Upload public site only'));
 });
 
