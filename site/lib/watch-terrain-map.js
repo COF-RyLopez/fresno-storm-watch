@@ -9,6 +9,7 @@ import {installCloudTopInspection} from './cloud-top-inspection.js';
 import {createWatchWindTrails} from './watch-wind-trails.js';
 import {gaugeIcon,quietGauge} from './command-gauge.js';
 import {creekCard,cardOffset,CARD_SCALE} from './creek-map.js';
+import {areaCard} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
 import {weatherBubble} from './weather-bubble.js';
 import {createWeatherRaster,layerIds,weatherLayerBefore} from './weather-raster.js';
@@ -186,14 +187,35 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   }
   set('lines',layer?.lines||[]);set('names',layer?.labels||[]);
   set('cards',(layer?.cards||[]).map(f=>({...f,properties:{...f.properties,offset:riverOffset(f.properties.card),smallOffset:riverOffset(f.properties.card,true)}})));
-  riverIds=(layer?.cards||[]).map(f=>f.properties.gauge).filter(Boolean);quietMap(!!layer);riverZooms();showGauges();
+  riverIds=(layer?.cards||[]).map(f=>f.properties.gauge).filter(Boolean);lakeIds=(layer?.cards||[]).map(f=>f.properties.key);quietMap(!!layer);riverZooms();showGauges();
+ }
+ // Areas to watch: an edge around the watershed and one card each, over any weather. A place Creeks or Rivers already draws keeps that card.
+ map.addSource('command-area-outlines',{type:'geojson',data:empty});map.addSource('command-area-cards',{type:'geojson',data:empty});
+ map.addLayer({id:'command-area-outline-edge',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':'#13232b','line-width':6,'line-opacity':.6}},'watch-lines');
+ map.addLayer({id:'command-area-outline',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':['get','color'],'line-width':3}},'watch-lines');
+ map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':'bottom','icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ const areaImages=new Map();let areaIds=[],lakeIds=[];
+ /** @param {{cards:any[],outlines:any[]}} layer areaLayer() from watch-areas.js */
+ function areas({cards,outlines}){
+  if(destroyed)return;
+  for(const f of cards){
+   const {card,key}=f.properties,signature=JSON.stringify(card),id='area-'+key;
+   if(areaImages.get(key)===signature)continue;
+   // The card is as wide as its words, and updateImage only takes a picture of the same size.
+   if(map.hasImage(id))map.removeImage(id);
+   map.addImage(id,areaCard(card),{pixelRatio:CARD_SCALE});areaImages.set(key,signature);
+  }
+  map.getSource('command-area-outlines').setData({type:'FeatureCollection',features:outlines});
+  map.getSource('command-area-cards').setData({type:'FeatureCollection',features:cards});
+  areaIds=cards.map(f=>f.properties.key);showGauges();
  }
  let weatherNumbers=false;
- /** Which gauges keep their card: all of them, only those with news while weather is open, and never one Creeks or Rivers draws. */
+ /** Which gauges keep their card: all of them, only those with news while weather is open, and never one Creeks, Rivers or an area card draws. */
  function showGauges(){
-  const drawn=[...creekIds,...riverIds],other=drawn.length?[['!',['in',['get','gaugeId'],['literal',drawn]]]]:[];
+  const layered=[...creekIds,...riverIds,...lakeIds],drawn=[...layered,...areaIds],other=drawn.length?[['!',['in',['get','gaugeId'],['literal',drawn]]]]:[];
   map.setFilter('watch-gauges',['all',['has','gaugeIcon'],...(weatherNumbers?[['!',['has','gaugeQuiet']]]:[]),...other]);
   map.setFilter('watch-gauges-quiet',['all',['has','gaugeQuiet'],...other]);
+  map.setFilter('command-area-cards',['!',['in',['get','key'],['literal',layered]]]);
  }
  /** Weather and gauge cards compete for the same ground: gauges without news become dots, and a
   *  selected alert keeps only its outline, while a weather question the person asked is open. */
@@ -204,7 +226,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.setPaintProperty('watch-polygons','fill-opacity',on?['case',['==',['get','kind'],'alert'],0,.13]:.13);
  }
  const gaugeImages=new Map();
- const records=['command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-cards-small','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill'];
+ const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-cards-small','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill'];
  const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
@@ -347,7 +369,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   snowfall(image,options){return setPair('command-snowfall',image,{paint:{'raster-opacity':.65,'raster-resampling':'nearest'},strength:()=>.65},options);},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
-  weatherFocus,creeks,rivers,
+  weatherFocus,creeks,rivers,areas,
   /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
    *  time to the next. Otherwise the highest number wins where two would overlap. */
   gustPoints(features,{steady=false}={}){
