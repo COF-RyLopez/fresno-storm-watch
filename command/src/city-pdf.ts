@@ -1,7 +1,9 @@
-import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import type { citySheet } from "../../site/lib/city-sheet.js";
 
 export type Sheet = ReturnType<typeof citySheet>;
+/** Drawn by the shared weather pictures (site/lib/report-picture.js). `x` counts from the left margin, in points. */
+export interface Picture { x: number; width: number; height: number; jpeg: string }
 const W = 612, H = 792, LEFT = 40, RIGHT = W - 40, LABEL = 82;
 const ink = rgb(.09, .13, .16), quiet = rgb(.34, .4, .44), blue = rgb(.05, .33, .5), band = rgb(.92, .95, .97), edge = rgb(.55, .62, .67);
 
@@ -20,20 +22,22 @@ function wrap(text: string, font: PDFFont, size: number, width: number) {
 }
 
 /** One page for each city: what we see, what is coming, and boxes the city can type into. Nothing here is sent or stored. */
-export async function cityPdf(sheets: Sheet[]): Promise<Uint8Array> {
+export async function cityPdf(sheets: Sheet[], pictures: Picture[][] | null = null): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), form = pdf.getForm();
   const body = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   pdf.setTitle(sheets.length === 1 ? sheets[0]!.title : "Fresno County storm status by city"); pdf.setLanguage("en-US");
-  for (const sheet of sheets) {
-    // A busy city shrinks its text a little before anything is cut; the questions keep their size.
-    let scale = 1;
-    while (scale > .72 && layout(null, sheet, scale) < 34) scale -= .04;
-    layout(pdf.addPage([W, H]), sheet, scale);
+  for (const [i, sheet] of sheets.entries()) {
+    // A busy city shrinks its text a little, then loses its pictures, before anything is cut. The questions keep their size.
+    let scale = 1, strip = pictures?.[i] ?? [];
+    const fit = () => { scale = 1; while (scale > .72 && layout(null, sheet, scale, strip) < 34) scale -= .04; return layout(null, sheet, scale, strip) >= 34; };
+    if (!fit() && strip.length) { strip = []; fit(); }
+    const images = await Promise.all(strip.map(p => pdf.embedJpg(p.jpeg)));
+    layout(pdf.addPage([W, H]), sheet, scale, strip, images);
   }
   return pdf.save();
 
   /** Draws the page, or with no page only measures it. Returns the lowest point used. */
-  function layout(page: PDFPage | null, sheet: Sheet, scale: number) {
+  function layout(page: PDFPage | null, sheet: Sheet, scale: number, strip: Picture[], images: PDFImage[] = []) {
     let y = H - 46;
     const size = 9.5 * scale, step = 12.2 * scale;
     const say = (text: string, x: number, at: number, points: number, font = body, color = ink) => page?.drawText(plain(text), { x, y: at, size: points, font, color });
@@ -61,6 +65,11 @@ export async function cityPdf(sheets: Sheet[]): Promise<Uint8Array> {
     heading("WHAT WE SEE NOW"); rows(sheet.now);
     for (const gap of sheet.gaps) block(gap, LEFT + 6, size * .94, RIGHT - LEFT - 12, body, quiet, step * .96);
     heading("WHAT TO WATCH"); rows(sheet.ahead);
+    if (strip.length) {
+      const height = Math.max(...strip.map(p => p.height));
+      images.forEach((image, k) => page?.drawImage(image, { x: LEFT + strip[k]!.x, y: y - height + 8, width: strip[k]!.width, height: strip[k]!.height }));
+      y -= height + 4;
+    }
     heading(`WHAT WE NEED FROM ${sheet.city.toUpperCase()}: click a box to mark it or type`);
     for (const q of sheet.questions) {
       const key = `${sheet.id.replace(":", "-")}.${q.name}`;

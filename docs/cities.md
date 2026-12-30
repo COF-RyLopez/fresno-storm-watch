@@ -36,6 +36,7 @@ Ryan (2026-12-30) wanted the city status form to come with our observations and 
 - **What we see now** is only what falls inside the city's outline: power outage areas, storm calls and Waze reports, County road records and creek sensors, plus measured rain at the city center and the city's creek gauges.
 - A source with nothing inside the city is listed as "nothing found", with a line saying the city may know more. A source that failed or is over two hours old is listed as "could not be checked". Neither is ever left out.
 - **What to watch** uses the same numbers as the panel, plus any area to watch that names the city.
+- The pictures (county rain map, the city's rain every six hours, and its creek when that is past a published stage) are the agency reports' own, from `site/lib/report-picture.js`. A picture whose data failed says so. On a page too full to hold them they are left out, because every number is also in the text.
 - **What we need from the city** is boxes the city types into. The questions are a draft that County OES has not agreed to yet. They are in `QUESTIONS`.
 - The file is made in the browser. Nothing is sent or stored, and a filled-in sheet must never be put in this repository or on the site.
 - The heading, "as of" time, link and closing lines match the agency reports.

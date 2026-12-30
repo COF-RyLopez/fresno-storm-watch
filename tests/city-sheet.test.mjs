@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-import {PDFDocument} from 'pdf-lib';
+import {PDFDocument,PDFName} from 'pdf-lib';
 import {CITIES,GAPS,cityOutlook} from '../site/lib/city-model.js';
 import {QUESTIONS,citySheet,citySightings,loadMeasuredRain,measuredRain,sheetFile} from '../site/lib/city-sheet.js';
 import {cityPdf,plain} from '../command/src/city-pdf.ts';
@@ -70,6 +70,14 @@ test('the PDF has one page a city, boxes that keep an answer, and room on a very
  form.getRadioGroup('city-0614274.status').select('Need help');form.getTextField('city-0614274.worst').setText('Madison St');form.getCheckBox('city-0614274.happening.1').check();
  const back=(await PDFDocument.load(await pdf.save())).getForm();
  assert.equal(back.getRadioGroup('city-0614274.status').getSelected(),'Need help');assert.equal(back.getTextField('city-0614274.worst').getText(),'Madison St');assert.equal(back.getRadioGroup('city-0627000.status').getSelected(),undefined);
+});
+test('pictures sit above the questions, and give way before anything is cut',async()=>{
+ const jpeg='data:image/jpeg;base64,'+'/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+ const strip=[{x:0,width:196,height:126,jpeg},{x:208,width:324,height:126,jpeg}],full=sheet('Coalinga',{input:{alerts:Array.from({length:14},(_,i)=>alert('Severe Thunderstorm Warning '+i)),features:[gauge()]}});
+ const pdf=await PDFDocument.load(await cityPdf([sheet('Clovis'),full],[strip,strip]));
+ const images=pdf.getPages().map(p=>p.node.Resources()?.lookup(PDFName.of('XObject'))?.keys().filter(k=>/Image/.test(k.toString())).length??0);
+ assert.deepEqual(images,[2,0]);
+ for(const f of pdf.getForm().getFields())for(const w of f.acroField.getWidgets())assert.ok(w.getRectangle().y>50,f.getName());
 });
 test('text the PDF fonts cannot hold is swapped, never thrown',async()=>{
  assert.equal(plain('Rain ≥ 1 in → “San José” 雨'),'Rain at least  1 in to “San José” ?');

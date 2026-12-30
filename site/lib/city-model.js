@@ -94,6 +94,8 @@ export function cityWeather(place,until,now=Date.now()){
  const rain=read('rain','sum'),gust=read('gust','max'),top=a=>a.reduce((m,v,i)=>v>a[m]?i:m,0),through=blocks.at(-1)+BLOCK;
  const whole=rain.length&&!rain.includes(null),peak=top(rain),g=top(gust);
  return {through,issued:place.issued,
+  /** Inches in each block, for a picture; null where the forecast has no number. */
+  blocks:blocks.map((start,i)=>({start,end:start+BLOCK,value:rain[i]})),
   rain:whole?{total:rain.reduce((a,b)=>a+b,0),from:blocks[peak],to:blocks[peak]+BLOCK,peak:rain[peak]}:null,
   gust:gust.length&&!gust.includes(null)?{mph:Math.round(gust[g]),from:Math.max(blocks[g],Math.floor(now/HOUR)*HOUR),to:blocks[g]+BLOCK}:null};
 }

@@ -22,10 +22,10 @@ export const QUESTIONS=[
  {name:'status',label:'How is the city doing?',kind:'one',options:['Normal','Watching','Responding','Need help']},
  {name:'eoc',label:'Is the city EOC open?',kind:'one',options:['No','Partly','Yes']},
  {name:'happening',label:'What is happening? Mark all that apply.',kind:'many',options:['Street flooding','Creek or canal high','Power out','Roads closed','Trees down','Homes affected']},
- {name:'worst',label:'Where is it worst? Is anything above wrong or missing?',kind:'text',lines:3},
+ {name:'worst',label:'Where is it worst? Is anything above wrong or missing?',kind:'text',lines:2},
  {name:'sandbags',label:'Are sandbags available?',kind:'one',options:['Yes','Running low','No']},
  {name:'shelter',label:'Is a shelter or warming center open? Where?',kind:'text',lines:1},
- {name:'need',label:'What do you need from the County? This is a heads-up, not an official resource request.',kind:'text',lines:3},
+ {name:'need',label:'What do you need from the County? This is a heads-up, not an official resource request.',kind:'text',lines:2},
  {name:'by',label:'Filled in by, phone, and time',kind:'text',lines:1},
 ];
 
