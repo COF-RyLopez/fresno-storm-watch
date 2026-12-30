@@ -415,7 +415,8 @@ export function alertConcerns(alerts) {
       ],
       links: [{ label: "Official NWS alert", url: a.sourceUrl }],
       revision: a.signature,
-      mapGap: a.geometries.length ? undefined : "NWS alert geometry is unavailable; check the affected places in the official alert.",
+      mapGap: a.wholeZones ? "Whole forecast zones shown, because this alert's own outline has not arrived. The alert may cover only part of them. Zones that do not touch Fresno County are not drawn."
+        : a.geometries.length ? undefined : "No map outline has arrived for this alert, so nearby places are not checked against it. See its affected places.",
       features: a.geometries.map((g, i) => ({
         type: "Feature",
         id: a.key + ":" + i,
@@ -497,7 +498,8 @@ export function createCommandFeeds({
     callsSnapshot = null,
     sensorSnapshot = null,
     rangeSnapshot = null,
-    basinSnapshot = null;
+    basinSnapshot = null,
+    zoneShapes = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
   const countyOutlines = async () => {
@@ -612,7 +614,8 @@ export function createCommandFeeds({
       }),
       job("NWS alerts", async () => {
         counties ??= await countyOutlines();
-        const alerts = await fetchFresnoAlerts(counties.find(c => c.properties.GEOID === '06019'), CONFIG, fetchImpl);
+        const alerts = await fetchFresnoAlerts(counties.find(c => c.properties.GEOID === '06019'), CONFIG, fetchImpl, Date.now,
+          async () => (zoneShapes ??= (await read("nws-zones.json")).zones));
         if (alive) sources.alerts = alertConcerns(alerts);
       }),
       job("Watershed timing", async () => {

@@ -1094,7 +1094,6 @@ function renderEvidence() {
       out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
       for (const l of c.links) out.append(link(l.label, l.url));
     }
-    if (!c.features.length) out.append(el("p", "NWS supplied no usable map footprint. Local overlap is not assessed; review the official affected locations."));
     const tools = el("div", undefined, "actions");
     tools.append(button("Open focused map", () => { pane("map"); focus.request(c.id); void ensureMap().then(updateMap); }),
       button("PIO outreach", () => privateView.openPio()));
@@ -1111,7 +1110,7 @@ function renderEvidence() {
       roads.append(el("h3", "Roads named by NWS"));
       roads.append(el("p", c.guidance.corridors.map(route => route.label).join(" · ")));
       if (!context || context.status === "loading") roads.append(el("p", "Finding county reference segments…", "when"));
-      else if (context.status === "unassessed") roads.append(el("p", "Alert geometry is unavailable. Named corridors have not been spatially assessed.", "quality"));
+      else if (context.status === "unassessed") roads.append(el("p", "This alert has no map outline yet, so these roads have not been checked against it.", "quality"));
       else if (context.status === "error") roads.append(el("p", "Road reference unavailable. Verify the cited corridors with Road Maintenance.", "quality"));
       else {
         if (context.matched.length) roads.append(el("p", "Dashed map lines · " + context.matched.join(" · "), "when"));
@@ -1429,7 +1428,8 @@ function updateMap() {
   $("map-panel").classList.toggle("placed", !!c);
   $("map-caption").hidden = !c && !millCreek && !satellite;
   $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
-  $("map-scope").textContent = c?.mapGap || (weatherAsked && c?.kind === "alert"
+  // A phone has room for one short line here; Details has the whole note.
+  $("map-scope").textContent = (c?.kind === "alert" && c.mapGap && c.features.length ? "Whole forecast zones. The alert may cover only part." : c?.mapGap) || (weatherAsked && c?.kind === "alert"
     ? "Outlined while weather is shown"
     : triggerFeatures.length
     ? c?.kind === "care" ? "Highlighted records prompted review · proximity only" : "Highlighted points prompted review"

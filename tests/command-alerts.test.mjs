@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fetchFresnoAlerts} from '../site/lib/nws.js';
 import {alertConcerns} from '../site/lib/command-data.js';
+import {FRESNO_ZONES} from '../site/lib/alert-list.js';
 import {CONFIG} from '../site/config.js';
 const now=Date.parse('2026-11-18T22:30:00Z');
 const county=JSON.parse(await readFile(new URL('../site/data/counties.geojson',import.meta.url))).features.find(f=>f.properties.GEOID==='06019');
@@ -31,7 +32,7 @@ test('an alert arriving before its map shape stays counted and explicitly flags 
   ? reply({type:'FeatureCollection',features:[official()]}) : {ok:false,status:503},()=>now);
  const c=alertConcerns(rows)[0];
  assert.equal(c.features.length,0);
- assert.match(c.mapGap,/geometry/i);
+ assert.match(c.mapGap,/No map outline/);
  assert.match(c.details.join(' '),/Gusts to 45 mph/);
 });
 test('expiry and cancellation remove alerts; a passed hazard end does not override continued NWS publication',async()=>{
@@ -64,4 +65,19 @@ test('county pagination is complete and rejects repeated or foreign continuation
  assert.equal(rows.length,2);
  for (const bad of [next,'https://other.example/alerts']) await assert.rejects(fetchFresnoAlerts(county,CONFIG,async(url)=>reply(String(url).startsWith('https://api.weather.gov/')
   ? {type:'FeatureCollection',features:[official()],pagination:{next:bad}} : {features:[],spatialReference:{wkid:4326}}),()=>now),/pagination/i);
+});
+test('stored zones stand in only for a missing outline, and say so',async()=>{
+ const zones=JSON.parse(await readFile(new URL('../site/data/nws-zones.json',import.meta.url))).zones;
+ assert.deepEqual(Object.keys(zones).sort(),[...FRESNO_ZONES.keys()].sort());
+ const zone=(type,id)=>`https://api.weather.gov/zones/${type}/${id}`;let loads=0;
+ const load=async(affectedZones,shapes,loadZones=async()=>{loads++;return zones;})=>alertConcerns(await fetchFresnoAlerts(county,CONFIG,async(url)=>reply(String(url).startsWith('https://api.weather.gov/')
+  ? {type:'FeatureCollection',features:[official({affectedZones})]} : {features:shapes,spatialReference:{wkid:4326}}),()=>now,loadZones))[0];
+ const live=await load([zone('forecast','CAZ327')],[mapped()]);
+ assert.equal(loads,0,'the live outline always wins');assert.equal(live.mapGap,undefined);
+ const backup=await load([zone('forecast','CAZ327'),zone('forecast','CAZ328'),zone('forecast','CAZ323')],[]);
+ assert.equal(backup.features.length,2);assert.match(backup.mapGap,/Whole forecast zones/);assert.notEqual(backup.revision,live.revision);
+ // A fire zone can share a number with a forecast zone, and a county or polygon warning is smaller than any zone.
+ for(const other of [[zone('fire','CAZ327')],[zone('county','CAC019')],[zone('forecast','CAZ327'),zone('county','CAC019')],undefined])assert.equal((await load(other,[])).features.length,0);
+ const failed=await load([zone('forecast','CAZ327')],[],async()=>{throw Error('offline');});
+ assert.equal(failed.features.length,0);assert.match(failed.mapGap,/No map outline/);
 });
