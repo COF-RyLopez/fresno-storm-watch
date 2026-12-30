@@ -6,7 +6,7 @@ import {writeAtomic} from './lib/snapshot-io.mjs';
 import {burnScarAreas,dayLevels,roadsBelow,scarRecordId} from '../site/lib/burn-scar-watch.js';
 import {bounds} from '../site/lib/power-geometry.js';
 
-const APP='https://cof-rylopez.github.io/fresno-storm-watch/',DAYS=3;
+const COMMAND='https://cof-rylopez.github.io/fresno-storm-watch/command/index.html',DAYS=3;
 const at=path=>new URL(`../${path}`,import.meta.url),json=async path=>JSON.parse(await readFile(at(path),'utf8'));
 
 /** @param {{reference:any,forecast:any,briefing?:any,context?:any,contacts?:any}} input @param {number} now
@@ -17,7 +17,7 @@ export function scarEstimate({reference,forecast,briefing=null,context=null,cont
   const areas=burnScarAreas({reference,forecast,briefing,contacts},now);
   return {schemaVersion:1,generatedAt:forecast.generatedAt,scars:reference.scars.map(scar=>{
     const rain=forecast.scars.find(s=>s.id===scar.id&&s.drainages===scar.drainages.length)??null,area=areas.find(a=>a.key===scar.id);
-    return {id:scar.id,name:scar.name,watch:!!area,headline:area?.headline??'',link:`${APP}#/watch?${new URLSearchParams({place:scarRecordId(scar,context)})}`,
+    return {id:scar.id,name:scar.name,watch:!!area,headline:area?.headline??'',link:`${COMMAND}#/watch?${new URLSearchParams({place:scarRecordId(scar,context)})}`,
       days:dayLevels(rain,forecast.hourEnds,scar.drainages.length,now,DAYS).map((level,i)=>({date:new Date(noon+i*86400000).toISOString().slice(0,10),level}))};
   })};
 }

@@ -67,6 +67,7 @@ test('our estimate is emailed when a day rises, at most once per day and level, 
   w.store.state=JSON.stringify({hello:true,morning:'2026-12-30'});
   await w.run(at);assert.equal(w.mail.length,1);assert.match(w.mail[0].subject,/estimate rose: Garnet burn scar/);
   assert.match(w.mail[0].text,/Wednesday: Low\n- Thursday: Raised\n- Friday: Low/);assert.match(w.mail[0].text,/not an official forecast/);
+  assert.match(w.mail[0].text,/fresno-storm-watch\/command\/index\.html#\/watch\?place=burn-scar/,'the front page once dropped the place');
   w.forecast=wet(0,0,0);await w.run(at+2*MIN);w.forecast=wet(0,1,0);await w.run(at+4*MIN);assert.equal(w.mail.length,1);
   w.forecast=wet(0,1,1);await w.run(at+6*MIN);assert.equal(w.mail.length,2);
   w.forecast=feed({[garnet.id]:{reached:Array.from({length:60},(_,i)=>i),over:[60,0],lastHourEnd:'2026-12-30T18:00:00Z'}});await w.run(at+8*MIN);
