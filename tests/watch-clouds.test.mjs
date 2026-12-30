@@ -12,13 +12,14 @@ test('clouds use an advertised time at or before the radar scan and clear large 
  assert.equal(matchCloudObservation(images,now+minute,now),null);
 });
 
-test('satellite image request uses a fixed regional Mercator footprint and explicit NOAA infrared time',async()=>{
+test('satellite image request uses a fixed Mercator footprint out over the Pacific and explicit NOAA infrared time',async()=>{
  const {url,width,height,coordinates}=cloudMapRequest(now);
  assert.equal(url.origin,'https://nowcoast.noaa.gov');
  assert.equal(url.searchParams.get('time'),new Date(now).toISOString());
  assert.equal(url.searchParams.get('layers'),'goes_longwave_imagery');
  assert.equal(url.searchParams.get('crs'),'EPSG:3857');
- assert.equal(width,1000);assert(height>0&&height<=1400);
- assert.deepEqual(coordinates,[[-125,42.5],[-113,42.5],[-113,32],[-125,32]]);
+ assert.equal(width,1800);assert(height>0&&height<=1800);
+ const [[west,north],,[east,south]]=coordinates;
+ assert(west<=-150,'reaches far enough over the Pacific to show a storm days out');assert(east>=-113&&south<=32&&north>=42.5);
  await assert.rejects(loadCloudImage(now,{fetchImpl:async()=>new Response('<ServiceException/>',{headers:{'Content-Type':'text/xml'}})}),/image unavailable/);
 });

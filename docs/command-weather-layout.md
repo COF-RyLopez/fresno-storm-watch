@@ -47,6 +47,15 @@ Ryan: the weather animations are "really clunky looking" and do not feel "very s
 - **Still steps:** the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
 - **Not measured:** frame rate on a real phone. The checks ran on software graphics.
 
+## Weather over the ocean (2026-12-30)
+
+Ryan: radar and other layers "might be clipping what is over the pacific ocean which kinda blindsides our observation of what is coming". The data was there; the map hid it.
+
+- **Ocean and lakes go under the weather.** The basemap paints its filled water after its first river lines, and weather was placed under the first line. From zoom 4 in, the ocean covered radar, rain, wind and satellite clouds, and lakes punched holes in them. `aboveWater` in `site/lib/weather-ground.js` finds the right place; a test reads the published basemap.
+- **The wide view's sea shading is always the lowest.** It could land on top of the weather when it loaded first, and dimmed storms offshore.
+- **Satellite clouds reach from west of Hawaii to the Rockies** (160 to 106 W). They used to stop about 125 miles off San Francisco. They stay off until asked for: Clouds, in Weather details, while radar is open.
+- **Still ends near the coast:** radar itself (the coast's radars do not see far out), and the 3D forecast clouds, which cover central California only.
+
 ## Creeks (2026-12-29)
 
 Watersheds colored by the rain headed for them, with their names, creek lines and level cards, second in the layer row. Rules: [creeks-layer.md](creeks-layer.md).

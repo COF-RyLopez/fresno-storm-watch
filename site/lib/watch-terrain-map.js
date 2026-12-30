@@ -12,9 +12,9 @@ import {creekCard,cardOffset,CARD_SCALE} from './creek-map.js';
 import {areaCard} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
 import {weatherBubble} from './weather-bubble.js';
-import {createWeatherRaster,layerIds,weatherLayerBefore} from './weather-raster.js';
+import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
 import {createWeatherGlide} from './weather-glide.js';
-import {addWeatherShelf,keepGround} from './weather-ground.js';
+import {WEATHER_FLOOR,aboveWater,addWeatherShelf,keepGround} from './weather-ground.js';
 let protocol;
 /** Lazy focused map. Only in-memory authorized display features enter this renderer. */
 /** @param {import("../../command/src/module-contracts.ts").TerrainOptions} options */
@@ -234,7 +234,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
- const weatherBefore=addWeatherShelf(map,style.layers.find(l=>l.type==='line'||l.type==='symbol')?.id);
+ const weatherBefore=addWeatherShelf(map,aboveWater(style.layers));
  const withoutRepaint=keepGround(map,['command-snow-points','command-gust-points']);
  let radarLayer;
  let cloudTopLayer;
@@ -321,7 +321,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   if(!glides.has(id))glides.set(id,createWeatherGlide(map,id,{MercatorCoordinate:ml.MercatorCoordinate,before:()=>weatherLayerBefore(map,id,weatherBefore)}));
   return glides.get(id).set(image,appearance,options);
  };
- wideReference(map,{fonts,before:()=>weatherLayerBefore(map,'',weatherBefore),isDestroyed:()=>destroyed});
+ wideReference(map,{fonts,before:WEATHER_FLOOR,isDestroyed:()=>destroyed});
  /** A local image and, when it has one, the wide image that continues it. */
  const setPair=async(id,image,appearance,options={},wide=appearance)=>{
   const {durationMs}=options;
@@ -400,12 +400,13 @@ function wideReference(map,{fonts,before,isDestroyed}){
    const doc=await r.json();if(isDestroyed())return;
    const lines=(kind,list)=>list.map(coordinates=>({type:'Feature',properties:{kind},geometry:{type:'LineString',coordinates}}));
    const fade=(from,to)=>['interpolate',['linear'],['zoom'],5,from,6.5,to];
+   // Under every weather picture, whichever loads first: the sea shading must never dim a storm offshore.
    // Darken the sea rather than tint the land: each land ring is a hole in one large water shape.
    const [w,s,e,n]=doc.bounds,sea=[[[w,s],[e,s],[e,n],[w,n],[w,s]],...doc.land];
    map.addSource('watch-wide',{type:'geojson',data:{type:'FeatureCollection',features:[{type:'Feature',properties:{kind:'sea'},geometry:{type:'Polygon',coordinates:sea}},
     ...lines('coast',doc.land),...lines('country',doc.countries),...lines('state',doc.states)]}});
    map.addSource('watch-wide-cities',{type:'geojson',data:{type:'FeatureCollection',features:WIDE_CITIES.map(([name,lon,lat],rank)=>({type:'Feature',properties:{name,rank},geometry:{type:'Point',coordinates:[lon,lat]}}))}});
-   map.addLayer({id:'watch-wide-sea',type:'fill',source:'watch-wide',maxzoom:6.5,filter:['==',['get','kind'],'sea'],paint:{'fill-color':'#0d2a3a','fill-antialias':false,'fill-opacity':fade(.75,0)}},firstWeather(map)??before());
+   map.addLayer({id:'watch-wide-sea',type:'fill',source:'watch-wide',maxzoom:6.5,filter:['==',['get','kind'],'sea'],paint:{'fill-color':'#0d2a3a','fill-antialias':false,'fill-opacity':fade(.75,0)}},before);
    map.addLayer({id:'watch-wide-lines',type:'line',source:'watch-wide',maxzoom:6.5,filter:['!=',['get','kind'],'sea'],paint:{'line-color':['match',['get','kind'],'state','#8b9da6','#d7dfe0'],
     'line-width':['match',['get','kind'],'state',.7,1.1],'line-opacity':fade(.75,0)}},'watch-lines');
    map.addLayer({id:'watch-wide-city-names',type:'symbol',source:'watch-wide-cities',maxzoom:5.5,layout:{'text-field':['get','name'],'text-size':12,'symbol-sort-key':['get','rank'],...(fonts?{'text-font':fonts}:{})},
@@ -414,5 +415,3 @@ function wideReference(map,{fonts,before,isDestroyed}){
  };
  map.on('zoom',add);add();
 }
-/** The lowest weather picture on the map, so the sea shading always goes under the weather. */
-const firstWeather=map=>layerIds(map).find(id=>/^(watch-basin-rain|command-gust|command-snow|watch-regional-radar|watch-goes)/.test(id));

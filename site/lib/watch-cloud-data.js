@@ -8,11 +8,14 @@ export function matchCloudObservation(frames,target,now){
  return observationAt(frames,target,now,{maxGapMs:CLOUD_PAIR_GAP,maxAgeMs:120*60_000});
 }
 
-/** Regional WMS image north-up in Web Mercator, with the exact requested image corners. */
+/** West of Hawaii to the Rockies: satellites see storms days before the coast's radars do, so the picture must not end near
+ *  the coast. The service itself stops near 50.5 N. */
+const CLOUD_BOUNDS=[-160,18,-106,50];
+/** WMS image north-up in Web Mercator, with the exact requested image corners. About 3 km a pixel, close to what GOES sees here. */
 export function cloudMapRequest(time){
- const [west,south,east,north]=[-125,32,-113,42.5];
+ const [west,south,east,north]=CLOUD_BOUNDS;
  const [xmin,ymin]=mercator(west,south),[xmax,ymax]=mercator(east,north);
- const width=1000,height=Math.round(width*(ymax-ymin)/(xmax-xmin));
+ const width=1800,height=Math.round(width*(ymax-ymin)/(xmax-xmin));
  const url=new URL(GOES_URL);
  url.search=new URLSearchParams({service:'WMS',version:'1.3.0',request:'GetMap',layers:product.id,styles:'',
   crs:'EPSG:3857',bbox:[xmin,ymin,xmax,ymax].join(','),width:String(width),height:String(height),
