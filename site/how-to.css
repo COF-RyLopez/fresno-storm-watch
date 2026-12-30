@@ -44,7 +44,7 @@ th { width:130px; font-weight:650; }
   .bar { display:none; }
   main { max-width:none; padding:0; }
   h1 { font-size:21pt; }
-  h2 { margin:9pt 0 3pt; font-size:12.5pt; color:var(--blue); break-after:avoid; }
+  h2 { margin:5pt 0 2pt; font-size:12.5pt; color:var(--blue); break-after:avoid; }
   p,ol,ul { margin:3pt 0; }
   li { margin:2.2pt 0; }
   a { text-decoration:none; }
@@ -56,8 +56,8 @@ th { width:130px; font-weight:650; }
   th,td { padding:2.6pt 8pt 2.6pt 0; }
   th { width:70pt; }
   section,tr,.key li { break-inside:avoid; }
-  .limits { margin-top:10pt; padding:0 9pt 5pt; border:1.2pt solid #14202a; border-radius:0; }
+  .limits { margin-top:8pt; padding:0 9pt 5pt; border:1.2pt solid #14202a; border-radius:0; }
   .limits h2 { margin-top:7pt; }
   .second { break-before:page; margin-top:0; }
-  .paper { display:block; margin-top:12pt; }
+  .paper { display:block; margin-top:8pt; }
 }

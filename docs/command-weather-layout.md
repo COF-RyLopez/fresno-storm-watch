@@ -203,3 +203,4 @@ Ryan, after an alert email landed on the crowded county map: "the views and inte
 - **Weather**: an alert's forecast opens from its card, inside the lit outline. The county map's layer waits meanwhile and comes back at the same time.
 - **Ways out**: Whole county, Next, and the browser's own Back. More opens Details; closing it returns to the card. When an alert ends while it is open, Command says so and shows the county.
 - **On a phone** the map and card take the whole screen. The 3D map gets the card but not the dark surroundings.
+- **What changed** since the last look is one orange bar in the headline, a mark on the place's name and old and new numbers on its card: [forecast-changes.md](forecast-changes.md).

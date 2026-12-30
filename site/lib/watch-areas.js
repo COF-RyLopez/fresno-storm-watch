@@ -18,18 +18,20 @@ import {gaugeOver} from './command-gauge.js';
  * @typedef {{id:string,key:string,name:string,state:'action'|'flood',reason:string,short:string,headline:string,time:number|null,
  *   point:[number,number],outline:string|any|null,who:WhoToCall,
  *   levels?:{note:string,days:string[],rows:{name:string,note:string,cells:{text:string,level:0|1|2|null}[]}[]},
- *   label?:string,landmarks?:[string,[number,number]][],card:import('./focus-card.js').AreaWords,
+ *   held?:boolean,change?:import('./focus-card.js').CardChange,label?:string,landmarks?:[string,[number,number]][],card:import('./focus-card.js').AreaWords,
  *   fills?:any[],rows?:{label:string,value:string,note?:string}[],quality?:string,source?:string,caption?:string,folds?:{title:string,lines:string[],links?:{label:string,url:string}[]}[]}} WatchArea
  * `label` is the shortest name that still says which place it is, for the map. `card` is what the focus view says (focus-card.js).
  * `asks` are what the EOC may want from that agency, for its report (agency-report.js). `source` says whose numbers these are.
  * `outline` is a creek id or a GeoJSON shape. `fills` are the trouble spots inside, drawn while the area is open. */
 
 const CREEKS={MLPC1:'Mill Creek',LTDC1:'Little Dry Creek',LGCC1:'Los Gatos Creek',WARC1:'Warthan Creek',LGAC1:'Lower Los Gatos Creek',PNEC1:'Panoche Creek'};
-const LEVELS={action:'action stage',minor:'minor flood stage',moderate:'moderate flood stage',major:'major flood stage'};
+export const LEVELS={action:'action stage',minor:'minor flood stage',moderate:'moderate flood stage',major:'major flood stage'};
+/** The short name of a creek or river gauge. @param {string} key @param {any} display */
+export const gaugeName=(key,display)=>CREEKS[key]??display.shortName??display.name;
 const known=Number.isFinite,ft=v=>`${v.toFixed(1)} ft`;
 const weekday=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short'});
 /** Midnight and noon in words, because "12 AM" is easy to put on the wrong day. */
-const at=(time,now)=>shortTime(time,now).replace(/\b12 AM$/,'midnight').replace(/\b12 PM$/,'noon').replace(/^(\w{3}) midnight$/,'$1, just after midnight');
+export const placeTime=(time,now)=>shortTime(time,now).replace(/\b12 AM$/,'midnight').replace(/\b12 PM$/,'noon').replace(/^(\w{3}) midnight$/,'$1, just after midnight');
 
 /** @param {AbortSignal} [signal] @returns {Promise<any>} */
 export async function loadWaterContacts(signal,fetchImpl=fetch){
@@ -80,20 +82,20 @@ function gaugeArea(gauge,now){
  if(level.state==='quiet')return null;
  const top=Math.max(level.current??-Infinity,level.forecast??-Infinity);
  const stages=display.thresholds.filter(t=>known(t.value)),over=stages.filter(t=>top>=t.value).at(-1),here=level.current===null?null:stages.filter(t=>level.current>=t.value).at(-1);
- const name=CREEKS[key]??display.shortName??display.name,stage=LEVELS[over.level]??'published stage';
+ const name=gaugeName(key,display),stage=LEVELS[over.level]??'published stage';
  const rising=level.forecast!==null&&level.forecast>(level.current??-Infinity),peak=rising?display.forecast.time??null:null;
  const area={id,key,name,state:level.state,point:gauge.geometry.coordinates,outline:CREEKS[key]?key:null,
   source:'Source: National Weather Service river gauge and forecast.'};
  const hot=/** @type {1|2} */(level.state==='flood'?2:1),passed=here===over;
  /** @param {string} headline */
- const card=headline=>({source:passed?'NWS river gauge':'NWS forecast',headline,text:peak===null?'':`Forecast high ${ft(level.forecast)}, ${at(peak,now)}.`,
+ const card=headline=>({source:passed?'NWS river gauge':'NWS forecast',headline,text:peak===null?'':`Forecast high ${ft(level.forecast)}, ${placeTime(peak,now)}.`,
   strip:{note:'Water level at the river gauge',cells:[{label:'Now',value:level.current===null?'No reading':ft(level.current),level:passed?hot:0},
-   {label:stage[0].toUpperCase()+stage.slice(1),value:ft(over.value),level:0},...(peak===null?[]:[{label:at(peak,now),value:ft(level.forecast),level:hot}])]}});
- const crest=peak===null?'':` Forecast high ${ft(level.forecast)}, ${at(peak,now)}.`;
+   {label:stage[0].toUpperCase()+stage.slice(1),value:ft(over.value),level:0},...(peak===null?[]:[{label:placeTime(peak,now),value:ft(level.forecast),level:hot}])]}});
+ const crest=peak===null?'':` Forecast high ${ft(level.forecast)}, ${placeTime(peak,now)}.`;
  if(passed)return {...area,card:card(`Above its ${stage} now`),time:now,reason:`Above its ${stage} now`,short:`Above ${stage}`,headline:`At ${ft(level.current)}, above its ${ft(over.value)} ${stage}.${crest}`};
  const pass=display.crossings?.find(c=>c.level===over.level)?.time??peak;
- return {...area,card:card(`Forecast to pass its ${stage}${pass===null?'':` ${at(pass,now)}`}`),time:pass,reason:`Forecast to pass its ${stage}${pass===null?'':` ${at(pass,now)}`}`,short:`Past ${stage}${pass===null?'':` ${weekday.format(pass)}`}`,
-  headline:`Forecast to pass its ${ft(over.value)} ${stage}${pass===null?'':` ${at(pass,now)}`}.${level.current===null?'':` Now ${ft(level.current)}.`}${crest}`};
+ return {...area,card:card(`Forecast to pass its ${stage}${pass===null?'':` ${placeTime(pass,now)}`}`),time:pass,reason:`Forecast to pass its ${stage}${pass===null?'':` ${placeTime(pass,now)}`}`,short:`Past ${stage}${pass===null?'':` ${weekday.format(pass)}`}`,
+  headline:`Forecast to pass its ${ft(over.value)} ${stage}${pass===null?'':` ${placeTime(pass,now)}`}.${level.current===null?'':` Now ${ft(level.current)}.`}${crest}`};
 }
 /** @param {any} lake riverList() lake in its flood space */
 function lakeArea(lake,now){
@@ -105,9 +107,11 @@ function lakeArea(lake,now){
 /** Flood stages and warnings first, then the soonest. @param {any[]} list */
 export const orderAreas=list=>list.sort((a,b)=>Number(b.state==='flood')-Number(a.state==='flood')||(a.time??Infinity)-(b.time??Infinity)||a.name.localeCompare(b.name));
 /** Every area past a published limit: flood stages first, then the soonest. One entry per record, its most serious place.
- * @param {{gauges:any[],reservoirs:any,settings:any,contacts:any}} sources @returns {WatchArea[]} */
-export function watchAreas({gauges,reservoirs,settings,contacts},now=Date.now()){
- const found=[...gauges.filter(g=>String(g.properties?.id).startsWith('river:')).map(g=>gaugeArea(g,now)),
+ * `held` are creeks to keep on the list with their last forecast (heldCreeks() in forecast-changes.js).
+ * @param {{gauges:any[],reservoirs:any,settings:any,contacts:any,held?:Map<string,{gauge:any,words:(area:any)=>any}>}} sources @returns {WatchArea[]} */
+export function watchAreas({gauges,reservoirs,settings,contacts,held},now=Date.now()){
+ const area=g=>{const kept=held?.get(g.properties.gaugeId),a=gaugeArea(kept?.gauge??g,now);return a&&kept?kept.words(a):a;};
+ const found=[...gauges.filter(g=>String(g.properties?.id).startsWith('river:')).map(area),
   ...riverList({reservoirs,settings},now).lakes.filter(l=>l.state!=='quiet').map(l=>lakeArea(l,now))].filter(Boolean);
  orderAreas(found);
  const seen=new Set();
@@ -144,26 +148,32 @@ export function alertsFor(alerts,places,now=Date.now()){
 export const countyFeatures=features=>features.filter(f=>f.properties?.kind!=='reservoir'&&(!f.properties?.gaugeDisplay||gaugeOver(f.properties)));
 /** Map pictures for the areas: a name at each place, and the watershed's edge where one is on file. `shapes` is loadCreekShapes().
  *  The open area needs no card: the panel beside the map says the same, and more.
- * @param {WatchArea[]} areas @param {any} [shapes] @param {string|null} [open] */
-export function areaLayer(areas,shapes=null,open=null){
+ *  A place in `changed` carries the mark of a forecast that got worse.
+ * @param {WatchArea[]} areas @param {any} [shapes] @param {string|null} [open] @param {(string|null)[]} [changed] */
+export function areaLayer(areas,shapes=null,open=null,changed=[]){
  const shown=areas.filter(a=>a.id!==open);
  // Two places close together would cover each other's name, so the southern one hangs below its place.
  const close=(a,b)=>Math.abs(a.point[0]-b.point[0])<.6&&a.point[1]<b.point[1]&&b.point[1]-a.point[1]<.35;
  return {cards:shown.map((a,rank)=>({type:'Feature',geometry:{type:'Point',coordinates:a.point},
-   properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.label??a.name,state:a.state},below:shown.some(b=>close(a,b)),east:a.point[0]>-119.4}})),
+   properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.label??a.name,state:a.state,changed:changed.includes(a.id)},below:shown.some(b=>close(a,b)),east:a.point[0]>-119.4}})),
   fills:areas.filter(a=>a.id===open).flatMap(a=>(a.fills??[]).map(coordinates=>({type:'Feature',geometry:{type:'Polygon',coordinates},properties:{id:a.id}}))),
   outlines:areas.flatMap(a=>{const geometry=areaShape(a,shapes);
    return geometry?[{type:'Feature',geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
 }
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 /** The place's name, over one short reason when it is given, in the frame every level card uses.
- *  @param {{name:string,line?:string,state:'action'|'flood',pointer?:number,below?:boolean}} card */
-export function areaCard({name,line='',state,pointer=.5,below=false},{createCanvas=()=>document.createElement('canvas')}={}){
+ *  @param {{name:string,line?:string,state:'action'|'flood',pointer?:number,below?:boolean,changed?:boolean}} card */
+export function areaCard({name,line='',state,pointer=.5,below=false,changed=false},{createCanvas=()=>document.createElement('canvas')}={}){
  const probe=createCanvas().getContext('2d');if(!probe)throw Error('Area card rendering unavailable');
  const measure=(text,weight,size)=>{probe.font=`${weight} ${size}px ${FONT}`;return probe.measureText(text).width;};
- const W=Math.ceil(Math.max(measure(name,700,27),line?measure(line,600,23):0))+44,B=line?88:58;
+ const W=Math.ceil(Math.max(measure(name,700,27),line?measure(line,600,23):0))+44+(changed?36:0),B=line?88:58;
  const {c,text}=cardFrame({W,B,pointer,edge:CREEK_COLORS[state],strong:true,below,createCanvas});
  text(name,22,39,27,700,'#fff');if(line)text(line,22,69,23,600,state==='flood'?'#ffb3a8':'#ffcf94');
+ if(changed){
+  const x=W-33,y=29+(below?26:0);
+  c.fillStyle='#ffb84d';c.beginPath();c.arc(x,y,14,0,2*Math.PI);c.fill();
+  c.fillStyle='#14191c';c.beginPath();c.moveTo(x,y-8);c.lineTo(x+8,y+6);c.lineTo(x-8,y+6);c.closePath();c.fill();
+ }
  return c.getImageData(0,0,W,B+26);
 }
 export {CARD_SCALE};

@@ -6,6 +6,8 @@ import {snowAdvisoryCandidate} from './command-snow.js';
 
 /** `level` colors a cell: 0 quiet, 1 raised, 2 high, null when there is nothing to rate.
  * @typedef {{label:string,value:string,level:0|1|2|null}} Cell
+ * `lower` is for a forecast that dropped: grey, never the color of a warning.
+ * @typedef {{tag:string,lower?:boolean,table:{columns:string[],rows:string[][]}|null,note:string|null}} CardChange
  * @typedef {{source:string,headline:string,text:string,strip:{note:string,cells:Cell[]}|null}} AreaWords
  * @typedef {AreaWords&{name:string,tone:'area'|'alert',gap:string|null,forecast:string|null}} FocusCard */
 

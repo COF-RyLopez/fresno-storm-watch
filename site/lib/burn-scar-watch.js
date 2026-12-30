@@ -50,7 +50,7 @@ export function windowText({start,end},now){
 const DATE=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
 const dateOf=ms=>DATE.format(ms);
 /** Pacific calendar dates from today. Noon UTC keeps each step inside its own day through clock changes. */
-const datesAhead=(now,count)=>{const first=Date.parse(`${dateOf(now)}T12:00:00Z`);return Array.from({length:count},(_,i)=>new Date(first+i*24*HOUR).toISOString().slice(0,10));};
+export const datesAhead=(now,count)=>{const first=Date.parse(`${dateOf(now)}T12:00:00Z`);return Array.from({length:count},(_,i)=>new Date(first+i*24*HOUR).toISOString().slice(0,10));};
 const dayName=date=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short'}).format(Date.parse(`${date}T12:00:00Z`));
 const spoken=list=>list.length<2?list.join(''):`${list.slice(0,-1).join(', ')} and ${list.at(-1)}`;
 

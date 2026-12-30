@@ -280,6 +280,14 @@ jobs:
           if ! node --use-system-ca scripts/collect-prepared-weather.mjs; then
             echo "::warning::Prepared rainfall unavailable; Command will use current publisher services."
           fi
+      - name: Collect the last few days of forecasts, so Command can say what changed
+        id: forecast-history
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          git fetch --depth=1 origin forecast-archive
+          node --use-system-ca scripts/build-forecast-history.mjs --archive FETCH_HEAD
       - name: Keep the last published copy of any feed that failed
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true

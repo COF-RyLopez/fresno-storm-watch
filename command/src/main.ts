@@ -1,6 +1,7 @@
 import "./style.css";
 import type { Concern, FeedState } from "./contracts";
 import type { Bounds, Camera, Modules, TerrainMap } from "./module-contracts";
+import type { Change } from "../../site/lib/forecast-changes.js";
 import type { WatchArea, WhoToCall } from "../../site/lib/watch-areas.js";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./weather-controller";
@@ -15,7 +16,7 @@ import { releaseTrendSection } from "./release-trend";
 import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
 import { createCommandStatus } from "./status";
-import { createFocusView } from "./focus-view";
+import { changeWords, createFocusView } from "./focus-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -247,16 +248,53 @@ async function answerRivers() {
 let areaTools: Modules["watch-areas"] | undefined, scarTools: Modules["burn-scar-watch"] | undefined, areaContacts: any = null, areaShapes: any = null, areaShapesAsked = false, areaContactsFailed = false;
 let areas: WatchArea[] = [];
 async function loadAreaTools() {
-  [areaTools, scarTools] = await Promise.all([moduleAt("watch-areas"), moduleAt("burn-scar-watch")]);
+  [areaTools, scarTools, changeTools] = await Promise.all([moduleAt("watch-areas"), moduleAt("burn-scar-watch"), moduleAt("forecast-changes")]);
   try { areaContacts = await areaTools.loadWaterContacts(AbortSignal.timeout(25000)); areaContactsFailed = false; }
   catch { areaContactsFailed = true; } // the areas still show, and the panel says the list is missing
   // Before the first river records there is nothing to draw, and the rest of the page may not be ready.
-  if (feeds.bundle) { refreshAreas(); renderList(); renderEvidence(); updateMap(); }
+  if (feeds.bundle) { refreshAreas(); refreshChanges(); renderList(); renderCoverage(); renderEvidence(); updateMap(); }
+}
+/** What got worse since this device last opened each place: the bar in the headline, the marks on the map and the old and new numbers on
+ *  the card. Kept on this device only. docs/forecast-changes.md */
+const SEEN_KEY = "command-forecasts-seen";
+let changeTools: Modules["forecast-changes"] | undefined, changes: Change[] = [], seenPlaces: Record<string, any> = {};
+/** The change shown on the open place, kept there after its mark is gone; and the place already noted as seen. */
+let openedChange: { id: string; change: Change } | null = null, notedPlace: string | null = null;
+try { const saved = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}"); if (saved && typeof saved === "object") seenPlaces = saved; } catch { /* Compared with yesterday, as on a new device. */ }
+const riverEntries = () => feeds?.bundle?.input?.entries ?? [];
+const changeInputs = () => ({ gauges: creekRecords().gauges.filter((g: any) => String(g.properties.id).startsWith("river:")), entries: riverEntries(),
+  alerts: feeds.concerns.filter(c => c.kind === "alert"), areas, burnRain: feeds.burnRain, history: feeds.forecastHistory ?? null, seen: seenPlaces });
+/** Before the recent forecasts arrive, nothing is called new and nothing is noted as seen. */
+const changesReady = () => !!changeTools && (!!feeds.checked["Recent forecasts"] || !!feeds.errors["Recent forecasts"]);
+const changeAt = (id: string) => changes.find(c => c.id === id || c.ids?.includes(id));
+function refreshChanges() { changes = changesReady() ? changeTools!.forecastChanges(changeInputs()) : []; }
+/** Opening a place settles it: it is quiet until something new happens there. */
+function noteSeen(id: string) {
+  if (!changesReady()) return;
+  const change = changeAt(id);
+  if (change) openedChange = { id, change };
+  else if (notedPlace === id) return;
+  notedPlace = id;
+  seenPlaces = changeTools!.remember(seenPlaces, changeTools!.seenNow(id, changeInputs()));
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenPlaces)); } catch { /* Applies to this page only. */ }
+  refreshChanges(); renderCoverage();
+}
+function openChange(change: Change) {
+  if (change.id) { select(change.id); return; }
+  noteSeen("rain"); notedPlace = null; openedChange = null;
+  openWeather("rain", {});
+}
+function changeBar() {
+  const bar = button("", () => { if (changes[0]) openChange(changes[0]); }, "change-bar"), words = el("span");
+  words.append(el("b", changes[0].line), el("small", changeTools!.changesSince(changes)));
+  bar.append(words);
+  return bar;
 }
 function refreshAreas() {
   if (!areaTools || !scarTools || !feeds.bundle) { areas = []; return; }
-  const { reservoirs, settings } = riverRecords();
-  areas = areaTools.watchAreas({ gauges: creekRecords().gauges, reservoirs, settings, contacts: areaContacts });
+  const { reservoirs, settings } = riverRecords(), { gauges } = creekRecords();
+  const held = changeTools?.heldCreeks({ gauges, entries: riverEntries(), history: feeds.forecastHistory ?? null });
+  areas = areaTools.watchAreas({ gauges, reservoirs, settings, contacts: areaContacts, held });
   if (feeds.burnRain) areas = areaTools.orderAreas([...areas, ...scarTools.burnScarAreas({ ...feeds.burnRain, context: feeds.mapContext, contacts: areaContacts,
     alerts: feeds.concerns.filter(c => c.kind === "alert") })]);
   // Watershed outlines are fetched the first time a creek needs one.
@@ -333,10 +371,13 @@ function syncFocus() {
       else weather.resume();
     }
   }
+  if (!c && (left !== null || !current())) { notedPlace = null; openedChange = null; }
   if (c) {
-    const area = areaFor(c), next = cardTools.focusNext(cardTools.focusOrder(areas, feeds.concerns), c.id);
+    noteSeen(c.id);
+    const area = areaFor(c), another = changes.find(x => x.id && x.id !== c.id && !x.ids?.includes(c.id));
+    const next = another ? { id: another.id!, name: another.line } : cardTools.focusNext(cardTools.focusOrder(areas, feeds.concerns), c.id);
     focusName = c.name;
-    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), next, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
+    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), next, toChange: !!another, change: openedChange?.id === c.id ? openedChange.change : area?.change ?? null, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
   } else focusView.show(null);
   placeFocus();
   if (id !== null && id !== left && !$("focus-view").hidden) focusView.announce();
@@ -1194,6 +1235,9 @@ function renderEvidence() {
     return;
   }
   const area = areaFor(c), known = riverGlance(c);
+  // A river that is not an area to watch has no card, so its panel says what changed.
+  if (c.kind === "river" && focusId === null && !arriving) noteSeen(c.id);
+  const change = openedChange?.id === c.id && !area ? openedChange.change : null;
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
   const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
@@ -1213,6 +1257,7 @@ function renderEvidence() {
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
     glance,
+    change,
     area,
     who,
     areaContactsFailed,
@@ -1270,6 +1315,7 @@ function renderEvidence() {
     ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
+  if (change) out.prepend(...changeWords(change));
   if (city) {
     out.append(cityPanel.copyButton(c), cityPanel.pdfButton([c.id], c.name));
     put("Read the briefing", ...cityPanel.briefing(c));
@@ -1503,7 +1549,7 @@ function renderCoverage() {
   const important = $("important");
   important.replaceChildren();
   important.hidden =
-    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !failed;
+    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !failed && !changes.length;
   important.toggleAttribute("data-storm", !!storm || floodAhead);
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
@@ -1552,6 +1598,7 @@ function renderCoverage() {
     `${changedEstimates.length} restoration estimate${changedEstimates.length === 1 ? "" : "s"} to review`,
     () => select(changedEstimates[0].id),
   ));
+  if (changes.length) important.append(changeBar());
 }
 function renderIncident() {
   const s = privateController.state;
@@ -1620,7 +1667,7 @@ function updateMap() {
     }
   }
   map.highlightTriggers(triggerFeatures);
-  const areaPicture = areaTools?.areaLayer(areas, areaShapes, c?.id);
+  const areaPicture = areaTools?.areaLayer(areas, areaShapes, c?.id, changes.map(x => x.id));
   if (areaPicture) map.areas?.(areaPicture);
   const showBurns = c?.kind === "burn-scar" || burnContextPreference;
   $<HTMLInputElement>("show-burn-scars").checked = showBurns;
@@ -2498,6 +2545,7 @@ const collector = data.createCommandFeeds({
       void answerCreeks();
       void answerRivers();
       refreshAreas();
+      refreshChanges();
       renderList();
       renderCoverage();
       renderEvidence();

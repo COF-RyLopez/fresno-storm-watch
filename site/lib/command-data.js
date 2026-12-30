@@ -402,6 +402,7 @@ export function alertConcerns(alerts) {
       timeLabel: a.onset ? "Effective" : "Issued",
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
       alertZones: a.zones ?? [],
+      alertEvent: { vtec: a.parameters?.VTEC ?? [], issued: a.issued, update: !!a.update },
       ownOutline: !!a.ownOutline,
       alertArea: a.area || "",
       alertText: a.description || "",
@@ -506,6 +507,7 @@ export function createCommandFeeds({
     rangeSnapshot = null,
     basinSnapshot = null,
     burnRain = null,
+    forecastHistory = null,
     zoneShapes = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
@@ -568,6 +570,7 @@ export function createCommandFeeds({
       counties,
       mapContext,
       burnRain,
+      forecastHistory,
     });
   }
   async function job(name, fn) {
@@ -817,6 +820,12 @@ export function createCommandFeeds({
         const [forecast, briefing] = await Promise.all([read("burn-scars-latest.json", "low"), read("hanford-briefing.json", "low").catch(() => null)]);
         if (alive) burnRain = { reference, forecast, briefing };
         if (forecastOverdue(forecast)) throw Error("Scheduled forecast check overdue");
+      }),
+      job("Recent forecasts", async () => {
+        const next = await read("forecast-history.json", "low");
+        if (next?.schemaVersion !== 1) throw Error("Recent forecasts are invalid");
+        if (alive) forecastHistory = next;
+        if (Date.now() - Date.parse(next.generatedAt) > 6 * 3600000) throw Error("Scheduled collection overdue");
       }),
     ]);
     if (!alive) return;
