@@ -194,7 +194,29 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'command-area-fills',type:'fill',source:'command-area-fills',paint:{'fill-color':'#ff5a4a','fill-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline-edge',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':'#13232b','line-width':6,'line-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':['get','color'],'line-width':3}},'watch-lines');
- map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':'bottom','icon-offset':['get','offset'],'icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':['case',['get','below'],'top','bottom'],'icon-offset':['get','offset'],'icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ // The focus view: everything outside the open alert or area goes dark, above every road and name, with its own edge on top.
+ map.addSource('command-spotlight',{type:'geojson',data:empty});
+ const part=name=>['==',['get','part'],name],lit=['coalesce',['get','color'],'#ffb84d'];
+ map.addLayer({id:'command-spotlight-inside',type:'fill',source:'command-spotlight',filter:part('shape'),paint:{'fill-color':lit,'fill-opacity':.08}},'command-area-fills');
+ map.addLayer({id:'command-spotlight-mask',type:'fill',source:'command-spotlight',filter:part('mask'),paint:{'fill-color':'#070d11','fill-opacity':.58,'fill-antialias':false}},'command-area-fills');
+ map.addLayer({id:'command-spotlight-edge',type:'line',source:'command-spotlight',filter:part('shape'),layout:{'line-join':'round'},paint:{'line-color':lit,'line-width':3}},'watch-lines');
+ map.addLayer({id:'command-spotlight-point',type:'circle',source:'command-spotlight',filter:part('point'),paint:{'circle-radius':6,'circle-color':'#fff','circle-stroke-color':'#13232b','circle-stroke-width':3,'circle-pitch-alignment':'viewport'}});
+ map.addLayer({id:'command-spotlight-names',type:'symbol',source:'command-spotlight',filter:part('point'),layout:{'text-field':['get','name'],'text-size':15,'text-anchor':'top','text-offset':[0,.7],'text-allow-overlap':true,...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#fff','text-halo-color':'#0c161b','text-halo-width':2}});
+ let dimmed=null;
+ /** Only these stay lit beside the basemap: the trouble spots inside the area, roads NWS names, and weather the person asked for. */
+ const STAYS=/^(command-(spotlight|area-fills|weather-|snow-(dots|labels|cover)|gust|snowfall)|watch-(nws-corridor|basin-rain|regional-radar|goes|hanford|forecast-cloud|wide))/;
+ /** @param {{shape:any|null,mask:any|null,color:string,points:{name:string,at:[number,number]}[]}|null} view the edge to light, or null for the whole map */
+ function spotlight(view){
+  if(destroyed)return;
+  const feature=(part,geometry,rest={})=>({type:'Feature',geometry,properties:{part,...rest}});
+  map.getSource('command-spotlight').setData({type:'FeatureCollection',features:view?[...(view.mask?[feature('mask',view.mask)]:[]),...(view.shape?[feature('shape',view.shape,{color:view.color})]:[]),
+   ...view.points.map(p=>feature('point',{type:'Point',coordinates:p.at},{name:p.name}))]:[]});
+  if(!!view===!!dimmed)return;
+  if(!view){for(const undo of dimmed)undo();dimmed=null;return;}
+  dimmed=map.getStyle().layers.filter(l=>/^(watch|command)-/.test(l.id)&&!STAYS.test(l.id)).map(({id})=>{
+   const was=map.getLayoutProperty(id,'visibility')??'visible';map.setLayoutProperty(id,'visibility','none');return()=>map.setLayoutProperty(id,'visibility',was);});
+ }
  const areaImages=new Map();let areaIds=[],lakeIds=[];
  /** @param {{cards:any[],outlines:any[],fills?:any[]}} layer areaLayer() from watch-areas.js */
  function areas({cards,outlines,fills=[]}){
@@ -202,7 +224,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
   const narrow=map.getContainer().clientWidth<600;
   for(const f of cards){
-   const {key,east}=f.properties,card={...f.properties.card,pointer:narrow&&east?.93:.5},signature=JSON.stringify(card),id='area-'+key;
+   const {key,east,below}=f.properties,card={...f.properties.card,below,pointer:below?.15:narrow&&east?.93:.5},signature=JSON.stringify(card),id='area-'+key;
    if(areaImages.get(key)?.signature===signature)continue;
    // The card is as wide as its words, and updateImage only takes a picture of the same size.
    if(map.hasImage(id))map.removeImage(id);
@@ -226,7 +248,8 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  function weatherFocus(on){
   if(on===weatherNumbers)return;weatherNumbers=on;
   showGauges();
-  map.setLayoutProperty('watch-gauges-quiet','visibility',on?'visible':'none');
+  if(!dimmed)map.setLayoutProperty('watch-gauges-quiet','visibility',on?'visible':'none');
+  else dimmed.push(()=>map.setLayoutProperty('watch-gauges-quiet','visibility',weatherNumbers?'visible':'none'));
   map.setPaintProperty('watch-polygons','fill-opacity',on?['case',['==',['get','kind'],'alert'],0,.13]:.13);
  }
  const gaugeImages=new Map();
@@ -327,13 +350,20 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   const {durationMs}=options;
   return (await Promise.all([glide(`${id}-wide`,image?.wide??null,wide,{durationMs}),glide(id,image,appearance,options)])).every(Boolean);
  };
- const fit=(bounds,animate,padding)=>{
+ const fit=(bounds,animate,padding,flat=false)=>{
   const {width,height}=container.getBoundingClientRect();
-  if(!width||!height){pendingBounds={bounds,padding};return;}
+  if(!width||!height){pendingBounds={bounds,padding,flat};return;}
   pendingBounds=null;
+  // Straight down, so the open place sits exactly in the room its card leaves.
+  if(flat){
+   const room={...padding},spare=[['left','right',width],['top','bottom',height]];
+   for(const [a,b,size] of spare)if(room[a]+room[b]>size-80){const by=Math.max(0,size-80)/(room[a]+room[b]);room[a]*=by;room[b]*=by;}
+   map.fitBounds([[bounds[0],bounds[1]],[bounds[2],bounds[3]]],{padding:room,pitch:0,bearing:0,maxZoom:12.5,duration:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?850:0});
+   return;
+  }
   fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:overhead?32:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
  };
- const observer=new ResizeObserver(()=>{map.resize();if(creekIds.length)creekZooms();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding);});observer.observe(container);
+ const observer=new ResizeObserver(()=>{map.resize();if(creekIds.length)creekZooms();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding,pendingBounds.flat);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
  return {set(data){
   if(destroyed)return;inspection.clear();
@@ -346,7 +376,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.getSource('watch-records').setData({...data,features});
  },
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
- focus(bounds,animate=true,padding){if(destroyed)return;map.resize();fit(bounds,animate,padding);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
+ focus(bounds,animate=true,padding,{flat=false}={}){if(destroyed)return;map.resize();fit(bounds,animate,padding,flat);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
@@ -373,7 +403,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   snowfall(image,options){return setPair('command-snowfall',image,{paint:{'raster-opacity':.65,'raster-resampling':'nearest'},strength:()=>.65},options);},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
-  weatherFocus,creeks,rivers,areas,
+  weatherFocus,creeks,rivers,areas,spotlight,
   /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
    *  time to the next. Otherwise the highest number wins where two would overlap. */
   gustPoints(features,{steady=false}={}){

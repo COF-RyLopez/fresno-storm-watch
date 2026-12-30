@@ -62,3 +62,7 @@ test('map tools turn into a row where a column would fill the map',()=>{
  size={width:844,height:390};layout.refresh();
  size={width:1920,height:1080};layout.refresh();
 });
+test('one open alert folds the list away unless the list is asked for',()=>{
+ const base={width:1440,height:900,inspectorOpen:false,attentionCollapsed:false,focused:true};
+ assert.equal(layoutPresentation({...base,pane:'map'}).attention,false);assert.equal(layoutPresentation({...base,pane:'attention'}).attention,true);
+});

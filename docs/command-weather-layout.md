@@ -191,3 +191,15 @@ Ryan asked for "cards that kind of read like ... a weather app for each day", wh
 - **An open day is never a dead end:** All days goes back, and the previous and next days have their own buttons. On a phone the open day is one step in the browser's history, so the phone's own Back closes it too, and Back from one of its alerts returns to it.
 - **Check phones at about 395×667, not only 390×844:** a phone browser's own bars take the rest. At that height the map tools sit in a row and the storm headline steps aside while a forecast is open.
 - A place without the whole day's forecast is left out of that day; when none has it, the card says the amount is not available.
+
+## One alert at a time (2026-12-30)
+
+Ryan, after an alert email landed on the crowded county map: "the views and intent and as simple of alerts as possible without cluttering the map, but driving the focus to what we're calling out". Ryan chose this from a mockup.
+
+- **What opens this way**: every NWS alert and every area to watch, from a tap, the list or a link. Other places keep their panel.
+- **The map** (`spotlight` in `site/lib/watch-terrain-map.js`): looks straight down, frames the place in the room its card leaves, darkens everything outside its outline and hides gauges, dams, other areas and weather. Zones that touch are joined first (`command/src/spotlight-shape.ts`), because cutting them out one by one tears the dark part open.
+- **The card** (`site/lib/focus-card.js`, `command/src/focus-view.ts`): name, whose words they are (Our estimate, NWS forecast, NWS warning), when, and what is in the way. On a burn scar the days are the NWS rating for all hazards in the region, and the card says so; our own estimate by day is under More.
+- **Never hidden behind a button**: a missing or approximate outline, a rating that could not be read, rain that could not be checked.
+- **Weather**: an alert's forecast opens from its card, inside the lit outline. The county map's layer waits meanwhile and comes back at the same time.
+- **Ways out**: Whole county, Next, and the browser's own Back. More opens Details; closing it returns to the card. When an alert ends while it is open, Command says so and shows the county.
+- **On a phone** the map and card take the whole screen. The 3D map gets the card but not the dark surroundings.

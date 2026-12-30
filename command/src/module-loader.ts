@@ -28,6 +28,7 @@ const exportsByModule = {
   "agency-report": ["reportRecipients", "agencyReport", "mailLink", "replyBy", "spotLines"],
   "river-map": ["loadRiverLines", "riverLayer", "riverList", "riverAnswer", "riverGlance"],
   "command-weather-player": ["createForecastPlayback"],
+  "focus-card": ["focusCard", "focusOrder", "focusNext"],
   "day-cards": ["dayCards", "dayMap", "dayLook"],
   "eoc-model": ["current"],
   "gfs-wide": ["createWideWeather"],

@@ -17,11 +17,11 @@ const WARNINGS=new Set(['Flash Flood Warning','Flash Flood Statement','Debris Fl
 const PLACES={
   'burn-scar-garnet-2025':{nws:'sierra',bringIn:[['county','Leads outside cities'],['usfs','Burned land and forest roads'],['pge','Balch Camp and Balch Power House, downhill']],
     roads:['Black Rock, Ross Crossing and McKinley Grove roads cross the scar. Forest Service road records list them as Forest Service maintained.',
-      'Its water reaches a County road at the Kings River bridge on Trimmer Springs Rd.']},
+      'Its water reaches a County road at the Kings River bridge on Trimmer Springs Rd.'],below:'Balch Camp is downhill.',landmarks:[['Balch Camp',[-119.123,36.905]]]},
   'burn-scar-basin-2024':{nws:'sierra',bringIn:[['county','Leads outside cities'],['roads','Trimmer Springs Rd, below the scar'],['usfs','Burned land and forest roads']],
     roads:['Trimmer Springs Rd runs below the scar for about 5 miles west of the Kings River bridge. County street records mark it County maintained.',
       'Creeks to check first: Sycamore Springs Creek (1.4 miles west of the bridge), Lower Rancheria Creek (2.6 miles) and an unnamed creek (1.2 miles).',
-      'These are places where a mapped stream meets the road. No culvert list was checked, so others may be missing.']},
+      'These are places where a mapped stream meets the road. No culvert list was checked, so others may be missing.'],below:'Trimmer Springs Rd runs below the scar.'},
   'burn-scar-salt-2025':{nws:'valley',bringIn:[['county','Leads outside cities']],roads:[]},
 };
 
@@ -147,7 +147,13 @@ export function burnScarAreas({reference,forecast,briefing=null,alerts=[],contex
     const note=[winter>1&&(enough||onSnow)?`Limits assume a fresh burn. This is its ${ordinal(winter)} winter, so the risk may be lower.`:'',
       onSnow?'Rain is also forecast on top of snow in part of the scar. The limits do not count melting snow, which may raise the risk.':''].filter(Boolean).join(' ');
     const contact=([agency,role])=>contactFor(contacts,{agency,role})??[];
-    areas.push({id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
+    const red=reached.length&&(enough||warning)?`${worst?`Worst ${worst.slice(8)}. `:''}Red marks the slopes where forecast rain reaches the USGS limit.`:'';
+    const card={source:warning?'NWS warning':'Our estimate',headline:warning?reason:enough?`Mudslides possible${when}`:`Mudslides possible ${wetDays}`,
+      // A check that failed is said on the card itself, never behind a button.
+      text:[rain?'':'Forecast rain over this scar could not be checked.',red||(warning?'':'Rain is forecast on soaked ground.'),place?.below].filter(Boolean).join(' '),
+      strip:{note:nws?`NWS rating for all hazards in ${NWS_PLACE[place.nws]}`:'The NWS rating could not be read. Check weather.gov/hnx.',
+        cells:nws?nws.words.map((w,i)=>({label:dayName(dates[i]),value:w??'Not given',level:w?NWS_RANK[w]:null})):[]}};
+    areas.push({card,label:scar.name.replace(/ burn scar$/i,''),landmarks:place?.landmarks??[],id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
       short:warning?warning.name:enough?`Mudslide risk${when}`:`Raised risk ${wetDays}`,
       headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:'',(warning||enough)&&raised.length?`Raised ${wetDays} too: rain on soaked ground.`:''].filter(Boolean).join(' '),
       time:warning?now:Math.max(risk?.start??(enough||ours[0]===1?now:Date.parse(`${raised[0]}T12:00:00Z`)),now),point:middle(scar,reached),outline:scar.outline,

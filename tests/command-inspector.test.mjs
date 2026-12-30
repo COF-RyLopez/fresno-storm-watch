@@ -57,3 +57,10 @@ test('the panel is titled with the name of what is open, and a private name leav
  h.inspector.reading({readout:'25 mph'});assert.equal(h.get('reading-back').textContent,'Back to Flood Watch');
  h.inspector.clear();h.inspector.show('place');assert.equal(title(),'Nothing selected');
 });
+test('details stay shut while the focus view says what is open, and open once it no longer does',t=>{
+ const h=setup(t);h.inspector.selection('river:kings-lower');h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,null);
+ h.get('inspector-place').onclick();h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,'place','More was asked for');
+ h.inspector.hide();h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,null);
+ h.inspector.selection('nws:1');assert.equal(h.inspector.panel,'place');h.inspector.selection('nws:1');h.get('evidence-close').onclick();
+ h.inspector.selection('nws:1');assert.equal(h.inspector.panel,null);
+});
