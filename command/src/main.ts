@@ -11,6 +11,7 @@ import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
+import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
 import { createCommandStatus } from "./status";
 import { createCommandFocus, bindFocusInput } from "./focus";
@@ -122,7 +123,6 @@ let powerNetworkPreference = false,
   powerNetworkError = "",
   powerNetworkLoading: Promise<void> | undefined,
   powerLines: any = null, powerLinesVersion = 0, powerLinesFor: [any, string | null] | null = null;
-let cameraView: { id: string; stop: () => void } | undefined;
 // Pump readiness checks (owner backup confirmations and follow-up assignments) can be turned off per browser,
 // for a county that does not run that workflow. On by default; power, rainfall and drainage traces are unaffected.
 const PUMP_READINESS_KEY = "frog-pump-readiness";
@@ -990,6 +990,11 @@ function bringInSections(area: WatchArea) {
   if (!bringIn.length) return [el("p", areaContactsFailed ? "The list of who to bring in could not be loaded." : "Loading who to bring in…", "quality")];
   return [areaRows("Bring in now", bringIn), ...(cities.length ? [areaRows("Cities affected", cities)] : []), ...(note ? [el("p", note, "area-note")] : [])];
 }
+/** Cameras worth opening for an area or a creek, chosen by hand in camera-watchlist.json. */
+function camerasFor(area: WatchArea | undefined, c: Concern) {
+  const places = feeds.reference.find(r => r.id === "cameras")?.cameraPlaces;
+  return places?.[area?.key ?? ""] ?? places?.[c.id] ?? [];
+}
 const insideSection = (inside: WatchArea[]) => areaRows("Where it matters most", inside.map(a => ({ id: a.id, name: a.name, role: a.reason })));
 const OWNERS_TITLE = "Who owns, who runs, who leads";
 /** Owner, operator and emergency lead are three different jobs, so each keeps its own words. */
@@ -1006,13 +1011,14 @@ function ownersFold(who: WhoToCall, open: boolean) {
   return fold;
 }
 let evidenceId = "";
+const cameraPanel = createCameraPanel({ tools: referenceTools, select });
 const cityPanel = createCityPanel({ tools: cityTools, feeds: () => feeds, select, notify,
   changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
   const c = current();
-  if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
   inspector.selection(c?.id??null);
   if (!c) {
+    cameraPanel.clear();
     lastEvidence = "";
     inspector.name("");
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
@@ -1021,12 +1027,14 @@ function renderEvidence() {
   const area = areaFor(c), known = riverGlance(c);
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
     ? areas.filter(a => model.advisoryMatches(c, { geometry: { type: "Point", coordinates: a.point } })) : [];
+  const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,
+    cameras,
     c.revision,
     c.change,
     c.quality,
@@ -1081,7 +1089,7 @@ function renderEvidence() {
       table.append(row);
     }
     out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
-      ...(area ? bringInSections(area) : []), ...(inside.length ? [insideSection(inside)] : []),
+      ...(area ? bringInSections(area) : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
       ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
       ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
@@ -1123,7 +1131,8 @@ function renderEvidence() {
     out.append(guidance);
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
-  if (c.camera) out.append(cameraSection(c));
+  // Quiet water keeps its cameras behind a title: nothing loads until it is opened.
+  if (pictures && !area && c.kind !== "camera") put("Cameras nearby", pictures);
   const trend = c.releaseTrend && releaseTrendSection(c.releaseTrend, date);
   if (trend && !glance) out.append(trend);
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
@@ -1286,71 +1295,6 @@ function renderEvidence() {
     if (e.source && /^https?:\/\//.test(e.source))
       details.append(link(e.label + " source", e.source));
   out.append(details);
-}
-/** Caltrans still image (fetched, so the file time can be shown) and on-demand video. Refreshes only while shown. */
-function cameraSection(c: Concern) {
-  cameraView?.stop();
-  const cam = c.camera!, section = el("section", undefined, "camera-evidence");
-  section.append(el("h3", "Camera image"));
-  const img = el("img") as HTMLImageElement;
-  img.alt = `Caltrans highway camera: ${c.name}. Read the on-image timestamp; river visibility is unverified.`;
-  img.hidden = true;
-  const freshness = el("p", cam.usable ? "Loading the latest still image…" : `Media withheld · ${c.change}`, "quality");
-  const fileTime = el("p", "", "when");
-  const video = document.createElement("video");
-  video.controls = true; video.playsInline = true; video.hidden = true;
-  const videoStatus = el("p", "Video is on demand", "when");
-  let objectUrl = "", timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined,
-    image: { modified: number | null; loaded: number; error: string | null } | null = null, stopped = false, player: any;
-  const maxAge = Math.max(300_000, (cam.intervalMs || 60_000) * 3);
-  const paint = (tools: any) => {
-    const age = tools.cameraImageFreshness(image, Date.now(), maxAge);
-    freshness.textContent = age.label;
-    fileTime.textContent = image ? `Image file time ${image.modified ? date(image.modified) : "not supplied"} · loaded ${date(image.loaded)}` : "";
-  };
-  const refresh = async () => {
-    clearTimeout(timer);
-    if (stopped || !cam.usable || !cam.imageUrl) return;
-    const tools = await referenceTools;
-    if (document.hidden) { timer = setTimeout(refresh, 60_000); return; }
-    controller?.abort(); controller = new AbortController();
-    try {
-      const r = await fetch(cam.imageUrl, { credentials: "omit", cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) });
-      if (!r.ok) throw Error(`Image HTTP ${r.status}`);
-      if (!r.headers.get("content-type")?.startsWith("image/")) throw Error("Publisher did not return an image");
-      const url = URL.createObjectURL(await r.blob());
-      if (stopped) { URL.revokeObjectURL(url); return; }
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      objectUrl = url; img.src = url; img.hidden = false;
-      const modified = Date.parse(r.headers.get("last-modified") || "");
-      image = { modified: Number.isFinite(modified) ? modified : null, loaded: Date.now(), error: null };
-    } catch (e: any) {
-      if (stopped || e?.name === "AbortError") return;
-      image = { ...(image || { modified: null, loaded: Date.now() }), error: e?.message || "Image unavailable" };
-    }
-    paint(tools);
-    timer = setTimeout(refresh, Math.max(60_000, cam.intervalMs || 0));
-  };
-  const actions = el("div", undefined, "actions");
-  const refreshButton = button("Refresh image", () => void refresh());
-  refreshButton.disabled = !cam.usable || !cam.imageUrl;
-  const playButton = button("Play video", async () => {
-    const tools = await referenceTools;
-    player ??= tools.createCameraVideo(video, (message: string, active: boolean) => {
-      videoStatus.textContent = message; playButton.textContent = active ? "Stop video" : "Play video";
-    });
-    if (player.active) player.stop("Video stopped · still-image view");
-    else void player.play(cam.videoUrl);
-  });
-  playButton.disabled = !cam.usable || !cam.videoUrl;
-  actions.append(refreshButton, playButton);
-  section.append(img, freshness, fileTime, video, videoStatus, actions);
-  cameraView = { id: c.id, stop: () => {
-    stopped = true; clearTimeout(timer); controller?.abort(); player?.stop("Video stopped");
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-  } };
-  void refresh();
-  return section;
 }
 function renderCoverage() {
   const target = $("coverage-list");

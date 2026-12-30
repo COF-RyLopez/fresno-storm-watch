@@ -31,7 +31,7 @@ import { contextRecords } from "./command-context.js";
 import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
 import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, loadRidgeCameras, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -492,6 +492,8 @@ export function createCommandFeeds({
     mapContext,
     cameraWatchlist,
     cameraCatalog = null,
+    cameraErrors = { road: null, ridge: null },
+    ridgeList = null,
     dwrCatalog,
     dwrData = null,
     dwrChecked = null,
@@ -770,13 +772,22 @@ export function createCommandFeeds({
           const r = await fetchImpl(CAMERA_FEED, { credentials: "omit", cache: "no-store", priority: "low", signal: AbortSignal.timeout(25000) });
           if (!r.ok) throw Error(`Caltrans HTTP ${r.status}`);
           cameraCatalog = { ...(await r.json()), checkedAt: Date.now() };
-          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, null);
+          cameraErrors.road = null;
         } catch (error) {
-          const message = error.name === "TimeoutError" ? "Camera catalog request timed out" : error.message || "Camera catalog unavailable";
-          // Keep the last catalog's places; availability turns to "check failed" and media links are withheld.
-          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, message);
-          throw Error(message);
-        }
+          // Keep the last list's places; availability turns to "check failed" and pictures are withheld.
+          cameraErrors.road = error.name === "TimeoutError" ? "Camera list request timed out" : error.message || "Camera list unavailable";
+          throw Error(cameraErrors.road);
+        } finally { publishCameras(); }
+      }),
+      job("ALERTCalifornia cameras", async () => {
+        cameraWatchlist ??= await read("camera-watchlist.json");
+        try {
+          ridgeList = await loadRidgeCameras(cameraWatchlist, fetchImpl);
+          cameraErrors.ridge = null;
+        } catch (error) {
+          cameraErrors.ridge = error.name === "TimeoutError" ? "Camera list request timed out" : error.message || "Camera list unavailable";
+          throw Error(cameraErrors.ridge);
+        } finally { publishCameras(); }
       }),
       job("DWR flood-fight supplies", async () => {
         dwrCatalog ??= await read("dwr-flood-fight.json", "low");
@@ -866,6 +877,9 @@ export function createCommandFeeds({
       }));
       publishCare();
     });
+  }
+  function publishCameras() {
+    if (alive) sources.cameras = cameraConcerns(cameraWatchlist, { catalog: cameraCatalog, catalogError: cameraErrors.road, ridge: ridgeList, ridgeError: cameraErrors.ridge });
   }
   function publishCare() {
       sources.care = care.map((r) => {

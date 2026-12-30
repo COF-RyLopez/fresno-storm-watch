@@ -44,6 +44,8 @@ assert.equal(watch.stations.length,14);
 assert.equal(new Set(watch.stations.map(s=>s.id)).size,14);
 for(const s of watch.stations)assert(/^[A-Z0-9]{5}$/.test(s.id)&&s.longitude>=-125&&s.longitude<=-114&&s.latitude>=32&&s.latitude<=43&&s.note,'Invalid watchpoint metadata');
 const cameras=await siteJson('camera-watchlist.json');
+const ridgeStreams=cameras.ridge.sites.flatMap(s=>s.cameras.map(c=>c.stream));
+assert(ridgeStreams.every(s=>/^Axis-[A-Za-z0-9]+$/.test(s))&&new Set(ridgeStreams).size===ridgeStreams.length,'Ridge camera streams must be unique and well formed');
 assert.equal(cameras.cameras.length,8);assert.equal(new Set(cameras.cameras.map(c=>c.id)).size,8);
 const reservoirSettings=await siteJson('reservoir-watchlist.json');
 assert.deepEqual(reservoirSettings.stations.map(s=>s.id),['MIL','PNF']);
@@ -74,7 +76,7 @@ assert.equal(createHash('sha256').update(player).digest('hex'),'0c4f60fc126ef62d
 for(const [file,sha] of Object.entries({'three.module.js':'104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341','three.core.js':'613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578',
   'addons/OrbitControls.js':'55875ffbc8b86ba31badcb83e0d0fc5395c13b092c710185d9143ddbc0294fe8','addons/Sky.js':'2323f0c9e87781f08226052db60f31b3c1bb76c78589fe056dbbb67cb1c5c424'}))
   assert.equal(createHash('sha256').update(await readFile(new URL('site/vendor/three-0.187.0/'+file,root))).digest('hex'),sha,'Pinned three.js changed: '+file);
-console.log('Syntax, county geometry, fourteen river watchpoints, eight cameras, two reservoir contracts/snapshot, pinned player integrity, page links and public config checks passed.');
+console.log('Syntax, county geometry, fourteen river watchpoints, eight checked highway cameras, the ridge camera list, two reservoir contracts/snapshot, pinned player integrity, page links and public config checks passed.');
 
 const comparisonSites=uniqueComparisonPoints(comparisonAreas(areaSettings.areas,areaConcerns.areas,windSettings.sites,watch.stations));
 assert.equal(comparisonSites.length,8);

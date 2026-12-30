@@ -58,17 +58,6 @@ export function cameraAvailability(camera, feedError = null, now = Date.now(), s
   return { usable:true, label:'Publisher reports in service', reason:'' };
 }
 
-/** @param {object|null} image @param {number} now @param {number} maxAgeMs @returns {object} File modification is only a freshness proxy. */
-export function cameraImageFreshness(image, now = Date.now(), maxAgeMs = 300_000) {
-  if (!image) return { tone:'unknown', label:'No image loaded' };
-  if (image.error) return { tone:'gap', label:'Image update failed · previous image may be old' };
-  if (now-image.loaded > maxAgeMs) return { tone:'gap', label:'Image check overdue' };
-  if (!Number.isFinite(image.modified) || image.modified <= 0) return { tone:'unknown', label:'Image time unknown' };
-  if (image.modified > now+60_000) return { tone:'unknown', label:'Image file time is in the future · verify source' };
-  if (now-image.modified > maxAgeMs) return { tone:'gap', label:'Image file is old · do not assume current conditions' };
-  return { tone:'current', label:'Recent image file · capture time unverified' };
-}
-
 /** Distance in km from [lon,lat] to the nearest point of a polyline; equirectangular, fine at county scale. */
 function kmToLine(p,line){
   const k=Math.cos(p[1]*Math.PI/180),xy=([lon,lat])=>[(lon-p[0])*111.32*k,(lat-p[1])*110.57];
