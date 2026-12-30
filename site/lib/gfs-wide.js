@@ -79,7 +79,7 @@ async function wideImage(values,grid,local,paint,live){
  if(live)return {picture:await createImageBitmap(image),coordinates:plan.coordinates,prepare:async()=>({blob:await encode()})};
  return {blob:await encode(),coordinates:plan.coordinates};
 }
-/** What the gliding picture needs to thin out as fadeLocal does; the faded file itself is made only if a tilted map asks. */
+/** What the gliding picture needs to thin out as fadeLocal does; the faded file itself is made only for the plain stepping picture. */
 const localEdge=(image,local)=>({...image,local,fade:FADE,prepare:async()=>image.blob?{blob:(await fadeLocal(image,local)).blob}:{}});
 /** Fade a local image out over the edge of its own area, matching paintWide. */
 export async function fadeLocal(image,local){

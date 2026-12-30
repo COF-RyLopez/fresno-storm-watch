@@ -13,6 +13,7 @@ import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
 import {weatherBubble} from './weather-bubble.js';
 import {createWeatherRaster,layerIds,weatherLayerBefore} from './weather-raster.js';
 import {createWeatherGlide} from './weather-glide.js';
+import {addWeatherShelf,keepGround} from './weather-ground.js';
 let protocol;
 /** Lazy focused map. Only in-memory authorized display features enter this renderer. */
 /** @param {import("../../command/src/module-contracts.ts").TerrainOptions} options */
@@ -207,7 +208,8 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
- const weatherBefore=style.layers.find(l=>l.type==='line'||l.type==='symbol')?.id;
+ const weatherBefore=addWeatherShelf(map,style.layers.find(l=>l.type==='line'||l.type==='symbol')?.id);
+ const withoutRepaint=keepGround(map,['command-snow-points','command-gust-points']);
  let radarLayer;
  let cloudTopLayer;
  let cloudMetadata;
@@ -322,8 +324,8 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
-  /** True while pictures can glide from one time to the next: seen from above. */
-  glides(){return !destroyed&&map.getPitch()<1&&![...glides.values()].some(g=>g.broken);},
+  /** True while pictures can glide from one time to the next. */
+  glides(){return !destroyed&&![...glides.values()].some(g=>g.broken);},
   /** Finish any move in hand, so a pause rests on a published time. */
   settleWeather(){for(const g of glides.values())g.settle();},
   regionalRadar(image,options){return glide('watch-regional-radar',image,{paint:{'raster-opacity':.65},strength:()=>.65},options);},
@@ -353,7 +355,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
    map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
    const id=`bubble-${p.color}-${p.unit}-${p.label}-${p.place??''}`;
-   if(!map.hasImage(id))map.addImage(id,weatherBubble(p),{pixelRatio:2});
+   if(!map.hasImage(id))withoutRepaint(()=>map.addImage(id,weatherBubble(p),{pixelRatio:2}));
    return {...f,properties:{...p,bubbleIcon:id,rank:(held?.has(p.place)?-1000:0)-(p.value??0)}};
   })});},
   cloud(image){setImage('watch-goes-clouds',image,{'raster-opacity':.63,'raster-contrast':.48});},

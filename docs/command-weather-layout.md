@@ -25,13 +25,15 @@ Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's
 
 Ryan: the weather animations are "really clunky looking" and do not feel "very smooth like other weather apps make it look". Each time used to hold for 1.8 seconds and then fade to the next, the wind was drawn as 4 mile squares, and the place labels changed from one time to the next.
 
-- **Play has no stops** on the flat map: rain and snow take 1.3 seconds per six hours, wind 0.7 seconds an hour, radar 0.45 seconds a scan, clouds 1.4 seconds an hour. It still ends at the last published time and never loops.
+- **Play has no stops**, flat or tilted: rain and snow take 1.3 seconds per six hours, wind 0.7 seconds an hour, radar 0.45 seconds a scan, clouds 1.4 seconds an hour. It still ends at the last published time and never loops.
 - **Rain, wind and snow slide.** Each class edge moves from where one forecast has it to where the next one does (`site/lib/weather-field.js`, drawn by `weather-glide-layer.js`). On a published time the rain and snow edges are the published ones, apart from thinning the picture to half its pixels. Wind edges are smoothed between neighbouring grid cells. Classes and colours are unchanged; their edges are slightly soft.
 - **Radar only fades** from one scan to the next. Those are observations, so no echo is moved or invented between them.
 - **Words and numbers always belong to a published time.** The time, the lit bar and the numbers on places change together, halfway between two times. In between, the colour under a number can differ from it. No in-between amount is ever written. Clouds name both hours while they blend.
 - **Pause lands on a published time**, within about a quarter of a second.
 - **Labels hold still.** While playing, places already labelled keep their spot; paused, the highest number wins again where two would overlap.
-- **Still steps:** the tilted map and the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
+- **Tilted too (2026-12-30).** Ryan: "they seem jumpy still". The tilted map used to fall back to stepping pictures of square cells. Now MapLibre lays the same gliding picture over the terrain (`renderToTerrainTile` in `weather-glide-layer.js`).
+- **The ground is not repainted for a number.** MapLibre repainted all land, roads and water each time the place numbers changed, a hitch on every step, flat or tilted. `site/lib/weather-ground.js` stops that and keeps the weather's picture apart from the ground's, so only the weather is redrawn. It uses parts of MapLibre that are not public; a test checks they still exist after an upgrade.
+- **Still steps:** the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
 - **Not measured:** frame rate on a real phone. The checks ran on software graphics.
 
 ## Creeks (2026-12-29)
