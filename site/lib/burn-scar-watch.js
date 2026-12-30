@@ -1,6 +1,7 @@
 /** Decide which burn scars need watching now, and the few words each one needs. Pure: no map, no page.
  *  A scar appears by itself when an NWS warning covers it or forecast rain reaches the USGS limit in enough of its drainages. */
 
+import {advisoryMatches} from './command-model.js';
 import {contactFor} from './watch-areas.js';
 
 /** Our own choice, not a USGS or NWS rule: fewer drainages than this comes and goes between hourly model runs. */
@@ -59,10 +60,10 @@ const inRing=([x,y],ring)=>{let inside=false;
 const polygons=g=>g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:[];
 const covers=(geometry,point)=>polygons(geometry).some(([outer,...holes])=>inRing(point,outer)&&!holes.some(hole=>inRing(point,hole)));
 
-/** The warning in effect that covers any rated drainage of this scar. @param {any} scar @param {any[]} alerts Command's alert records */
+/** The warning in effect that covers any part of this scar, or a rated drainage just outside its edge. @param {any} scar @param {any[]} alerts Command's alert records */
 export function warningFor(scar,alerts,now){
   const running=a=>a.alertTiming?.end==null||new Date(a.alertTiming.end).getTime()>now;
-  return alerts.find(a=>a.kind==='alert'&&WARNINGS.has(a.name)&&running(a)&&scar.drainages.some(d=>a.features.some(f=>covers(f.geometry,d.point))))??null;
+  return alerts.find(a=>a.kind==='alert'&&WARNINGS.has(a.name)&&running(a)&&(advisoryMatches(a,{geometry:scar.outline})||scar.drainages.some(d=>a.features.some(f=>covers(f.geometry,d.point)))))??null;
 }
 
 /** The record a tap opens: the fire's own entry among the burn perimeters, or a plain one made here when those did not load.

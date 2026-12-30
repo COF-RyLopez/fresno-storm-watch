@@ -4,6 +4,8 @@
 import {creekLevel,cardFrame,CREEK_COLORS,CARD_SCALE} from './creek-map.js';
 import {riverLevel,riverList} from './river-map.js';
 import {shortTime} from './weather-answers.js';
+import {advisoryMatches} from './command-model.js';
+import {countyGeometry} from './model.js';
 
 /** @typedef {{name:string,short:string,role:string,phone:string|null,afterHours?:string|null,asks?:string[],spot?:Spot|null}} Contact */
 /** The place an agency looks after, and the forecast point nearest it when that is not the area's own.
@@ -102,6 +104,32 @@ export function watchAreas({gauges,reservoirs,settings,contacts},now=Date.now())
  const seen=new Set();
  return /** @type {WatchArea[]} */(found.filter(a=>!seen.has(a.id)&&seen.add(a.id)).map(a=>({...a,who:whoToCall(contacts,a.id)??{bringIn:[],cities:[],note:null,owners:[],lead:'',sources:[]}})));
 }
+/** An area's edge: its own shape, or its watershed. Creeks that share a record share one edge, around the land above and between them.
+ *  Null when it has none (a lake) or the watersheds have not loaded. @param {any} area @param {any} [shapes] loadCreekShapes() */
+export function areaShape(area,shapes=null){
+ const own=kind=>shapes?.features.find(f=>f.properties.kind===kind&&(f.properties.creek===area.outline||f.properties.creeks?.includes(area.outline)))?.geometry;
+ return area.outline?.type?area.outline:area.outline?own('area')??own('watershed')??null:null;
+}
+const usable=geometry=>{try{countyGeometry(geometry);return true;}catch{return false;}};
+const FLOODING=/flood|rain|debris/i;
+const names=list=>list.length<2?list.join(''):`${list.slice(0,-1).join(', ')} and ${list.at(-1)}`;
+/** Flood alerts in effect or ahead for some places, tested against whole shapes: a warning can cross an edge and miss every point.
+ *  An alert that nobody can say is elsewhere, because it or a place has no usable shape, is kept with an empty `reaches`: it must be named,
+ *  never dropped. `note` says how sure the match is.
+ *  @param {any[]} alerts @param {{name:string,shape?:any,at?:[number,number]}[]} places a `shape` of null is one that is missing
+ *  @returns {(any&{reaches:string[],note:string})[]} */
+export function alertsFor(alerts,places,now=Date.now()){
+ const missing=places.some(p=>'shape' in p&&!usable(p.shape));
+ return alerts.flatMap(a=>{
+  if(a.kind!=='alert'||!FLOODING.test(a.name)||a.alertTiming?.end!=null&&a.alertTiming.end<=now)return [];
+  const hits=geometry=>advisoryMatches(a,{geometry});
+  const reaches=[...new Set(places.filter(p=>p.shape&&hits(p.shape)||p.at&&hits({type:'Point',coordinates:p.at})).map(p=>p.name))];
+  if(!reaches.length)return missing||!a.features?.length||!a.features.every(f=>usable(f.geometry))?[{...a,reaches,note:`We could not tell if it covers ${places[0].name}. Check weather.gov.`}]:[];
+  // A watch sent for whole forecast zones has no shape of its own.
+  const zones=a.ownOutline===false&&a.alertZones?.some(z=>/^[A-Z]{2}Z/.test(z));
+  return [{...a,reaches,note:zones?'Approximate, by forecast zone.':`Its mapped area reaches ${names(reaches)}.`}];
+ });
+}
 /** Map pictures for the areas: a card at each place, and the watershed's edge where one is on file. `shapes` is loadCreekShapes().
  *  The open area needs no card: the panel beside the map says the same, and more.
  * @param {WatchArea[]} areas @param {any} [shapes] @param {string|null} [open] */
@@ -109,10 +137,8 @@ export function areaLayer(areas,shapes=null,open=null){
  return {cards:areas.filter(a=>a.id!==open).map((a,rank)=>({type:'Feature',geometry:{type:'Point',coordinates:a.point},
    properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.name,line:a.short,state:a.state},east:a.point[0]>-119.4}})),
   fills:areas.filter(a=>a.id===open).flatMap(a=>(a.fills??[]).map(coordinates=>({type:'Feature',geometry:{type:'Polygon',coordinates},properties:{id:a.id}}))),
-  outlines:areas.flatMap(a=>{const own=kind=>shapes?.features.find(f=>f.properties.kind===kind&&(f.properties.creek===a.outline||f.properties.creeks?.includes(a.outline)));
-   // Creeks that share a record share one edge, around the land above and between them.
-   const shape=a.outline&&(a.outline.type?{geometry:a.outline}:own('area')??own('watershed'));
-   return shape?[{type:'Feature',geometry:shape.geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
+  outlines:areas.flatMap(a=>{const geometry=areaShape(a,shapes);
+   return geometry?[{type:'Feature',geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
 }
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 /** The place's name over one short reason, in the frame every level card uses. */

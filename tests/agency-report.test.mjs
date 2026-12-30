@@ -64,3 +64,8 @@ test('a slip in the hand-kept requests is refused',()=>{
  const broken=change=>{const d=structuredClone(contacts);change(d);assert.throws(()=>validateWaterContacts(d),/invalid/);};
  broken(d=>{d.agencies.dwr.asks=[''];});broken(d=>{delete d.contactAsk;});broken(d=>{d.agencies.corps.spot.at=[36.8,-119.3];});broken(d=>{d.areas['los-gatos'].bringIn.find(b=>b.spot).spot.gauge='nope';});broken(d=>{d.areas['los-gatos'].bringIn[0].asks=[];});
 });
+test('an alert says how sure its match is, and each city is known by its record',()=>{
+ const a={name:'Flash Flood Warning',alertTiming:{end:now+2*H},note:'We could not tell.'},{body}=write({alerts:[a,{...a,name:'Old Warning',alertTiming:{end:now-H}}]});
+ assert.ok(body.includes('- NWS Flash Flood Warning: Now until 8:48 AM. We could not tell.'));assert.doesNotMatch(body,/Old Warning/);
+ assert.deepEqual(reportRecipients(area,contacts).map(p=>p.city),['city:0614274',null,null,'city:0636084']);
+});

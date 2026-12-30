@@ -4,7 +4,7 @@ A burn scar appears in Command by itself, and only when it matters. There is no 
 It uses the shared cards, list and panel in `docs/watch-areas.md`.
 
 **When a scar appears**
-- A Flash Flood Warning (or Flash Flood Statement, or Debris Flow Warning) covers one of its rated drainages, or
+- A Flash Flood Warning (or Flash Flood Statement, or Debris Flow Warning) covers any part of it (one with no map area yet cannot raise a scar, but it is listed by itself and named in every report), or
 - the forecast reaches the USGS limit in at least 5% of its rated drainages.
 
 The 5% is our own choice, not a USGS or NWS rule. A handful of drainages comes and goes between hourly model runs. The first test, on

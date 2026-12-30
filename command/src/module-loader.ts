@@ -21,7 +21,7 @@ const exportsByModule = {
   "city-model": ["cityRows", "cityPostRows", "citySandbagRow", "cityBriefing", "cityWeather", "loadCityWeather", "citiesFor", "facebookPage", "facebookEmbed"],
   "city-sheet": ["citySheet", "sheetFile", "loadMeasuredRain"],
   "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
-  "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer", "orderAreas"],
+  "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer", "areaShape", "alertsFor", "orderAreas"],
   "burn-scar-watch": ["burnScarAreas"],
   "agency-sheet": ["agencySheet", "agencyFile"],
   "report-picture": ["drawWeatherMap", "drawBars", "drawLevel", "inchText", "loadReportWeather", "loadSpotRain", "agencyPicture", "levelSeries", "scarHours"],

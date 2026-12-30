@@ -3,9 +3,9 @@ import type { Picture } from "./city-pdf";
 import type { Sheet } from "../../site/lib/city-sheet.js";
 import type { Spot, WatchArea } from "../../site/lib/watch-areas.js";
 
-export interface ReportAgency { name: string; short: string; role: string; asks: string[]; spot: Spot | null }
+export interface ReportAgency { name: string; short: string; role: string; asks: string[]; spot: Spot | null; city: string | null }
 export type Seeing = { lines: string[]; level: any; title: string; strip(writer: typeof import("./city-pdf")): Picture[]; picture(asks: string[], by: string): { canvas: HTMLCanvasElement; words: string } };
-interface ReportInput { area: WatchArea; contacts: any; alerts: any[]; alertsMissing: boolean; seeing(now: number): (to: ReportAgency, signal: AbortSignal) => Promise<Seeing> }
+interface ReportInput { area: WatchArea; contacts: any; alertsFor(to: ReportAgency, now: number): any[]; alertsMissing: boolean; seeing(now: number): (to: ReportAgency, signal: AbortSignal) => Promise<Seeing> }
 type Calcite = HTMLElement & Record<string, any>;
 
 /** One email per agency, led by what the EOC needs from it, written from the area's panel. Nothing is sent or stored here: the reader's own mail app opens
@@ -84,7 +84,7 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
   });
 
   return {
-    async open({ area, contacts, alerts, alertsMissing, seeing }: ReportInput) {
+    async open({ area, contacts, alertsFor, alertsMissing, seeing }: ReportInput) {
       const mine = ++opening;
       let lib;
       try { lib = await moduleAt("agency-report"); } catch { notify("The report could not be loaded. Try again in a moment."); return; }
@@ -107,14 +107,14 @@ export function createAgencyReports({ moduleAt, host, notify }: { moduleAt: Modu
       redo = () => void load();
       sheet = async rain => {
         // Everything is read at once, so an agency picked while the file is being made cannot mix with this one.
-        const [person, asks, due, name, seen] = [to, asked(), by, from, found], words = await moduleAt("agency-sheet");
-        return { page: words.agencySheet({ area, to: person, asks, by: due, from: name, lines: seen?.lines ?? [], level: seen?.level, title: seen?.title, rain, alerts, alertsMissing, contacts, href: location.href }, now),
+        const [person, asks, due, name, seen, warned] = [to, asked(), by, from, found, alertsFor(to, now)], words = await moduleAt("agency-sheet");
+        return { page: words.agencySheet({ area, to: person, asks, by: due, from: name, lines: seen?.lines ?? [], level: seen?.level, title: seen?.title, rain, alerts: warned, alertsMissing, contacts, href: location.href }, now),
           file: words.agencyFile(area, person, now), strip: seen?.strip ?? null };
       };
       function write() {
         // The picture carries the asks too: hide the old one at once, and draw again when the typing stops.
         if (found) { noPicture("Drawing the weather picture…"); clearTimeout(later); later = setTimeout(paint, 350); }
-        draft = lib!.agencyReport({ area, to, asks: asked(), by, lines: found?.lines ?? [], from, alerts, alertsMissing, contacts, href: location.href }, now);
+        draft = lib!.agencyReport({ area, to, asks: asked(), by, lines: found?.lines ?? [], from, alerts: alertsFor(to, now), alertsMissing, contacts, href: location.href }, now);
         copy.textContent = "Copy report";
         text.textContent = `Subject: ${draft.subject}\n\n${draft.body}`;
         const url = lib!.mailLink(draft);

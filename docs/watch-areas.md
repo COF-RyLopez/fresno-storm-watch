@@ -17,7 +17,7 @@ An old reading, an expired forecast, a forecast that does not fit its own gauge 
 - **Map**: a card with the name and one short reason, and the edge of its watershed. Creeks and Rivers draw their own card for the same place, so ours steps aside there. The open area has no card, because its panel is beside the map. Standard map only, not the 3D one.
 - **Needs attention**: "Areas to watch" comes first, flood stages before action stages, then the soonest. The same record is not listed again further down.
 - **The area's panel**: why, Bring in now, Cities affected, Cameras (`docs/live-cameras.md`), and anything nobody could find out. **Write agency reports** makes an email for each of them (`docs/agency-reports.md`). Everything else is folded.
-- **A storm alert's panel**: "Where it matters most" links to the areas inside the alert's outline. Flood alerts only.
+- **A storm alert's panel**: "Where it matters most" links to the areas any part of the alert's outline touches. Flood alerts only.
 
 Any creek or river with known owners also has "Who owns, who runs, who leads" folded in its panel, all year.
 

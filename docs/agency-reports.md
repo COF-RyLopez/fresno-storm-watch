@@ -12,6 +12,9 @@ An area to watch (`docs/watch-areas.md`) has a **Write agency reports** button i
 - **The numbers and the "As of" time are from when the window was opened.** They do not change while it is open. The link shows the latest.
 - **The link opens the area** (`#/watch?place=…`) and carries nothing else from the page address.
 - A burn scar report says the mudslide risk is our own check of forecast rain, not an official forecast or a warning.
+- **Alerts are tested against whole shapes, never one point.** A report names every flood alert that touches the area's outline, the agency's place, or any part of the city it goes to. A warning can cross an edge and miss every point (found 2026-12-30).
+- **An alert that cannot be placed is named**, with "We could not tell if it covers…", never left out. That happens when it has no outline yet, when the area's or city's outline has not loaded, and for a lake, which has only a point.
+- **Each alert says how sure the match is**: "Its mapped area reaches…" with the place names, or "Approximate, by forecast zone" for a watch sent to whole zones.
 - A failed NWS alert check is said in the email, never read as "no alerts".
 - A mail link over 2,000 characters can be cut off by mail apps on Windows, so a longer report is copy only. The usual ones are under 1,800.
 
