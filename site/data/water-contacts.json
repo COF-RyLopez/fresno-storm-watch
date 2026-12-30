@@ -1,0 +1,363 @@
+{
+ "version": 1,
+ "checked": "2026-12-30",
+ "scope": "Who owns, runs and leads on the water Command watches. Kept by hand from published sources: agency names and published office numbers only, never staff contacts. When someone new takes over a dam, canal or levee, change it here.",
+ "leadOrder": "In a flood the agency that maintains the levee leads. Where nobody does, the city leads inside city limits and the County outside them. Requests then go to the County, the state Department of Water Resources, and through it the Army Corps of Engineers.",
+ "leadSource": {
+  "label": "State flood emergency guidelines (1997)",
+  "url": "https://www.caloes.ca.gov/wp-content/uploads/Preparedness/Documents/01-FEAT-GuidelinesforCoodinatingFloodEmergencyOperationsFEAT-doc.pdf"
+ },
+ "agencies": {
+  "county": {
+   "name": "Fresno County OES",
+   "short": "County",
+   "phone": "(559) 600-4065",
+   "afterHours": "(559) 600-4055"
+  },
+  "coalinga": {
+   "name": "City of Coalinga",
+   "short": "Coalinga"
+  },
+  "mendota": {
+   "name": "City of Mendota",
+   "short": "Mendota"
+  },
+  "dwr": {
+   "name": "State Department of Water Resources",
+   "short": "State DWR"
+  },
+  "corps": {
+   "name": "Army Corps of Engineers",
+   "short": "Army Corps",
+   "phone": "(916) 557-5250"
+  },
+  "reclamation": {
+   "name": "US Bureau of Reclamation",
+   "short": "Reclamation"
+  },
+  "krcd": {
+   "name": "Kings River Conservation District",
+   "short": "Kings River district",
+   "phone": "(559) 237-5567"
+  },
+  "lsjld": {
+   "name": "Lower San Joaquin Levee District",
+   "short": "Levee district",
+   "phone": "(559) 400-2077"
+  },
+  "jid": {
+   "name": "James Irrigation District",
+   "short": "James Irrigation"
+  }
+ },
+ "areas": {
+  "los-gatos": {
+   "bringIn": [
+    {
+     "agency": "coalinga",
+     "role": "Leads inside the city"
+    },
+    {
+     "agency": "county",
+     "role": "Leads outside the city"
+    },
+    {
+     "agency": "dwr",
+     "role": "Runs the aqueduct and basin where the creek ends"
+    }
+   ],
+   "cities": [
+    {
+     "geoid": "0614274",
+     "name": "Coalinga",
+     "role": "The creek passes the city"
+    },
+    {
+     "geoid": "0636084",
+     "name": "Huron",
+     "role": "Downstream, near where the creek ends"
+    }
+   ],
+   "note": "About 4.6 miles of levee at Coalinga have no listed owner. Who keeps the creek channel clear was not found.",
+   "owners": [
+    {
+     "what": "California Aqueduct and the basin near Huron",
+     "owns": "State and US Bureau of Reclamation, jointly",
+     "runs": "State Department of Water Resources"
+    },
+    {
+     "what": "Levees at Coalinga (Fresno County Levees 29, 57, 59 and 61)",
+     "owns": "Not listed",
+     "runs": "Not listed"
+    },
+    {
+     "what": "Interstate 5 and state highway crossings",
+     "owns": "Caltrans",
+     "runs": "Caltrans"
+    }
+   ],
+   "sources": [
+    "nld",
+    "plan",
+    "aqueduct"
+   ]
+  },
+  "panoche": {
+   "bringIn": [
+    {
+     "agency": "county",
+     "role": "Leads outside the city"
+    },
+    {
+     "agency": "mendota",
+     "role": "Leads inside the city"
+    },
+    {
+     "agency": "dwr",
+     "role": "Runs the aqueduct the creek crosses"
+    }
+   ],
+   "cities": [
+    {
+     "geoid": "0646828",
+     "name": "Mendota",
+     "role": "Downstream. The creek has no channel past the aqueduct"
+    }
+   ],
+   "note": "Who keeps the creek channel clear was not found.",
+   "owners": [
+    {
+     "what": "California Aqueduct crossing",
+     "owns": "State and US Bureau of Reclamation, jointly",
+     "runs": "State Department of Water Resources"
+    }
+   ],
+   "sources": [
+    "plan",
+    "aqueduct"
+   ]
+  },
+  "mill-creek": {
+   "bringIn": [
+    {
+     "agency": "county",
+     "role": "Leads outside cities"
+    },
+    {
+     "agency": "corps",
+     "role": "Runs Pine Flat Dam, and can cut releases to make room"
+    },
+    {
+     "agency": "krcd",
+     "role": "Looks after Kings River levees downstream"
+    }
+   ],
+   "cities": [],
+   "note": "Who keeps the creek channel clear was not found.",
+   "owners": [
+    {
+     "what": "Pine Flat Dam",
+     "owns": "Army Corps of Engineers",
+     "runs": "Army Corps of Engineers"
+    },
+    {
+     "what": "Kings River levees, from upstream of Highway 43",
+     "owns": "Kings River Conservation District",
+     "runs": "Kings River Conservation District"
+    }
+   ],
+   "sources": [
+    "krcd",
+    "nld",
+    "release"
+   ]
+  },
+  "kings-lower": {
+   "bringIn": [
+    {
+     "agency": "corps",
+     "role": "Runs Pine Flat Dam and sets its releases"
+    },
+    {
+     "agency": "county",
+     "role": "Leads outside cities"
+    },
+    {
+     "agency": "krcd",
+     "role": "Looks after Kings River levees"
+    }
+   ],
+   "cities": [
+    {
+     "geoid": "0667056",
+     "name": "Sanger",
+     "role": "Close to the river"
+    },
+    {
+     "geoid": "0660242",
+     "name": "Reedley",
+     "role": "On the river"
+    },
+    {
+     "geoid": "0638562",
+     "name": "Kingsburg",
+     "role": "About a mile from the river"
+    }
+   ],
+   "note": null,
+   "owners": [
+    {
+     "what": "Pine Flat Dam",
+     "owns": "Army Corps of Engineers",
+     "runs": "Army Corps of Engineers"
+    },
+    {
+     "what": "Kings River levees, from upstream of Highway 43",
+     "owns": "Kings River Conservation District",
+     "runs": "Kings River Conservation District"
+    }
+   ],
+   "sources": [
+    "krcd",
+    "nid",
+    "nld"
+   ]
+  },
+  "san-joaquin-lower": {
+   "bringIn": [
+    {
+     "agency": "reclamation",
+     "role": "Owns Friant Dam and sets its releases"
+    },
+    {
+     "agency": "county",
+     "role": "Leads outside cities"
+    },
+    {
+     "agency": "lsjld",
+     "role": "Looks after San Joaquin River levees and the Chowchilla Bypass"
+    }
+   ],
+   "cities": [
+    {
+     "geoid": "0627000",
+     "name": "Fresno",
+     "role": "The river runs along its north edge"
+    },
+    {
+     "geoid": "0646828",
+     "name": "Mendota",
+     "role": "Close to the river"
+    },
+    {
+     "geoid": "0624134",
+     "name": "Firebaugh",
+     "role": "On the river"
+    }
+   ],
+   "note": null,
+   "owners": [
+    {
+     "what": "Friant Dam and Millerton Lake",
+     "owns": "US Bureau of Reclamation",
+     "runs": "US Bureau of Reclamation"
+    },
+    {
+     "what": "Friant-Kern Canal",
+     "owns": "US Bureau of Reclamation",
+     "runs": "Friant Water Authority"
+    },
+    {
+     "what": "Mendota Dam",
+     "owns": "Central California Irrigation District",
+     "runs": "Central California Irrigation District"
+    },
+    {
+     "what": "San Joaquin River levees and Chowchilla Bypass",
+     "owns": "State flood board, State DWR and the levee district, listed together",
+     "runs": "Lower San Joaquin Levee District"
+    }
+   ],
+   "sources": [
+    "friant",
+    "mendota",
+    "lsjld",
+    "nid",
+    "nld"
+   ]
+  },
+  "james-bypass": {
+   "bringIn": [
+    {
+     "agency": "county",
+     "role": "Leads outside cities"
+    },
+    {
+     "agency": "jid",
+     "role": "Named on the levees, along with the Kings River district"
+    },
+    {
+     "agency": "krcd",
+     "role": "Named on the levees, along with James Irrigation District"
+    }
+   ],
+   "cities": [
+    {
+     "geoid": "0667126",
+     "name": "San Joaquin",
+     "role": "Close to the bypass"
+    }
+   ],
+   "note": "The levee record names two districts and an unknown owner, without saying who has which stretch.",
+   "owners": [
+    {
+     "what": "James Bypass levees",
+     "owns": "Not clear",
+     "runs": "Not clear"
+    }
+   ],
+   "sources": [
+    "krcd",
+    "nld"
+   ]
+  }
+ },
+ "sources": {
+  "nld": {
+   "label": "National Levee Database",
+   "url": "https://levees.sec.usace.army.mil/"
+  },
+  "nid": {
+   "label": "National Inventory of Dams",
+   "url": "https://nid.sec.usace.army.mil/"
+  },
+  "plan": {
+   "label": "Fresno County hazard plan (2018), Table 4.13",
+   "url": "https://www.fresno.gov/wp-content/uploads/2023/03/FresnoCountyHMPFinal.pdf"
+  },
+  "krcd": {
+   "label": "Kings River emergency contacts (2024)",
+   "url": "https://krcd.org/wp-content/uploads/2024/02/Kings-River-Emergency-Contact-Info-fact-sheet-2024-02-08.pdf"
+  },
+  "aqueduct": {
+   "label": "State filing on the joint aqueduct",
+   "url": "https://ceqanet.lci.ca.gov/2008128053"
+  },
+  "friant": {
+   "label": "Friant Water Authority",
+   "url": "https://friantwater.org/fkc"
+  },
+  "mendota": {
+   "label": "Bureau of Reclamation on Mendota Dam",
+   "url": "https://www.usbr.gov/newsroom/newsroomold/newsrelease/detail.cfm?RecordID=38923"
+  },
+  "lsjld": {
+   "label": "Lower San Joaquin Levee District",
+   "url": "https://lsjld.specialdistrict.org/lower-san-joaquin-river-flood-control-project"
+  },
+  "release": {
+   "label": "Fresno Irrigation on Pine Flat releases",
+   "url": "https://fresnoirrigation.com/post/reduced-pine-flat-releases-clear-kings-river-runoff-capacity-as-new-atmospheric-river-arrives"
+  }
+ }
+}

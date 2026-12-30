@@ -80,7 +80,7 @@ export function cityOutlook({alerts,features,gaps=[]},now=Date.now()){
   return {...f,gaps,own,shared:f.covers.filter(a=>names.has(a.name)),over,reasons:[...over.map(k=>creekReason(k)),...own.map(a=>a.name)]};
  })};
 }
-const LEVEL={action:'action level',minor:'minor flood level',moderate:'moderate flood level',major:'major flood level'};
+const LEVEL={action:'action stage',minor:'minor flood stage',moderate:'moderate flood stage',major:'major flood stage'};
 const amount=(v,units)=>units==='ft'?`${v.toFixed(1)} ft`:units==='kcfs'?`${Math.round(v*1000).toLocaleString('en-US')} cfs`:`${Math.round(v).toLocaleString('en-US')} ${units}`;
 const creekReason=k=>k.reached?`${short(k.name)} above ${LEVEL[k.over.level]}`:`${short(k.name)} forecast to ${amount(k.high.value,k.units)}`;
 const short=name=>name.replace(/ (?:near|above|below|at) .*$/i,'').replace(/\s*\((?:CA|USGS)\)/,'');

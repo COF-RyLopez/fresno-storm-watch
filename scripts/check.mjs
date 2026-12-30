@@ -18,6 +18,7 @@ import {validateCallsSnapshot} from '../site/lib/calls-model.js';
 import {validateCityPosts} from '../site/lib/city-model.js';
 import {validateBasinRain} from '../site/lib/basin-rain-model.js';
 import {validateCreekRanges} from '../site/lib/creek-range-model.js';
+import {validateWaterContacts} from '../site/lib/watch-areas.js';
 import {validateCreekSensors} from '../site/lib/creek-sensor-model.js';
 
 const root = new URL('../', import.meta.url);
@@ -60,6 +61,8 @@ try{validateBasinRain(await siteJson('basin-rain-latest.json'));}catch(error){if
 try{validateCreekRanges(await siteJson('creek-ranges-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{validateCreekSensors(await siteJson('creek-sensors-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 const areaSettings=await siteJson('river-areas.json');
+const waterContacts=validateWaterContacts(await siteJson('water-contacts.json'));
+for(const id of Object.keys(waterContacts.areas))assert(areaSettings.areas.some(a=>a.id===id),'Water contacts name an unknown area: '+id);
 assert.equal(planningPoints(areaSettings,watch.stations,reservoirSettings.stations).length,16);
 const areaConcerns=await siteJson('area-concerns.json'),windSettings=await siteJson('wind-watchlist.json');
 validateAreaConcerns(areaConcerns,areaSettings.areas,windSettings.sites);

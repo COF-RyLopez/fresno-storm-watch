@@ -1,0 +1,108 @@
+/** Areas to watch: creeks, rivers and lakes past a published limit, why, and who to bring in. Nothing appears while nothing is over a
+ *  limit, and a source that failed is said out loud, never read as quiet. docs/watch-areas.md has the rules.
+ *  Another kind of area (a burn scar) joins by returning the same WatchArea shape. */
+import {creekLevel,cardFrame,CREEK_COLORS,CARD_SCALE} from './creek-map.js';
+import {riverLevel,riverList} from './river-map.js';
+import {shortTime} from './weather-answers.js';
+
+/** @typedef {{name:string,short:string,role:string,phone:string|null,afterHours?:string|null}} Contact */
+/** @typedef {{name:string,role:string,id:string|null}} AreaCity */
+/** @typedef {{what:string,owns:string,runs:string}} Owner */
+/** @typedef {{bringIn:Contact[],cities:AreaCity[],note:string|null,owners:Owner[],lead:string,sources:{label:string,url:string}[]}} WhoToCall */
+/** `id` is the record a tap opens; `key` names the place itself (a gauge or lake), so a layer that already draws it can say so.
+ * @typedef {{id:string,key:string,name:string,state:'action'|'flood',reason:string,short:string,headline:string,time:number|null,
+ *   point:[number,number],outline:string|null,who:WhoToCall}} WatchArea */
+
+const CREEKS={MLPC1:'Mill Creek',LTDC1:'Little Dry Creek',LGCC1:'Los Gatos Creek',WARC1:'Warthan Creek',LGAC1:'Lower Los Gatos Creek',PNEC1:'Panoche Creek'};
+const LEVELS={action:'action stage',minor:'minor flood stage',moderate:'moderate flood stage',major:'major flood stage'};
+const known=Number.isFinite,ft=v=>`${v.toFixed(1)} ft`;
+const weekday=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short'});
+/** Midnight and noon in words, because "12 AM" is easy to put on the wrong day. */
+const at=(time,now)=>shortTime(time,now).replace(/\b12 AM$/,'midnight').replace(/\b12 PM$/,'noon').replace(/^(\w{3}) midnight$/,'$1, just after midnight');
+
+/** @param {AbortSignal} [signal] @returns {Promise<any>} */
+export async function loadWaterContacts(signal,fetchImpl=fetch){
+ const r=await fetchImpl(new URL('../data/water-contacts.json',import.meta.url),{credentials:'omit',signal});
+ if(!r.ok)throw Error('Water contacts unavailable');
+ return validateWaterContacts(await r.json());
+}
+/** Refuses a list with a missing agency, city id or source, so a slip in the hand-kept file shows up in tests and not in a storm. */
+export function validateWaterContacts(doc){
+ const text=v=>typeof v==='string'&&v.trim().length>0,fail=what=>{throw Error('Water contacts are invalid: '+what);};
+ if(doc?.version!==1||!doc.agencies||!doc.areas||!doc.sources||!text(doc.leadOrder))fail('missing sections');
+ for(const [id,a] of Object.entries(doc.agencies))if(!text(a.name)||!text(a.short)||[a.phone,a.afterHours].some(p=>p!==undefined&&!/^\(\d{3}\) \d{3}-\d{4}$/.test(p)))fail(id);
+ for(const s of [doc.leadSource,...Object.values(doc.sources)])if(!text(s?.label)||!/^https:\/\//.test(s?.url))fail('source');
+ for(const [id,area] of Object.entries(doc.areas)){
+  if(!area.bringIn?.length||area.bringIn.some(b=>!doc.agencies[b.agency]||!text(b.role)))fail(id+' bringIn');
+  if(area.cities.some(c=>!/^06\d{5}$/.test(c.geoid)||!text(c.name)||!text(c.role)))fail(id+' cities');
+  if(area.owners.some(o=>!text(o.what)||!text(o.owns)||!text(o.runs)))fail(id+' owners');
+  if(!area.sources.length||area.sources.some(s=>!doc.sources[s]))fail(id+' sources');
+ }
+ return doc;
+}
+/** Who to call for one record ("river:los-gatos"). An area nobody has looked up still names the County, and says so. Null until the
+ *  list has loaded, or for a record that is not a creek or river.
+ * @param {any} contacts @param {string} id @returns {WhoToCall|null} */
+export function whoToCall(contacts,id){
+ if(!contacts||!id.startsWith('river:'))return null;
+ const area=contacts.areas[id.slice(6)];
+ const contact=({agency,role})=>{const a=contacts.agencies[agency];return {name:a.name,short:a.short,role,phone:a.phone??null,afterHours:a.afterHours??null};};
+ if(!area)return {bringIn:[contact({agency:'county',role:'Leads outside cities'})],cities:[],note:'Who owns and runs this water has not been looked up yet.',owners:[],lead:contacts.leadOrder,sources:[contacts.leadSource]};
+ return {bringIn:area.bringIn.map(contact),cities:area.cities.map(c=>({name:c.name,role:c.role,id:'city:'+c.geoid})),note:area.note,owners:area.owners,
+  lead:contacts.leadOrder,sources:[contacts.leadSource,...area.sources.map(s=>contacts.sources[s])]};
+}
+
+/** @param {any} gauge map feature with `gaugeDisplay` @param {number} now */
+function gaugeArea(gauge,now){
+ const {id,gaugeId:key,gaugeDisplay:display}=gauge.properties;
+ // A creek is judged exactly as its card in the Creeks layer is, a river as in Rivers, so the two never disagree.
+ const level=CREEKS[key]?creekLevel(display,now):riverLevel(display,now);
+ if(level.state==='quiet')return null;
+ const top=Math.max(level.current??-Infinity,level.forecast??-Infinity);
+ const stages=display.thresholds.filter(t=>known(t.value)),over=stages.filter(t=>top>=t.value).at(-1),here=level.current===null?null:stages.filter(t=>level.current>=t.value).at(-1);
+ const name=CREEKS[key]??display.shortName??display.name,stage=LEVELS[over.level]??'published stage';
+ const rising=level.forecast!==null&&level.forecast>(level.current??-Infinity),peak=rising?display.forecast.time??null:null;
+ const area={id,key,name,state:level.state,point:gauge.geometry.coordinates,outline:CREEKS[key]?key:null};
+ const crest=peak===null?'':` Forecast high ${ft(level.forecast)}, ${at(peak,now)}.`;
+ if(here===over)return {...area,time:now,reason:`Above its ${stage} now`,short:`Above ${stage}`,headline:`At ${ft(level.current)}, above its ${ft(over.value)} ${stage}.${crest}`};
+ const pass=display.crossings?.find(c=>c.level===over.level)?.time??peak;
+ return {...area,time:pass,reason:`Forecast to pass its ${stage}${pass===null?'':` ${at(pass,now)}`}`,short:`Past ${stage}${pass===null?'':` ${weekday.format(pass)}`}`,
+  headline:`Forecast to pass its ${ft(over.value)} ${stage}${pass===null?'':` ${at(pass,now)}`}.${level.current===null?'':` Now ${ft(level.current)}.`}${crest}`};
+}
+/** @param {any} lake riverList() lake in its flood space */
+function lakeArea(lake,now){
+ const over=(Math.round((lake.storage-lake.limit)/100)*100).toLocaleString('en-US');
+ return {id:lake.concern,key:lake.id,name:lake.name,state:'action',point:[lake.station.longitude,lake.station.latitude],outline:null,time:now,
+  reason:'In its flood space now',short:'In flood space',headline:`In its flood space by ${over} acre-ft${lake.release===null?'':`, releasing ${Math.round(lake.release).toLocaleString('en-US')} cfs`}.`};
+}
+/** Every area past a published limit: flood stages first, then the soonest. One entry per record, its most serious place.
+ * @param {{gauges:any[],reservoirs:any,settings:any,contacts:any}} sources @returns {WatchArea[]} */
+export function watchAreas({gauges,reservoirs,settings,contacts},now=Date.now()){
+ const found=[...gauges.filter(g=>String(g.properties?.id).startsWith('river:')).map(g=>gaugeArea(g,now)),
+  ...riverList({reservoirs,settings},now).lakes.filter(l=>l.state!=='quiet').map(l=>lakeArea(l,now))].filter(Boolean);
+ found.sort((a,b)=>Number(b.state==='flood')-Number(a.state==='flood')||(a.time??Infinity)-(b.time??Infinity)||a.name.localeCompare(b.name));
+ const seen=new Set();
+ return /** @type {WatchArea[]} */(found.filter(a=>!seen.has(a.id)&&seen.add(a.id)).map(a=>({...a,who:whoToCall(contacts,a.id)??{bringIn:[],cities:[],note:null,owners:[],lead:'',sources:[]}})));
+}
+/** Map pictures for the areas: a card at each place, and the watershed's edge where one is on file. `shapes` is loadCreekShapes().
+ *  The open area needs no card: the panel beside the map says the same, and more.
+ * @param {WatchArea[]} areas @param {any} [shapes] @param {string|null} [open] */
+export function areaLayer(areas,shapes=null,open=null){
+ return {cards:areas.filter(a=>a.id!==open).map((a,rank)=>({type:'Feature',geometry:{type:'Point',coordinates:a.point},
+   properties:{id:a.id,key:a.key,name:a.name,rank,hoverText:`${a.name}\n${a.reason}`,card:{name:a.name,line:a.short,state:a.state}}})),
+  outlines:areas.flatMap(a=>{const own=kind=>shapes?.features.find(f=>f.properties.kind===kind&&(f.properties.creek===a.outline||f.properties.creeks?.includes(a.outline)));
+   // Creeks that share a record share one edge, around the land above and between them.
+   const shape=a.outline&&(own('area')??own('watershed'));
+   return shape?[{type:'Feature',geometry:shape.geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
+}
+const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+/** The place's name over one short reason, in the frame every level card uses. */
+export function areaCard({name,line,state},{createCanvas=()=>document.createElement('canvas')}={}){
+ const probe=createCanvas().getContext('2d');if(!probe)throw Error('Area card rendering unavailable');
+ const measure=(text,weight,size)=>{probe.font=`${weight} ${size}px ${FONT}`;return probe.measureText(text).width;};
+ const W=Math.ceil(Math.max(measure(name,700,27),measure(line,600,23)))+44,B=88;
+ const {c,text}=cardFrame({W,B,pointer:.5,edge:CREEK_COLORS[state],strong:true,createCanvas});
+ text(name,22,39,27,700,'#fff');text(line,22,69,23,600,state==='flood'?'#ffb3a8':'#ffcf94');
+ return c.getImageData(0,0,W,B+26);
+}
+export {CARD_SCALE};

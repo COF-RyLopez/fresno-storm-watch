@@ -33,6 +33,9 @@ function metric(series,point,preferStage=false) {
   value:secondary?point.secondary:point.value,key:secondary?'secondary':'value'};
 }
 
+/** When the forecast first reaches each published stage, for the displayed variable only. */
+const crossingTimes=(assessment,m)=>(assessment.crossings||[]).filter(c=>c.units===m.units).map(({level,value,time})=>({level,value,time}));
+
 /** Compare only the displayed variable in compatible units. The bar is a station scale, never capacity/depth. */
 export function gaugeDisplay(gauge,assessment,station,now=Date.now(),range=null) {
  const observed=assessment.observed,forecastOnly=!!assessment.forecastOnly;
@@ -81,7 +84,7 @@ export function gaugeDisplay(gauge,assessment,station,now=Date.now(),range=null)
   ...(assessment.gaps||[]),
   ...(scale?[`Station display scale ${riverValue(scale.min,m.units)} to ${riverValue(scale.max,m.units)}; capped at ends. Not capacity or water depth.`]:['No threshold scale available.']),
   `NWS NWPS · ${station.id}`].join('\n');
- return {id:station.id,range,forecastOnly,name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,forecastOffset:!!assessment.forecastOffset,
+ return {id:station.id,range,forecastOnly,crossings:m?crossingTimes(assessment,m):[],name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,forecastOffset:!!assessment.forecastOffset,
   current,status,color:GAUGE_STATES[status].color,label:qualifier,thresholds,trend,forecast,scale,fraction,readout,recent,
   age:age===null?null:Math.round(age*2)/2,shortName:shortGaugeName(gauge?.name||station.name),
   hoverText:[gauge?.name||station.name,reading,qualifier,forecastOnly?forecast?`Forecast high · ${riverValue(forecast.value,m.units)}`:'Forecast unavailable':`Trend · ${trendText}`].join('\n'),

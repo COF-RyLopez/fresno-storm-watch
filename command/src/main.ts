@@ -1,6 +1,7 @@
 import "./style.css";
 import type { Concern, FeedState } from "./contracts";
-import type { Bounds, Camera, TerrainMap } from "./module-contracts";
+import type { Bounds, Camera, Modules, TerrainMap } from "./module-contracts";
+import type { WatchArea, WhoToCall } from "../../site/lib/watch-areas.js";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./weather-controller";
 import { createWeatherAnswers, type Answer } from "./weather-answers";
@@ -230,6 +231,29 @@ async function answerRivers() {
     if (first) renderEvidence();
   } catch { /* The button still opens the layer. */ }
 }
+/** Areas past a published limit, and who to bring in. They show up by themselves in the list, on the map and in Details, and go the
+ *  same way: docs/watch-areas.md. */
+let areaTools: Modules["watch-areas"] | undefined, areaContacts: any = null, areaShapes: any = null, areaShapesAsked = false, areaContactsFailed = false;
+let areas: WatchArea[] = [];
+async function loadAreaTools() {
+  areaTools = await moduleAt("watch-areas");
+  try { areaContacts = await areaTools.loadWaterContacts(AbortSignal.timeout(25000)); areaContactsFailed = false; }
+  catch { areaContactsFailed = true; } // the areas still show, and the panel says the list is missing
+  // Before the first river records there is nothing to draw, and the rest of the page may not be ready.
+  if (feeds.bundle) { refreshAreas(); renderList(); renderEvidence(); updateMap(); }
+}
+function refreshAreas() {
+  if (!areaTools || !feeds.bundle) { areas = []; return; }
+  const { reservoirs, settings } = riverRecords();
+  areas = areaTools.watchAreas({ gauges: creekRecords().gauges, reservoirs, settings, contacts: areaContacts });
+  // Watershed outlines are fetched the first time a creek needs one.
+  if (areaShapesAsked || !areas.some(a => a.outline)) return;
+  areaShapesAsked = true;
+  void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
+    .then(shapes => { areaShapes = shapes; updateMap(); }, () => { areaShapesAsked = false; });
+}
+const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
+void loadAreaTools();
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
@@ -685,6 +709,19 @@ function renderList() {
     return;
   }
   $("list-title").textContent = q ? "Matching places" : "Needs attention";
+  // Areas past a limit lead the list, and do not come up a second time further down.
+  const shown = !q && (filter === "all" || filter === "river") ? areas : [];
+  const unchecked = !q && (filter === "all" || filter === "river") && !!feeds.errors["River & reservoir evidence"];
+  if (shown.length || unchecked) target.append(el("h3", "Areas to watch", "alert-stage"));
+  if (unchecked) target.append(el("p", "River and creek levels could not be checked, so an area past its limit may be missing here.", "quality"));
+  for (const area of shown) {
+    const b = button("", () => select(area.id), "concern watch-area");
+    b.setAttribute("aria-pressed", String(area.id === state.value.selected));
+    b.append(el("strong", area.name), el("span", area.reason, "reason"),
+      ...(area.who.bringIn.length ? [el("span", `Bring in: ${area.who.bringIn.map(a => a.short).join(", ")}`, "when")] : []));
+    target.append(b);
+  }
+  if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
   const now = Date.now(), cards: Concern[][] = alertList.groupAlerts(alertList.rankAlerts(rows, now));
   let stage = "";
   for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
@@ -706,6 +743,7 @@ function renderList() {
       ...(c.kind === "city" || c.kind === "cities" ? [] : [el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when")]),
       el("span", c.quality, "quality"),
     );
+    if (shown.length && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
     target.append(b);
   }
   if (q) {
@@ -747,7 +785,7 @@ function renderList() {
     if (searchLoading)
       target.append(el("p", "Checking reference names…", "empty"));
   }
-  if (!rows.length && !referenceMatches.length && !searchLoading)
+  if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -926,6 +964,43 @@ function riverGlance(c: Concern) {
   const rain = reading(e => /^Rain forecast/.test(e.label)), below = reading(e => /below Pine Flat/i.test(e.label));
   return riverTools.riverGlance(c.id, riverRecords(), { rain: rain?.value ?? null, below: below ? { value: below.quality === "Observed" ? below.value : null } : null });
 }
+/** One line per agency or place: its name over what it does here. A place Command knows opens its own panel. */
+function areaRows(title: string, rows: Array<{ name: string; role: string; phone?: string | null; afterHours?: string | null; id?: string | null }>) {
+  const section = el("section", undefined, "area-rows");
+  section.append(el("h3", title));
+  for (const { name, role, phone, afterHours, id } of rows) {
+    const open = !!id && (areas.some(a => a.id === id) || feeds.reference.some(r => r.id === id));
+    const row = open ? button("", () => select(id!), "area-row") : el("div", undefined, "area-row"), note = el("span", role);
+    for (const [number, when] of [[phone, " · "], [afterHours, ", after hours "]]) if (number) {
+      const call = el("a", number) as HTMLAnchorElement;
+      call.href = "tel:" + number.replace(/\D/g, "");
+      note.append(when!, call);
+    }
+    row.append(el("strong", name), note);
+    section.append(row);
+  }
+  return section;
+}
+function bringInSections(area: WatchArea) {
+  const { bringIn, cities, note } = area.who;
+  if (!bringIn.length) return [el("p", areaContactsFailed ? "The list of who to bring in could not be loaded." : "Loading who to bring in…", "quality")];
+  return [areaRows("Bring in now", bringIn), ...(cities.length ? [areaRows("Cities affected", cities)] : []), ...(note ? [el("p", note, "area-note")] : [])];
+}
+const insideSection = (inside: WatchArea[]) => areaRows("Where it matters most", inside.map(a => ({ id: a.id, name: a.name, role: a.reason })));
+const OWNERS_TITLE = "Who owns, who runs, who leads";
+/** Owner, operator and emergency lead are three different jobs, so each keeps its own words. */
+function ownersFold(who: WhoToCall, open: boolean) {
+  const fold = el("details", undefined, "river-fold") as HTMLDetailsElement;
+  fold.dataset.fold = OWNERS_TITLE; fold.open = open;
+  fold.append(el("summary", OWNERS_TITLE));
+  for (const { what, owns, runs } of who.owners) {
+    const item = el("div", undefined, "area-row");
+    item.append(el("strong", what), el("span", owns === runs ? `Owns and runs: ${owns}` : `Owns: ${owns}`), ...(owns === runs ? [] : [el("span", `Runs: ${runs}`)]));
+    fold.append(item);
+  }
+  fold.append(el("p", who.lead), el("p", "From published sources, not an official County call list.", "quality"), ...who.sources.map(s => link(s.label, s.url)));
+  return fold;
+}
 let evidenceId = "";
 const cityPanel = createCityPanel({ tools: cityTools, feeds: () => feeds, select, notify,
   changed: id => { if (current()?.id === id) renderEvidence(); } });
@@ -939,7 +1014,13 @@ function renderEvidence() {
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
     return;
   }
-  const alert = alertList.alertGlance(c), city = cityPanel.glance(c), glance = alert ?? riverGlance(c) ?? city, reached = cityPanel.affected(c);
+  const area = areaFor(c), known = riverGlance(c);
+  // An area past its limit opens with why, then who to bring in, whatever else is known about it.
+  const city = cityPanel.glance(c), reached = cityPanel.affected(c);
+  const alert = alertList.alertGlance(c), glance = alert ?? (area ? { title: area.name, headline: area.headline, rows: known?.rows ?? [] } : known ?? city);
+  const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
+  const inside = c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
+    ? areas.filter(a => model.advisoryMatches(c, { geometry: { type: "Point", coordinates: a.point } })) : [];
   const signature = JSON.stringify([
     c.id,
     c.revision,
@@ -951,6 +1032,11 @@ function renderEvidence() {
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
     glance,
+    area,
+    who,
+    areaContactsFailed,
+    inside.map(a => [a.id, a.reason]),
+    who?.cities.map(city => feeds.reference.some(r => r.id === city.id)),
     c.mapGap,
     c.ranges,
     c.basins,
@@ -990,7 +1076,9 @@ function renderEvidence() {
       row.append(name, cell);
       table.append(row);
     }
-    out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []), table,
+    out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
+      ...(area ? bringInSections(area) : []), ...(inside.length ? [insideSection(inside)] : []),
+      ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
       ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", alert ? c.quality : `${c.change} · ${c.quality}`, "quality")]));
   } else out.replaceChildren(
@@ -1045,8 +1133,9 @@ function renderEvidence() {
     trigger.append(el("p", c.trigger.question, "quality"));
     put("Why this needs attention", trigger);
   }
-  if (c.basins?.length) out.append(basinSection(c.basins));
-  if (c.ranges?.length) out.append(rangeSection(c.ranges));
+  if (who?.owners.length || who && area) out.append(ownersFold(who, opened.has(OWNERS_TITLE)));
+  if (c.basins?.length) put("Rain over the watershed", basinSection(c.basins));
+  if (c.ranges?.length) put("How high the model runs go", rangeSection(c.ranges));
   if (c.memberIds?.length) {
     const picker = el("select") as HTMLSelectElement;
     picker.setAttribute("aria-label", "Choose a road verification record");
@@ -1411,6 +1500,8 @@ function updateMap() {
     }
   }
   map.highlightTriggers(triggerFeatures);
+  const areaPicture = areaTools?.areaLayer(areas, areaShapes, c?.id);
+  if (areaPicture) map.areas?.(areaPicture);
   const showBurns = c?.kind === "burn-scar" || burnContextPreference;
   $<HTMLInputElement>("show-burn-scars").checked = showBurns;
   $<HTMLInputElement>("show-burn-scars").disabled = c?.kind === "burn-scar";
@@ -1460,7 +1551,7 @@ function updateMap() {
     : "Reference terrain · major waterways");
   if (focus.pending && c) {
     const loadingWatershed = feeds.watershedPending === true;
-    const b = focus.resolve(c, {triggers:triggerFeatures, gauges:floodGauges, watershed:basin}, loadingWatershed);
+    const b = focus.resolve(c, {triggers:[...triggerFeatures, ...(areaPicture?.outlines.filter(f => f.properties.id === c.id) ?? [])], gauges:floodGauges, watershed:basin}, loadingWatershed);
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
     else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
   }
@@ -2283,6 +2374,7 @@ const collector = data.createCommandFeeds({
       weather.syncSources();
       void answerCreeks();
       void answerRivers();
+      refreshAreas();
       renderList();
       renderCoverage();
       renderEvidence();

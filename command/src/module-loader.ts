@@ -20,6 +20,7 @@ const exportsByModule = {
   "command-snowpack": ["loadSnowpack", "loadSnowpackImage", "snowpackPoints", "snowpackSummary"],
   "city-model": ["cityRows", "cityPostRows", "citySandbagRow", "cityBriefing", "cityWeather", "loadCityWeather", "citiesFor", "facebookPage", "facebookEmbed"],
   "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
+  "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer"],
   "river-map": ["loadRiverLines", "riverLayer", "riverList", "riverAnswer", "riverGlance"],
   "command-weather-player": ["createForecastPlayback"],
   "day-cards": ["dayCards", "dayMap", "dayLook"],
