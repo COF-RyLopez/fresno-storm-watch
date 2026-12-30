@@ -10,6 +10,7 @@ interface InspectorOptions {
 export function createCommandInspector({pane,resize,changed,get=id=>document.getElementById(id)!}: InspectorOptions){
   /** What was tapped, in its own words: the panel's title. */
   let name = '';
+  let held = false;
   let selected: string | null = null, panel: Panel | null = null;
   let returnPanel: Exclude<Panel,'reading'> = 'place';
   function render(){
@@ -48,8 +49,10 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   render();
   return {
     get panel(){return panel;},show,
-    selection(id: string | null){
-      if(id!==selected){selected=id;if(id)show('place',false);else if(panel==='place'||panel==='reading'){panel=null;render();}}
+    /** `hold` keeps Details shut: the focus view already says what is open. Once it no longer does, Details opens. */
+    selection(id: string | null, hold = false){
+      if(id&&hold){if(id!==selected){selected=id;held=true;if(panel==='place'||panel==='reading'){panel=null;render();}}return;}
+      if(id!==selected||id&&held){held=false;selected=id;if(id)show('place',false);else if(panel==='place'||panel==='reading'){panel=null;render();}}
     },
     reading(value: {name?:string;readout:string}){
       if(panel!=='reading')returnPanel=panel||'place';
@@ -73,6 +76,8 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
       if(value===name)return;
       name=value;if(panel==='place')get('inspector-title').textContent=name||'Nothing selected';else if(panel==='reading')backLabel();
     },
+    /** Details closes without moving the person: a new alert starts on its card. */
+    hide(){if(panel!==null){panel=null;render();}},
     clear(){name='';selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
   };
 }

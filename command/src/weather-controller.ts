@@ -24,6 +24,8 @@ interface WeatherDependencies {
   onMode?(mode: WeatherMode, asked: boolean): void;
   /** The forecast time now on the map, or null when the layer has none. */
   onFrame?(time: number | null): void;
+  /** True while something else has the map to itself: the open layer waits, and comes back as it was. */
+  covered?(): boolean;
 }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -70,7 +72,7 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},getCreeks=()=>({concerns:[],gauges:[]}),getRivers=()=>({reservoirs:null,settings:null,gauges:[]}),county}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},covered=()=>false,getCreeks=()=>({concerns:[],gauges:[]}),getRivers=()=>({reservoirs:null,settings:null,gauges:[]}),county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
@@ -123,7 +125,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let lastRain: Awaited<ReturnType<Modules["watch-watershed-data"]["loadWatershedRain"]>> | null = null;
   const phone = matchMedia(COMPACT_VIEW_QUERY);
   const visible = () => !document.hidden && getState().view === "watch" &&
-    (!phone.matches || getState().mobile === "map");
+    (!phone.matches || getState().mobile === "map") && !covered();
   let weatherSuspended = !visible();
   function syncAdvisoryWeather(reopen = false) {
     if (destroyed) return;
@@ -546,10 +548,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function resumeWeather() {
     if (
-      !weatherSuspended ||
-      document.hidden ||
-      getState().view !== "watch" ||
-      (matchMedia(COMPACT_VIEW_QUERY).matches && getState().mobile !== "map")
+      !weatherSuspended || !visible()
     )
       return;
     weatherSuspended = false;
@@ -1075,10 +1074,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           info,
           items,
           source: link,
-          visible: () =>
-            getState().view === "watch" &&
-            (!matchMedia(COMPACT_VIEW_QUERY).matches ||
-              getState().mobile === "map"),
+          visible,
           renderColors: (title: string, bands: any[]) => {
             colors(bands,title);
           },

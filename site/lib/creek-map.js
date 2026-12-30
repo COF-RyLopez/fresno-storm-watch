@@ -103,15 +103,17 @@ export function creekAnswer(creeks){
 
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 export const CARD_SCALE=2;
-/** The box and pointer every level card is drawn in, `B` high with 26 more for the pointer. `text` returns the width it used. */
-export function cardFrame({W,B,pointer,edge,strong=false,createCanvas=()=>document.createElement('canvas')}){
+/** The box and pointer every level card is drawn in, `B` high with 26 more for the pointer, which is above the box when it hangs `below` its place. `text` returns the width it used. */
+export function cardFrame({W,B,pointer,edge,strong=false,below=false,createCanvas=()=>document.createElement('canvas')}){
  const P=W*pointer,canvas=createCanvas();canvas.width=W;canvas.height=B+26;
  const c=canvas.getContext('2d');if(!c)throw Error('Level card rendering unavailable');
  const box=(x,y,w,h,r)=>{c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();};
  const point=()=>{c.beginPath();c.moveTo(P-12,B-2);c.lineTo(P,B+21);c.lineTo(P+12,B-2);c.closePath();};
+ if(below){c.translate(0,B+26);c.scale(1,-1);}
  c.lineJoin='round';c.strokeStyle='rgba(8,14,18,.85)';c.lineWidth=8;point();c.stroke();box(5,5,W-10,B-8,13);c.stroke();
  c.fillStyle=edge;point();c.fill();
  c.fillStyle='#13232b';c.strokeStyle=edge;c.lineWidth=strong?5:3;box(5,5,W-10,B-8,13);c.fill();c.stroke();
+ if(below){c.scale(1,-1);c.translate(0,-B);} // words upright again, inside the box
  c.textBaseline='alphabetic';c.textAlign='left';
  const text=(value,x,at,size,weight,color)=>{c.font=`${weight} ${size}px ${FONT}`;c.fillStyle=color;c.fillText(value,x,at);return c.measureText(value).width;};
  return {c,box,text};

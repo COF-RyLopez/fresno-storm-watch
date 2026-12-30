@@ -23,7 +23,7 @@ b { font-weight:650; }
 /* Where each number sits on the picture. Move them when the picture changes. */
 .shot i:nth-of-type(1) { left:35.5%; top:12%; }
 .shot i:nth-of-type(2) { left:62.6%; top:4%; }
-.shot i:nth-of-type(3) { left:49.3%; top:28.8%; }
+.shot i:nth-of-type(3) { left:54.5%; top:30%; }
 .shot i:nth-of-type(4) { left:56.5%; top:78.4%; }
 .shot i:nth-of-type(5) { left:41%; top:83.8%; }
 .shot i:nth-of-type(6) { left:93%; top:13.8%; }

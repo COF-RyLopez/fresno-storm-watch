@@ -1480,3 +1480,55 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 #agency-reports .report-text { max-width:none; margin:0; padding:14px 16px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--calcite-color-text-1); font:14px/1.5 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
 .report-picture { display:block; width:100%; height:auto; border-radius:8px; }
 .report-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+
+/* One alert at a time (docs/command-weather-layout.md): the map, a way back, a way on, and one card. */
+.focus-view { position:absolute; inset:0; z-index:2; pointer-events:none; }
+.focus-top { position:absolute; top:20px; left:24px; right:24px; display:flex; justify-content:space-between; gap:12px; }
+.focus-top button { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 18px; border:1px solid #ffffff2b; border-radius:22px; background:var(--surface); font-size:15px; font-weight:600; pointer-events:auto; }
+.focus-top button[hidden] { display:none; }
+.focus-back::before { content:"‹"; } .focus-next::after { content:"›"; }
+.focus-back::before,.focus-next::after { font-size:22px; line-height:1; margin-top:-3px; }
+.focus-card { position:absolute; left:24px; bottom:24px; width:min(430px,46%); max-height:calc(100% - 100px); box-sizing:border-box; overflow-y:auto; padding:22px 24px; border-radius:16px; background:var(--surface); pointer-events:auto; }
+.focus-card h2 { margin:6px 0 8px; font-size:27px; line-height:1.18; font-weight:700; text-wrap:balance; outline:none; }
+.focus-card p { margin:0 0 14px; font-size:16px; line-height:1.45; text-wrap:pretty; }
+.focus-card .focus-who { display:flex; justify-content:space-between; gap:12px; margin:0; font-size:15px; color:var(--muted); }
+.focus-who strong { color:#ffb84d; } [data-tone="alert"] .focus-who strong { color:#ff9488; }
+.focus-who span { flex:none; }
+.focus-card .focus-gap { padding:8px 12px; border-left:4px solid #ffb454; background:#ffb45412; font-size:14px; }
+.focus-strip { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); align-items:end; gap:4px; margin:0; text-align:center; }
+.focus-strip dt { font-size:13px; line-height:1.3; color:var(--muted); }
+.focus-strip dd { margin:3px 0 0; padding:7px 2px; border-radius:4px; font-size:14px; font-weight:600; background:#34444a; color:#e3ebee; }
+.focus-strip dd[data-level="1"] { background:#e0913a; color:#1b1b1b; }
+.focus-strip dd[data-level="2"] { background:#b93a31; color:#fff; }
+.focus-card small { display:block; margin-top:6px; font-size:13px; color:var(--muted); }
+.focus-actions { display:flex; gap:8px; margin-top:16px; }
+.focus-actions button { flex:1; min-height:46px; padding:0 10px; border:0; border-radius:8px; background:#34474e; font-size:15px; font-weight:600; }
+.focus-actions .focus-main { flex:1.4; background:#a3eef1; color:#0c1a1f; }
+.focus-actions .focus-main[aria-pressed="true"],.focus-actions .focus-main[aria-expanded="true"] { background:#34474e; color:inherit; }
+.one-alert :is(.map-header,.map-back,.day-view,.maplibregl-ctrl-bottom-left) { display:none!important; }
+/* Also while its Details are open: another layer would be drawn under the dark. */
+.alert-open :is(.important,.day-view,#map-wide),.alert-open:not(.alert-weather) .forecast-dock,.alert-open .forecast-dock > :is(.weather-answers,.day-cards) { display:none!important; }
+@media (max-width:700px) and (min-height:521px) {
+  /* The map takes the whole screen; the card is a sheet at its foot. */
+  .one-alert :is(.command-header,.mobile-panes) { display:none; }
+  .focus-top { top:calc(10px + env(safe-area-inset-top)); left:12px; right:12px; }
+  .focus-card { left:0; right:0; bottom:0; width:auto; max-height:68%; padding:15px 16px calc(14px + env(safe-area-inset-bottom)); border-radius:16px 16px 0 0; }
+  .alert-weather .focus-card { padding-bottom:12px; border-radius:16px 16px 0 0; }
+  .focus-card h2 { margin:4px 0 6px; font-size:22px; }
+  .focus-card p { margin-bottom:12px; font-size:15px; }
+  .focus-card .focus-who { font-size:14px; }
+  .focus-strip dd { padding:5px 1px; font-size:13px; }
+  .focus-actions { margin-top:12px; }
+  .one-alert .maplibregl-ctrl-bottom-right { bottom:var(--card-height, 0); }
+}
+@media (max-height:520px) {
+  .one-alert :is(.command-header,.mobile-panes) { display:none; }
+  .focus-top { top:10px; left:12px; right:12px; }
+  .focus-card { left:12px; bottom:10px; width:min(330px,48%); max-height:calc(100% - 72px); padding:12px 14px; }
+  .focus-card h2 { font-size:19px; }
+  .focus-card p { font-size:14px; }
+}
+.focus-card h2 { color:#fff; }
+/* A long list of numbers scrolls under its buttons, so the way back stays in reach. */
+.focus-actions { position:sticky; bottom:0; }
+.focus-actions::before { content:""; position:absolute; z-index:-1; inset:-10px -24px -24px; background:var(--surface); }

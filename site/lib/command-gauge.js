@@ -21,6 +21,11 @@ export function quietGauge(properties){
  if(!d||properties.selected||labels[d.status]||d.trend?.direction==='rising')return false;
  return !(d.forecast&&d.thresholds?.some(t=>d.forecast.value>=t.value));
 }
+/** At or above a published stage, or forecast to reach one: the only gauges the whole-county map shows. */
+export function gaugeOver(properties){
+ const d=properties?.gaugeDisplay;
+ return !!d&&(['action','minor','moderate','major'].includes(d.status)||!!d.forecast&&!!d.thresholds?.some(t=>d.forecast.value>=t.value));
+}
 /** Shorter names for map labels; the full name stays in the readout. */
 export const shortGaugeName=name=>String(name||'').replace(/\s*\((?:CA|USGS)\)/g,'').replace(/^North Fork /,'NF ')
  .replace(/^San Joaquin River/,'San Joaquin R.').replace(/ River\b/,' R.').replace(/ Creek\b/,' Cr.').trim();

@@ -15,6 +15,8 @@ import { releaseTrendSection } from "./release-trend";
 import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
 import { createCommandStatus } from "./status";
+import { createFocusView } from "./focus-view";
+import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
@@ -130,6 +132,9 @@ const PUMP_READINESS_KEY = "frog-pump-readiness";
 let pumpReadinessEnabled = true;
 try { pumpReadinessEnabled = localStorage.getItem(PUMP_READINESS_KEY) !== "off"; } catch { /* Storage can be disabled; stays on. */ }
 const referenceTools = moduleAt("command-reference");
+const cardTools = await moduleAt("focus-card");
+/** The place in the link that opened the page. */
+const arrivedAt = model.routeState(location.hash).selected;
 let referenceMatches: any[] = [],
   referenceResults = new Map<string, Concern>(),
   searchGeneration = 0,
@@ -154,7 +159,12 @@ let privateScope = "";
 let privateCamera = false;
 /** Where to return to while the wide weather view is open, and whether the camera has got out there yet. */
 let wideReturn: Camera | null = null, wideReached = false;
-const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
+/** One alert at a time: the alert or area that has the map to itself, or null. docs/command-weather-layout.md */
+let focusId: string | null = null, focusName = "", focusDetails = false;
+/** Its forecast was asked for from its card, and is on the map now. `weatherBefore` is what the county map showed until then. */
+let focusWeather = false, forecastOn = false, weatherBefore: { mode: WeatherMode; at: number | null } | null = null;
+let weatherAt: number | null = null, openingAt: number | null = null, weatherOpened = false;
+const layout = createCommandLayout({resize:()=>{placeFocus();requestAnimationFrame(()=>map?.resize());},onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 // The tools can finish loading after the first layout and put back their own direction, so set it again once they are ready.
@@ -174,7 +184,7 @@ const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 let weatherAsked = false;
 /** The person chose something, so the opening rain map no longer opens by itself. */
 let touched = false;
-const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = true; void weather.select(mode, options); };
+const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = weatherOpened = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
 const dayCards = createDayCards({
@@ -185,7 +195,7 @@ const dayCards = createDayCards({
   seek: (mode, at) => { if (!weather.seek(mode, at)) openWeather(mode, { at }); },
   clear: () => openWeather("off"),
   // The storm is the first thing on the map: the heaviest six hours it can show, held still.
-  ready: at => { if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
+  ready: at => { openingAt = at; if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
   compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
   panel: open => { if (!open || !matchMedia(COMPACT_VIEW_QUERY).matches) inspector.day(open); },
@@ -209,7 +219,7 @@ const weatherAnswers = createWeatherAnswers({
   },
   close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
-$("weather-close").onclick = () => openWeather("off");
+$("weather-close").onclick = () => { if (focusWeather) hideForecast(); else openWeather("off"); };
 const creekRecords = () => ({ concerns: feeds?.reference ?? [], gauges: feeds?.features.filter((f: any) => f.properties?.gaugeDisplay) ?? [] });
 /** The Creeks button's answer follows the river records, whether or not its layer is open. */
 async function answerCreeks() {
@@ -253,7 +263,7 @@ function refreshAreas() {
   if (areaShapesAsked || !areas.some(a => typeof a.outline === "string")) return;
   areaShapesAsked = true;
   void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
-    .then(shapes => { areaShapes = shapes; updateMap(); renderEvidence(); }, () => { areaShapesAsked = false; });
+    .then(shapes => { areaShapes = shapes; updateMap(); renderEvidence(); }, () => { areaShapesAsked = false; updateMap(); });
 }
 /** Flood alerts for one agency's report: over the area, the place that agency looks after, or, for a city, any part of the city. The alerts are the
  *  ones on screen when the report was opened. */
@@ -295,6 +305,99 @@ function reportButton(area: WatchArea) {
     alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
+const focusView = createFocusView({ host: $("focus-view"), back: () => navigate("watch", null), next: id => select(id), more: () => inspector.show("place"),
+  forecast: () => { if (focusWeather) hideForecast(); else showForecast(); }, call: () => { const c = current(), area = c && areaFor(c); return area ? bringInSections(area) : []; },
+  resized: () => {} });
+/** Every alert and every area to watch opens this way. Other places keep their panel. */
+function focusTarget() {
+  const c = current();
+  return c && !privateSelection && !c.private && state.value.view === "watch" && (c.kind === "alert" || areaFor(c)) ? c : undefined;
+}
+/** Follows the open place: takes the map over for an alert, and gives it back as it was. Runs before the panel and the map are drawn. */
+function syncFocus() {
+  const c = focusTarget(), id = c?.id ?? null, left = focusId;
+  if (id !== left) {
+    focusId = id;
+    if (focusWeather) hideForecast(false);
+    layout.focus(id !== null);
+    if (id !== null) { weather.suspend(); focus.request(id); }
+    else {
+      map?.spotlight?.(null);
+      if (!current()) {
+        if (state.value.selected && state.value.view === "watch") notify(`${focusName} is no longer listed. Here is the whole county.`);
+        goHome();
+      }
+      if (weatherBefore) { const { mode, at } = weatherBefore; weatherBefore = null; if (mode !== "off") openWeather(mode, at === null ? {} : { at }); }
+      // Opened from a link, before the county map had its rain: it gets it now.
+      else if (!weatherOpened && openingAt !== null && !current()) openWeather("rain", { at: openingAt });
+      else weather.resume();
+    }
+  }
+  if (c) {
+    const area = areaFor(c), next = cardTools.focusNext(cardTools.focusOrder(areas, feeds.concerns), c.id);
+    focusName = c.name;
+    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), next, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
+  } else focusView.show(null);
+  placeFocus();
+  if (id !== null && id !== left && !$("focus-view").hidden) focusView.announce();
+}
+/** The card steps aside while Details is open, and on a phone the rest of the page steps aside for the card. */
+function placeFocus() {
+  const details = focusId !== null && !$("evidence").hidden, shown = focusId !== null && !details && !$("map-panel").hidden;
+  $("focus-view").hidden = !shown;
+  document.body.classList.toggle("one-alert", shown);
+  document.body.classList.toggle("alert-open", focusId !== null);
+  document.body.classList.toggle("alert-weather", focusId !== null && forecastOn);
+  if (details === focusDetails) return;
+  focusDetails = details;
+  if (focusId !== null && !matchMedia(COMPACT_VIEW_QUERY).matches) refitFocus();
+}
+/** Frames the open place again, once the page has settled around it. */
+const refitFocus = () => requestAnimationFrame(() => { if (focusId === null) return; focus.request(focusId); updateMap(); });
+function showForecast() {
+  weatherBefore ??= { mode: weather.snapshot.mode, at: weatherAt };
+  openWeather("off");
+  focusWeather = true;
+  weather.requestAutoplay(focusId!);
+  weather.syncAdvisory(true);
+}
+function hideForecast(redraw = true) {
+  focusWeather = forecastOn = false;
+  openWeather("off");
+  if (redraw) { renderEvidence(); refitFocus(); }
+}
+/** The forecast is on once its layer opens, and off again if it fails or is closed. A layer always passes through "off" as it changes. */
+function forecastMode(mode: WeatherMode) {
+  if (!focusWeather) return;
+  if (mode !== "off") { if (!forecastOn) { forecastOn = true; queueMicrotask(() => { renderEvidence(); refitFocus(); }); } }
+  else if (forecastOn) queueMicrotask(() => { if (focusWeather && weather.snapshot.mode === "off") hideForecast(); });
+}
+let litTools: any, litAsked = false, litKept: { key: string; lit: ReturnType<typeof litShape> } | null = null;
+/** What to light for the open place. `ready` is false while its outline or the tool that joins outlines is on its way. */
+function litPlace(c: Concern) {
+  const area = areaFor(c), outline = area ? areaTools!.areaShape(area, areaShapes) : null;
+  const points = (area?.landmarks ?? []).map(([name, at]) => ({ name, at }));
+  const color = c.kind === "alert" ? "#ff7a6b" : "#ffb84d";
+  if (area && !outline) return { color, ready: typeof area.outline !== "string" || !areaShapesAsked, points: [{ name: area.name, at: area.point }], ...litCircle(area.point) };
+  if (area && typeof area.outline === "string") points.push({ name: "River gauge", at: area.point });
+  const shapes = outline ? [outline] : c.features.map((f: any) => f.geometry);
+  if (shapes.length > 1 && !litAsked) {
+    litAsked = true;
+    void import("polygon-clipping").then(m => { litTools = (m as any).default ?? m; }, () => { litTools = {}; }).then(updateMap);
+  }
+  const ready = shapes.length < 2 || !!litTools, key = JSON.stringify([c.id, c.revision, ready, shapes.length, !!areaShapes]);
+  if (litKept?.key !== key) litKept = { key, lit: litShape(shapes, litTools?.union ?? null) };
+  return { color, ready, points, shape: null, mask: null, ...litKept.lit };
+}
+/** Lights the open place and, when asked, frames it in the room its card leaves. */
+function drawFocus(c: Concern) {
+  const { ready, ...lit } = litPlace(c);
+  map!.spotlight?.(lit);
+  if (!focus.pending || !ready) return;
+  focus.resolve(c, {}, false);
+  const b = lit.shape && model.geometryBounds([{ geometry: lit.shape }]);
+  map!.focus((b as Bounds | null) ?? HOME, true, focusView.room(), { flat: true });
+}
 void loadAreaTools();
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
@@ -303,10 +406,11 @@ const weather = createCommandWeather({
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   county,
   onProductChange:()=>inspector.clearReading(),
-  onFrame:time=>dayCards.frame(time),
+  onFrame:time=>{ if (time !== null) weatherAt = time; dayCards.frame(time); },
+  covered:()=>focusId !== null && !focusWeather,
   getCreeks: creekRecords,
   getRivers: riverRecords,
-  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);dayCards.layer(mode);
+  onMode:(mode,asked)=>{weatherAsked=asked;forecastMode(mode);weatherAnswers.mode(mode);dayCards.layer(mode);
     const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
     if (mode === "off") setWide(false);
     $("map-wide").hidden = !reaches && !wideReturn;requestAnimationFrame(()=>map?.resize());},
@@ -550,7 +654,7 @@ function route() {
   state.patch(next);
   if (changed) {
     const saved = cameras.get(next.selected || "");
-    if (saved && !(focus.pending && current()?.kind === "alert")) {
+    if (saved && !focusTarget() && !(focus.pending && current()?.kind === "alert")) {
       state.patch({ camera: saved });
       map?.restore(saved);
       focus.cancel(next.selected || undefined);
@@ -596,9 +700,13 @@ document
   .forEach((b) => (b.onclick = () => select(b.dataset.place!)));
 function select(id: string) {
   touched = true;
-  inspector.show('place',false);
-  if(!matchMedia(COMPACT_VIEW_QUERY).matches)pane('details');
-  weather.requestAutoplay(id);
+  const alone = areas.some(a => a.id === id) || feeds.concerns.some(c => c.id === id && c.kind === "alert");
+  if (alone) inspector.hide();
+  else {
+    inspector.show('place',false);
+    if(!matchMedia(COMPACT_VIEW_QUERY).matches)pane('details');
+    weather.requestAutoplay(id);
+  }
   invalidateSearch();
   const site = [...authorizedSites, ...privateTasks()].find((c) => c.id === id);
   if (site) {
@@ -622,7 +730,8 @@ function select(id: string) {
     updateMap();
     syncAdvisoryWeather(true);
   }
-  if (matchMedia(COMPACT_VIEW_QUERY).matches) {
+  if (alone) pane("map");
+  else if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
     pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls", "creek-sensors"].includes(clicked?.id || "")) && (clicked?.features.length || clicked?.kind === "alert" && model.advisoryForecastMode(clicked)) ? "map" : "details"); // an alert's weather is on the map even when NWS sent no outline
   }
@@ -1072,8 +1181,11 @@ const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => fee
   }, select, notify,
   changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
+  syncFocus();
   const c = current();
-  inspector.selection(c?.id??null);
+  // A link can arrive before the areas are known. Its place waits for them, so Details does not flash open first.
+  const arriving = c?.id === arrivedAt && !touched && !firstCheckDone && ["river", "burn-scar"].includes(c.kind);
+  inspector.selection(c?.id??null, focusId !== null || arriving);
   if (!c) {
     cameraPanel.clear();
     lastEvidence = "";
@@ -1461,7 +1573,7 @@ function updateMap() {
     ? advisoryRoadContext?.features || [] : [];
   const floodGauges: any[] = c?.kind === "alert" && model.advisoryProfile(c.name).type === "water"
     ? model.advisoryGauges(c, feeds.features) : [];
-  let features = feeds.features;
+  let features: any[] = areaTools ? areaTools.countyFeatures(feeds.features) : feeds.features;
   const triggerFeatures = c ? [...(c.trigger?.features || []),
     ...(c.trigger?.relatedIds?.length ? nearby(c).flatMap(r => r.features) : [])] : [];
   if (c) {
@@ -1492,7 +1604,8 @@ function updateMap() {
   const selectedKeys = new Set((c?.features || []).map(featureKey));
   features = features.map((f) => selectedKeys.has(featureKey(f)) ? { ...f, properties: { ...f.properties, selected: true } } : f);
   map.set({ type: "FeatureCollection", features });
-  const gauges = features.filter(f => f.properties?.gaugeDisplay);
+  // The key lists every reading, also those the county map leaves to Creeks and Rivers.
+  const gauges = (c ? features : feeds.features).filter(f => f.properties?.gaugeDisplay);
   const burnFeatures = feeds.reference.find(r=>r.id === "burn-scars")?.features || [];
   $("gauge-key").hidden = !gauges.length && !feeds.counties?.length && !feeds.mapContext && !feeds.errors["Burn scars & city boundaries"];
   $("gauge-readings").replaceChildren(...gauges.map(f => {
@@ -1557,7 +1670,8 @@ function updateMap() {
     : millCreek ? millCreek.caption
     : satellite ? satellite.caption
     : "Reference terrain · major waterways");
-  if (focus.pending && c) {
+  if (focusId !== null && c?.id === focusId) drawFocus(c);
+  else if (focus.pending && c) {
     const loadingWatershed = feeds.watershedPending === true;
     const b = focus.resolve(c, {triggers:[...triggerFeatures, ...(areaPicture?.outlines.filter(f => f.properties.id === c.id) ?? [])], gauges:floodGauges, watershed:basin}, loadingWatershed);
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
@@ -1807,7 +1921,8 @@ function syncAdvisoryRoads() {
 }
 function syncAdvisoryWeather(reopen = false) {
   syncAdvisoryRoads();
-  weather.syncAdvisory(reopen);
+  // In the focus view weather waits until its card is asked for it.
+  if (focusId === null) weather.syncAdvisory(reopen);
 }
 $("explore-burn-scars").onclick = () => {
   if (feeds.reference.some(r=>r.id === "burn-scars")) {burnContextPreference=true;select("burn-scars");}
