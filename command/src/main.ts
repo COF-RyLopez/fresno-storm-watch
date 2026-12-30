@@ -1012,7 +1012,7 @@ function ownersFold(who: WhoToCall, open: boolean) {
 }
 let evidenceId = "";
 const cameraPanel = createCameraPanel({ tools: referenceTools, select });
-const cityPanel = createCityPanel({ tools: cityTools, feeds: () => feeds, select, notify,
+const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), select, notify,
   changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
   const c = current();
@@ -1101,11 +1101,11 @@ function renderEvidence() {
     el("p", c.quality, "quality"),
   );
   if (city) {
-    out.append(cityPanel.copyButton(c));
+    out.append(cityPanel.copyButton(c), cityPanel.pdfButton([c.id], c.name));
     put("Read the briefing", ...cityPanel.briefing(c));
     put("City Facebook page", ...cityPanel.facebook(c, () => out.querySelector<HTMLDetailsElement>('[data-fold="City Facebook page"]')));
   }
-  if (c.cityIds) out.append(cityPanel.list(c.cityIds, true));
+  if (c.cityIds) out.append(cityPanel.pdfButton(c.cityIds, "Fresno County cities"), cityPanel.list(c.cityIds, true));
   if (reached) put(reached.title, cityPanel.list(reached.ids, true));
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
   if (c.guidance && alert) {

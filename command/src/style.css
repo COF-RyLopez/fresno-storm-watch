@@ -1439,6 +1439,7 @@ button {
 .river-glance :is(td > a, .row-open) { font:inherit; color:inherit; text-decoration:underline; text-underline-offset:3px; }
 .river-glance .row-open { min-height:0; padding:0; border:0; background:none; text-align:right; cursor:pointer; }
 .city-copy { width:100%; min-height:44px; margin:12px 0; }
+.city-copy + .city-copy { margin-top:0; }
 .evidence .city-briefing { white-space:pre-line; user-select:text; }
 .city-facebook iframe { display:block; width:100%; max-width:320px; height:600px; margin:0 auto; border:0; background:#fff; }
 .city-list { display:grid; }

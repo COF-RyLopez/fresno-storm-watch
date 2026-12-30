@@ -1,5 +1,6 @@
 import type { Concern, FeedState } from "./contracts";
-import type { Modules } from "./module-contracts";
+import type { Modules, ModuleLoader } from "./module-contracts";
+import type { WatchArea } from "../../site/lib/watch-areas.js";
 
 const el = (tag: string, text?: string, className?: string) => {
   const n = document.createElement(tag);
@@ -12,12 +13,18 @@ export interface CityRow { label: string; value: string; note?: string | null; h
 
 /** One city's panel: what is heading its way, what the city posted, and a briefing to copy. Rules are in site/lib/city-model.js.
  *  The forecast loads when a city is opened, not for all fifteen on every visit. */
-export function createCityPanel({ tools, feeds, select, notify, changed }: {
-  tools: Modules["city-model"]; feeds: () => FeedState; select: (id: string) => void;
+export function createCityPanel({ tools, moduleAt, feeds, watching, select, notify, changed }: {
+  tools: Modules["city-model"]; moduleAt: ModuleLoader; feeds: () => FeedState;
+  /** Areas to watch and the contact list, for the lines of the status PDF that name them. */
+  watching: () => { areas: WatchArea[]; contacts: any }; select: (id: string) => void;
   notify: (text: string) => void; changed: (id: string) => void;
 }) {
   const forecasts = new Map<string, { at: number; place: any; loading: boolean }>();
   const outlookOf = (id: string) => feeds().cities?.cities.find((o: any) => o.city.id === id);
+  const read = (outlook: any, place: any) => {
+    const ends = outlook.covers.map((a: any) => a.alertTiming?.end).filter(Number.isFinite);
+    return tools.cityWeather(place, ends.length ? Math.max(...ends) : null);
+  };
   function weatherFor(outlook: any) {
     const { city } = outlook, held = forecasts.get(city.id), age = held ? Date.now() - held.at : Infinity;
     if (!held?.loading && age > (held?.place ? FRESH : RETRY)) {
@@ -28,10 +35,45 @@ export function createCityPanel({ tools, feeds, select, notify, changed }: {
     }
     const now = forecasts.get(city.id)!;
     if (!now.place) return now.loading ? undefined : null;
-    const ends = outlook.covers.map((a: any) => a.alertTiming?.end).filter(Number.isFinite);
-    return tools.cityWeather(now.place, ends.length ? Math.max(...ends) : null);
+    return read(outlook, now.place);
+  }
+  /** The forecast for a PDF: the held one while fresh, else a new one. Null is printed as "Not available". */
+  async function forecastFor(outlook: any) {
+    const held = forecasts.get(outlook.city.id);
+    if (held?.place && Date.now() - held.at <= FRESH) return read(outlook, held.place);
+    try {
+      const place = await tools.loadCityWeather(outlook.city, AbortSignal.timeout(20000));
+      forecasts.set(outlook.city.id, { at: Date.now(), place, loading: false });
+      return read(outlook, place);
+    } catch { return null; }
+  }
+  let making = false;
+  async function makePdf(ids: string[], name: string) {
+    if (making) return;
+    if (feeds().loading) { notify("Command is still checking its sources. Try again in a moment."); return; }
+    making = true; notify(ids.length === 1 ? `Making the PDF for ${name}…` : `Making ${ids.length} pages…`);
+    try {
+      // The writer is large, so it loads only when someone asks for a PDF.
+      const [sheets, { cityPdf }] = await Promise.all([moduleAt("city-sheet"), import("./city-pdf")]);
+      const rain = await sheets.loadMeasuredRain(AbortSignal.timeout(20000)).catch(() => null);
+      const outlooks = ids.map(outlookOf).filter(Boolean), forecast = await Promise.all(outlooks.map(forecastFor));
+      const now = Date.now(), { areas, contacts } = watching();
+      const file = new Blob([await cityPdf(outlooks.map((outlook, i) => sheets.citySheet({ outlook, weather: forecast[i], feeds: feeds(), rain, areas,
+        office: contacts?.agencies.county ?? null, href: location.href }, now))) as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
+      const a = el("a") as HTMLAnchorElement, url = URL.createObjectURL(file);
+      a.href = url; a.download = sheets.sheetFile(name, now); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      notify(`${ids.length === 1 ? `PDF for ${name}` : `PDF with ${ids.length} pages`} saved to your downloads. Check it, then email it.`);
+    } catch { notify("The PDF could not be made. Try again in a moment."); }
+    finally { making = false; }
   }
   return {
+    /** One city's status PDF, or every city's in one file. */
+    pdfButton(ids: string[], name: string) {
+      const b = el("button", ids.length === 1 ? "Make status PDF for " + name : `Make status PDF for all ${ids.length} cities`, "city-copy") as HTMLButtonElement;
+      b.type = "button"; b.onclick = () => void makePdf(ids, name);
+      return b;
+    },
     /** Key facts, or null for anything that is not a city. */
     glance(c: Concern): { title: string; headline: null; rows: CityRow[] } | null {
       const outlook = c.kind === "city" && outlookOf(c.id);

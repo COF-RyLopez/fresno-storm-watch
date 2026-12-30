@@ -1,0 +1,101 @@
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import type { citySheet } from "../../site/lib/city-sheet.js";
+
+export type Sheet = ReturnType<typeof citySheet>;
+const W = 612, H = 792, LEFT = 40, RIGHT = W - 40, LABEL = 82;
+const ink = rgb(.09, .13, .16), quiet = rgb(.34, .4, .44), blue = rgb(.05, .33, .5), band = rgb(.92, .95, .97), edge = rgb(.55, .62, .67);
+
+/** The built-in PDF fonts only hold Western letters. Swap the usual others, and show anything left as "?" rather than fail in a storm. */
+export const plain = (text: string) => text.normalize("NFC").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/≥/g, "at least ").replace(/≤/g, "at most ").replace(/→/g, "to")
+  .replace(/−/g, "-").replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7e\u00a1-\u00ff–—‘’“”•…]/g, "?");
+
+function wrap(text: string, font: PDFFont, size: number, width: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of plain(text).split(" ").filter(Boolean)) {
+    const next = line ? line + " " + word : word;
+    if (line && font.widthOfTextAtSize(next, size) > width) { lines.push(line); line = word; } else line = next;
+  }
+  return line ? [...lines, line] : lines;
+}
+
+/** One page for each city: what we see, what is coming, and boxes the city can type into. Nothing here is sent or stored. */
+export async function cityPdf(sheets: Sheet[]): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create(), form = pdf.getForm();
+  const body = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.setTitle(sheets.length === 1 ? sheets[0]!.title : "Fresno County storm status by city"); pdf.setLanguage("en-US");
+  for (const sheet of sheets) {
+    // A busy city shrinks its text a little before anything is cut; the questions keep their size.
+    let scale = 1;
+    while (scale > .72 && layout(null, sheet, scale) < 34) scale -= .04;
+    layout(pdf.addPage([W, H]), sheet, scale);
+  }
+  return pdf.save();
+
+  /** Draws the page, or with no page only measures it. Returns the lowest point used. */
+  function layout(page: PDFPage | null, sheet: Sheet, scale: number) {
+    let y = H - 46;
+    const size = 9.5 * scale, step = 12.2 * scale;
+    const say = (text: string, x: number, at: number, points: number, font = body, color = ink) => page?.drawText(plain(text), { x, y: at, size: points, font, color });
+    const block = (text: string, x: number, points: number, width: number, font = body, color = ink, gap = points * 1.28) => {
+      for (const line of wrap(text, font, points, width)) { say(line, x, y, points, font, color); y -= gap; }
+    };
+    const heading = (text: string) => {
+      y -= 7 * scale;
+      page?.drawRectangle({ x: LEFT, y: y - 4, width: RIGHT - LEFT, height: 15, color: band });
+      say(text, LEFT + 6, y, 9.5, bold, blue); y -= 17;
+    };
+    const rows = (list: Sheet["now"]) => {
+      for (const { label, value, note } of list) {
+        say(label, LEFT + 6, y, size, body, quiet);
+        const x = LEFT + 6 + LABEL, width = RIGHT - x, head = bold.widthOfTextAtSize(plain(value) + "  ", size);
+        // The note follows the value on its line when it fits, else it starts below.
+        const beside = note && head + body.widthOfTextAtSize(plain(note), size) <= width;
+        if (beside) { say(value, x, y, size, bold); say(note, x + head, y, size); y -= step; }
+        else { block(value, x, size, width, bold, ink, step); if (note) block(note, x, size, width, body, ink, step); }
+        y -= 1.6 * scale;
+      }
+    };
+    say(sheet.title, LEFT, y, 20, bold); y -= 16;
+    say(`From Fresno County EOC. ${sheet.asOf}.`, LEFT, y, 10, body, quiet); y -= 8;
+    heading("WHAT WE SEE NOW"); rows(sheet.now);
+    for (const gap of sheet.gaps) block(gap, LEFT + 6, size * .94, RIGHT - LEFT - 12, body, quiet, step * .96);
+    heading("WHAT TO WATCH"); rows(sheet.ahead);
+    heading(`WHAT WE NEED FROM ${sheet.city.toUpperCase()}: click a box to mark it or type`);
+    for (const q of sheet.questions) {
+      const key = `${sheet.id.replace(":", "-")}.${q.name}`;
+      say(q.label, LEFT + 6, y, 9.5, bold);
+      if (q.kind === "text") {
+        const height = q.lines! * 12 + 5; y -= 5 + height;
+        if (page) {
+          const field = form.createTextField(key);
+          if (q.lines! > 1) field.enableMultiline();
+          field.addToPage(page, { x: LEFT + 6, y, width: RIGHT - LEFT - 12, height, font: body, borderWidth: .7, borderColor: edge, backgroundColor: rgb(1, 1, 1), textColor: ink });
+          field.setFontSize(9.5); tip(field, `${sheet.city}: ${q.label}`);
+        }
+        y -= 13;
+      } else {
+        y -= 15;
+        const group = page && q.kind === "one" ? form.createRadioGroup(key) : null, width = (RIGHT - LEFT - 12) / (q.kind === "one" ? 4 : 3);
+        if (group) tip(group, `${sheet.city}: ${q.label}`);
+        q.options!.forEach((option, i) => {
+          const column = q.kind === "one" ? i : i % 3, x = LEFT + 6 + column * width, line = q.kind === "one" ? 0 : Math.floor(i / 3), at = y - line * 15;
+          const box = { x, y: at - 2, width: 11, height: 11, borderWidth: .8, borderColor: edge, backgroundColor: rgb(1, 1, 1), textColor: blue };
+          if (page) { if (group) group.addOptionToPage(option, page, box); else { const check = form.createCheckBox(`${key}.${i + 1}`); check.addToPage(page, box); tip(check, `${sheet.city}: ${option}`); } }
+          say(option, x + 16, at, 9.5);
+        });
+        y -= (q.kind === "one" ? 1 : Math.ceil(q.options!.length / 3)) * 15 + 2;
+      }
+    }
+    y -= 1;
+    const top = y + 8, words = "See the latest: " + sheet.link;
+    say(words, LEFT, y, 8.5, bold, blue);
+    if (page) page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
+      Rect: [LEFT, y - 3, LEFT + bold.widthOfTextAtSize(words, 8.5), top], A: { Type: "Action", S: "URI", URI: PDFString.of(sheet.link) } })));
+    y -= 11.5;
+    for (const line of sheet.closing) block(line, LEFT, 8.5, RIGHT - LEFT, body, quiet, 10.5);
+    return y + 10.5;
+  }
+}
+/** What a screen reader says for a box. */
+const tip = (field: { acroField: { dict: { set(key: PDFName, value: PDFString): void } } }, text: string) => field.acroField.dict.set(PDFName.of("TU"), PDFString.of(plain(text).replace(/([()\\])/g, "\\$1")));
