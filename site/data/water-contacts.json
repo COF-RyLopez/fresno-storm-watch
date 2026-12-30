@@ -45,6 +45,18 @@
    "short": "Levee district",
    "phone": "(559) 400-2077"
   },
+  "usfs": {
+   "name": "US Forest Service",
+   "short": "Forest Service"
+  },
+  "pge": {
+   "name": "PG&E",
+   "short": "PG&E"
+  },
+  "roads": {
+   "name": "Fresno County Roads",
+   "short": "County Roads"
+  },
   "jid": {
    "name": "James Irrigation District",
    "short": "James Irrigation"

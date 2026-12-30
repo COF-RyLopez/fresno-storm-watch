@@ -28,6 +28,7 @@ import { gaugeDisplay } from "./command-gauge.js";
 import { BASIN_FILE, basinRow, validateBasinRain } from "./basin-rain-model.js";
 import { RANGES_FILE, currentRanges, rangeRow, validateCreekRanges } from "./creek-range-model.js";
 import { contextRecords } from "./command-context.js";
+import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
 import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
@@ -499,6 +500,7 @@ export function createCommandFeeds({
     sensorSnapshot = null,
     rangeSnapshot = null,
     basinSnapshot = null,
+    burnRain = null,
     zoneShapes = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
@@ -539,7 +541,7 @@ export function createCommandFeeds({
         return snow ? { ...row, evidence: [...row.evidence, snow] } : row;
       });
     }
-    const all = [...assessment.rows, ...Object.values(sources).flat()];
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
@@ -555,6 +557,7 @@ export function createCommandFeeds({
       timeline,
       counties,
       mapContext,
+      burnRain,
     });
   }
   async function job(name, fn) {
@@ -779,6 +782,14 @@ export function createCommandFeeds({
         const context = await read("command-context.json", "low");
         const rows = contextRecords(context);
         if (alive) { mapContext = context; sources.context = rows; }
+      }),
+      job("Burn scar rain check", async () => {
+        const reference = burnRain?.reference ?? await loadBurnScars(AbortSignal.timeout(25000), fetchImpl);
+        // The limits alone let a warning raise a scar while the forecast is missing.
+        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null };
+        const forecast = await read("burn-scars-latest.json", "low");
+        if (alive) burnRain = { reference, forecast };
+        if (forecastOverdue(forecast)) throw Error("Scheduled forecast check overdue");
       }),
     ]);
     if (!alive) return;

@@ -190,23 +190,27 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   riverIds=(layer?.cards||[]).map(f=>f.properties.gauge).filter(Boolean);lakeIds=(layer?.cards||[]).map(f=>f.properties.key);quietMap(!!layer);riverZooms();showGauges();
  }
  // Areas to watch: an edge around the watershed and one card each, over any weather. A place Creeks or Rivers already draws keeps that card.
- map.addSource('command-area-outlines',{type:'geojson',data:empty});map.addSource('command-area-cards',{type:'geojson',data:empty});
+ map.addSource('command-area-outlines',{type:'geojson',data:empty});map.addSource('command-area-cards',{type:'geojson',data:empty});map.addSource('command-area-fills',{type:'geojson',data:empty});
+ map.addLayer({id:'command-area-fills',type:'fill',source:'command-area-fills',paint:{'fill-color':'#ff5a4a','fill-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline-edge',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':'#13232b','line-width':6,'line-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':['get','color'],'line-width':3}},'watch-lines');
- map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':'bottom','icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':'bottom','icon-offset':['get','offset'],'icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
  const areaImages=new Map();let areaIds=[],lakeIds=[];
- /** @param {{cards:any[],outlines:any[]}} layer areaLayer() from watch-areas.js */
- function areas({cards,outlines}){
+ /** @param {{cards:any[],outlines:any[],fills?:any[]}} layer areaLayer() from watch-areas.js */
+ function areas({cards,outlines,fills=[]}){
   if(destroyed)return;
+  // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
+  const narrow=map.getContainer().clientWidth<600;
   for(const f of cards){
-   const {card,key}=f.properties,signature=JSON.stringify(card),id='area-'+key;
-   if(areaImages.get(key)===signature)continue;
+   const {key,east}=f.properties,card={...f.properties.card,pointer:narrow&&east?.93:.5},signature=JSON.stringify(card),id='area-'+key;
+   if(areaImages.get(key)?.signature===signature)continue;
    // The card is as wide as its words, and updateImage only takes a picture of the same size.
    if(map.hasImage(id))map.removeImage(id);
-   map.addImage(id,areaCard(card),{pixelRatio:CARD_SCALE});areaImages.set(key,signature);
+   const image=areaCard(card);map.addImage(id,image,{pixelRatio:CARD_SCALE});areaImages.set(key,{signature,shift:image.width/CARD_SCALE*(.5-card.pointer)});
   }
   map.getSource('command-area-outlines').setData({type:'FeatureCollection',features:outlines});
-  map.getSource('command-area-cards').setData({type:'FeatureCollection',features:cards});
+  map.getSource('command-area-fills').setData({type:'FeatureCollection',features:fills});
+  map.getSource('command-area-cards').setData({type:'FeatureCollection',features:cards.map(f=>({...f,properties:{...f.properties,offset:[areaImages.get(f.properties.key).shift,0]}}))});
   areaIds=cards.map(f=>f.properties.key);showGauges();
  }
  let weatherNumbers=false;
