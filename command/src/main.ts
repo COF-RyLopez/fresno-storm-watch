@@ -7,6 +7,7 @@ import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./we
 import { createWeatherAnswers, type Answer } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
+import { createAgencyReports, type ReportAgency } from "./agency-reports";
 import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
@@ -253,6 +254,33 @@ function refreshAreas() {
   areaShapesAsked = true;
   void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
     .then(shapes => { areaShapes = shapes; updateMap(); }, () => { areaShapesAsked = false; });
+}
+const alertsAt = (area: WatchArea) => feeds.concerns.filter(c => c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
+  && model.advisoryMatches(c, { geometry: { type: "Point", coordinates: area.point } }));
+const agencyReports = createAgencyReports({ moduleAt, host: document.body, notify });
+/** What one agency's report needs beyond the area's own words: the weather, and the forecast at the place it looks after. A source that
+ *  fails leaves its panel saying so. The readings are the ones on screen when the report was opened, so its words and pictures agree. */
+function reportSeeing(area: WatchArea, now: number) {
+  const seen = feeds, rains = new Map<string, Promise<any>>();
+  return async (to: ReportAgency, signal: AbortSignal) => {
+    const [draw, words, rivers, creeks] = await Promise.all([moduleAt("report-picture"), moduleAt("agency-report"), loadRiverTools(), moduleAt("creek-map")]), failed = () => null;
+    const at = to.spot?.at ?? area.point, place = at.join(), key = to.spot?.gauge ?? area.key;
+    const own = draw.levelSeries(seen.bundle?.input?.entries?.find((e: any) => e.id === key)?.gauge, seen.features.find((f: any) => f.properties?.gaugeId === key)?.properties?.gaugeDisplay);
+    const title = key === area.key ? area.name : seen.bundle?.input?.gauges?.stations?.find((s: any) => s.id === key)?.name ?? key;
+    // Two agencies can share a place, so moving from one to the other must not cancel its rain.
+    if (!rains.has(place)) rains.set(place, draw.loadSpotRain(at, AbortSignal.timeout(45000), now).catch(() => { rains.delete(place); return null; }));
+    const [weather, rain, lines, shapes, outline] = await Promise.all([draw.loadReportWeather(signal), rains.get(place)!,
+      rivers.loadRiverLines(signal).catch(failed), areaShapes ?? (typeof area.outline === "string" ? creeks.loadCreekShapes(signal).catch(failed) : null), county]);
+    return { lines: words.spotLines({ spot: to.spot, area, title, level: own, rain }, now),
+      picture: (asks: string[], by: string) => draw.agencyPicture({ area, to, asks, by, spot: to.spot, weather, rain, county: outline, rivers: lines,
+        outline: areaTools!.areaLayer([area], shapes).outlines[0]?.geometry ?? null, level: own, levelTitle: title, hours: draw.scarHours(seen.burnRain?.forecast, area.key, now) }, now) };
+  };
+}
+/** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
+function reportButton(area: WatchArea) {
+  if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
+  return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alerts: alertsAt(area),
+    alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
 void loadAreaTools();
@@ -1089,7 +1117,7 @@ function renderEvidence() {
       table.append(row);
     }
     out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
-      ...(area ? bringInSections(area) : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
+      ...(area ? [...bringInSections(area), ...reportButton(area)] : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
       ...(glance.rows.length ? [table] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
       ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
