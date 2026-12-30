@@ -21,6 +21,11 @@ test('the guide covers every weather layer and every Explore button',()=>{
  assert(layers.length>=8&&explore.length>=15);
  for(const name of [...layers,...explore])must(named.has(name),`“${name}” is new in Command. Add it to site/how-to.html and change its date.`);
 });
+test('links in the printed part are full addresses, so a PDF works wherever it was made',()=>{
+ const links=[...guide.match(/<main>[\s\S]*<\/main>/)[0].matchAll(/href="([^"]*)"/g)].map(m=>m[1]);
+ assert(links.length>=1);
+ for(const link of links)must(link.startsWith('https://'),`The guide links to “${link}”. Use the full https address.`);
+});
 test('Command links to the guide and to its print window',()=>{
  assert(app.includes('href="../how-to.html"')&&app.includes('href="../how-to.html#print"'));
 });
