@@ -8,14 +8,16 @@ interface InspectorOptions {
 
 /** One in-memory inspector; visibility never changes the selected location. */
 export function createCommandInspector({pane,resize,changed,get=id=>document.getElementById(id)!}: InspectorOptions){
+  /** What was tapped, in its own words: the panel's title. */
+  let name = '';
   let selected: string | null = null, panel: Panel | null = null;
   let returnPanel: Exclude<Panel,'reading'> = 'place';
   function render(){
     get('evidence').hidden=panel===null;
     get('watch-view').classList.toggle('has-selection',panel!==null);
-    for(const name of ['place','weather','key','reading','day'] as const)get(name==='key'?'map-key-inspector':name+'-inspector').hidden=panel!==name;
-    for(const name of ['place','weather','key'] as const)get('inspector-'+name).setAttribute('aria-pressed',String(panel===name||name==='place'&&panel==='reading'));
-    get('inspector-title').textContent=panel==='weather'?'Weather details':panel==='key'?'Map key & layers':panel==='reading'?'Map reading':panel==='day'?'What to look for':'Selected place';
+    for(const id of ['place','weather','key','reading','day'] as const)get(id==='key'?'map-key-inspector':id+'-inspector').hidden=panel!==id;
+    for(const id of ['place','weather','key'] as const)get('inspector-'+id).setAttribute('aria-pressed',String(panel===id||id==='place'&&panel==='reading'));
+    get('inspector-title').textContent=panel==='weather'?'Weather details':panel==='key'?'Map key & layers':panel==='reading'?'Map reading':panel==='day'?'What to look for':name||'Nothing selected';
     get('inspector-navigation').hidden=panel==='day';
     get('inspector-root').toggleAttribute('selected',panel!=='reading');
     get('reading-flow-item').toggleAttribute('selected',panel==='reading');
@@ -28,9 +30,9 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   }
   get('weather-details-open').onclick=()=>show('weather');
   get('map-key-open').onclick=()=>show('key');
-  for(const name of ['place','weather','key'] as const)get('inspector-'+name).onclick=()=>show(name);
+  for(const id of ['place','weather','key'] as const)get('inspector-'+id).onclick=()=>show(id);
   const back=()=>show(returnPanel);
-  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?'Back to selected place':'Choose a place';};
+  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?`Back to ${name||'details'}`:'Choose a place';};
   get('reading-back').onclick=back;
   get('reading-flow-item').addEventListener('calciteFlowItemBack',event=>{event.preventDefault();back();});
   get('inspector-map').onclick=()=>{pane('map');get('command-map').focus({preventScroll:true});};
@@ -65,6 +67,11 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
       if(returnPanel==='day'){returnPanel='place';backLabel();}
       if(panel==='day'){panel=null;render();pane('map');}
     },
-    clear(){selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
+    /** The name of what is open. */
+    name(value: string){
+      if(value===name)return;
+      name=value;if(panel==='place')get('inspector-title').textContent=name||'Nothing selected';else if(panel==='reading')backLabel();
+    },
+    clear(){name='';selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
   };
 }

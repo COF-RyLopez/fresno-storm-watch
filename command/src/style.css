@@ -326,6 +326,11 @@ small {
 .inspector-body h3 { font-size:14px; margin:20px 0 8px; }
 #reading-content { white-space:pre-line; line-height:1.6; }
 #inspector-map { flex-shrink:0; min-height:44px; text-align:left; }
+/* On a computer the map is already beside the panel. */
+.watch-view:not([data-compact]) #inspector-map { display:none; }
+.inspector-navigation { padding-bottom:8px; }
+#inspector-title { overflow-wrap:anywhere; }
+#evidence-content > :first-child { margin-top:0; }
 #weather-issued { font-size:12px; color:var(--muted); }
 .panel-heading {
   display: flex;

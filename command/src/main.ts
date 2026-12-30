@@ -931,7 +931,7 @@ function renderEvidence() {
   inspector.selection(c?.id??null);
   if (!c) {
     lastEvidence = "";
-    $("evidence-name").textContent = "Choose a place";
+    inspector.name("");
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
     return;
   }
@@ -960,7 +960,7 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  $("evidence-name").textContent = glance?.title ?? c.name;
+  inspector.name(glance?.title ?? c.name);
   const out = $("evidence-content");
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);

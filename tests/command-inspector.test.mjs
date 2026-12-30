@@ -49,3 +49,11 @@ test('Flow Back returns to the originating weather section; clear deselects priv
  assert.equal(h.get('reading-flow-item').hasAttribute('selected'),false);
  assert.equal(h.get('evidence').hidden,true);
 });
+test('the panel is titled with the name of what is open, and a private name leaves with it',t=>{
+ const h=setup(t),title=()=>h.get('inspector-title').textContent;
+ h.inspector.selection('nws:1');h.inspector.name('Blizzard Warning');assert.equal(title(),'Blizzard Warning');
+ h.get('inspector-weather').onclick();h.inspector.name('Flood Watch');assert.equal(title(),'Weather details');
+ h.get('inspector-place').onclick();assert.equal(title(),'Flood Watch');
+ h.inspector.reading({readout:'25 mph'});assert.equal(h.get('reading-back').textContent,'Back to Flood Watch');
+ h.inspector.clear();h.inspector.show('place');assert.equal(title(),'Nothing selected');
+});
