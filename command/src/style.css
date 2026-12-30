@@ -1467,3 +1467,5 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .report-ask { display:block; padding:7px 0; }
 .report-fields { display:grid; gap:12px; margin-top:10px; }
 #agency-reports .report-text { max-width:none; margin:0; padding:14px 16px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--calcite-color-text-1); font:14px/1.5 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.report-picture { display:block; width:100%; height:auto; border-radius:8px; }
+.report-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }

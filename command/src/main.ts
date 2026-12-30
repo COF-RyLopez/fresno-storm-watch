@@ -258,11 +258,20 @@ function refreshAreas() {
 const alertsAt = (area: WatchArea) => feeds.concerns.filter(c => c.kind === "alert" && model.advisoryProfile(c.name).type === "water"
   && model.advisoryMatches(c, { geometry: { type: "Point", coordinates: area.point } }));
 const agencyReports = createAgencyReports({ moduleAt, host: document.body, notify });
+/** Radar, rain, and what set the area off, drawn for an email. A source that fails leaves its panel saying so. */
+async function reportPicture(area: WatchArea, signal: AbortSignal) {
+  const gauge = feeds.features.find((f: any) => f.properties?.gaugeId === area.key)?.properties?.gaugeDisplay, readings = feeds.bundle?.input?.entries?.find((e: any) => e.id === area.key)?.gauge, forecast = feeds.burnRain?.forecast;
+  const [draw, rivers, creeks] = await Promise.all([moduleAt("report-picture"), loadRiverTools(), moduleAt("creek-map")]), failed = () => null;
+  const [weather, spot, lines, shapes, outline] = await Promise.all([draw.loadReportWeather(signal), draw.loadSpotRain(area.point, signal).catch(failed),
+    rivers.loadRiverLines(signal).catch(failed), areaShapes ?? (typeof area.outline === "string" ? creeks.loadCreekShapes(signal).catch(failed) : null), county]);
+  return draw.areaPicture({ area, weather, spot, county: outline, rivers: lines, outline: areaTools!.areaLayer([area], shapes).outlines[0]?.geometry ?? null,
+    level: draw.levelSeries(readings, gauge), hours: draw.scarHours(forecast, area.key) });
+}
 /** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
 function reportButton(area: WatchArea) {
   if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
   return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alerts: alertsAt(area),
-    alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"] }), "primary city-copy")];
+    alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], picture: signal => reportPicture(area, signal) }), "primary city-copy")];
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
 void loadAreaTools();

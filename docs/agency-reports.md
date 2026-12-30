@@ -15,6 +15,18 @@ An area to watch (`docs/watch-areas.md`) has a **Write agency reports** button i
 - A failed NWS alert check is said in the email, never read as "no alerts".
 - A mail link over 2,000 characters can be cut off by mail apps on Windows, so a longer report is copy only. The usual ones are under 1,800.
 
+## The picture
+
+Ryan (2026-12-30) asked for weather graphics. Each report has one picture for the area: radar, three-day rain, rain at that spot every six hours, and what set the area off (creek level against its published stage, or drainages at the USGS limit each hour). A lake has no such chart.
+
+- **A mail link cannot carry a picture.** On a computer the reader copies the picture and pastes it into the email, or saves it. On a phone **Share with picture** hands the words and the picture to the share sheet together. A ready-made draft file (.eml) was left out: people report that the new Outlook opens those read-only or drops what is attached.
+- It is drawn from the sources, not from the map on screen, so it is the same whatever layer is open.
+- A source that fails leaves its panel saying so. A period with no number shows "?", never zero. The email works without the picture.
+- White background and its own rain colors, light to dark, up to 8 inches. The map's colors run the other way for a dark screen and stop at 2 inches.
+- Every time has its day, because the picture may be opened tomorrow.
+
+`site/lib/report-picture.js` draws it. `drawWeatherMap`, `drawBars` and `drawLevel` are separate, take any width and height, and return one line of words, so other sheets can use them.
+
 ## Where the requests come from
 
 `site/data/water-contacts.json`, kept by hand: `asks` on an agency are its usual requests, `asks` on an area's `bringIn` entry are for that place and come first, `cityAsks` go to every city, and `contactAsk` closes every list. They are a first draft written for this feature, not County policy, so the EOC should change them to fit. `npm run check` refuses an empty one.
