@@ -17,7 +17,8 @@ older fires have no USGS assessment we could find, so they never appear.
 
 **The forecast.** `scripts/collect-burn-scars.py` runs with each site update and writes `burn-scars-latest.json`. It uses NOAA's HRRR model:
 the newest run for 18 hours, then the newest 48-hour run, one 3 km cell per drainage. Hourly snow (as water) is subtracted.
-`site/lib/burn-scar-watch.js` turns it into the short text. A forecast more than six hours
+`site/lib/burn-scar-watch.js` turns it into the short text: the first stretch of hours with at least 5% of drainages at
+their limit (lulls of up to six hours are bridged), and the worst hour. A forecast more than six hours
 old is ignored, and the list then says the scars could not be checked. Rain so far comes from the MRMS radar totals of the same site update.
 
 **What it cannot tell you**

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {areaLayer,orderAreas} from '../site/lib/watch-areas.js';
-import {aboutHour,burnScarAreas,scarRecordId,scarRecords,warningFor,winterNumber} from '../site/lib/burn-scar-watch.js';
+import {burnScarAreas,riskWindow,scarRecordId,scarRecords,warningFor,windowText,winterNumber} from '../site/lib/burn-scar-watch.js';
 
 const contacts=JSON.parse(await readFile(new URL('../site/data/water-contacts.json',import.meta.url),'utf8'));
 const reference=JSON.parse(await readFile(new URL('../site/data/burn-scars.json',import.meta.url),'utf8'));
@@ -10,8 +10,8 @@ const now=Date.parse('2026-12-30T07:00:00Z'),[garnet,basin,salt]=reference.scars
 // The scars overlap in the east; the westernmost Basin drainage is Basin's alone.
 const west=basin.drainages.reduce((a,b)=>b.point[0]<a.point[0]?b:a).point;
 const scar=(s,n,more={})=>({id:s.id,drainages:s.drainages.length,reached:Array.from({length:n},(_,i)=>i),peakHour:.96,typicalLimit:1.02,
-  worstHourEnd:'2026-12-30T22:00:00Z',lastHourEnd:n?'2026-12-31T00:00:00Z':null,rainOnSnow:{share:0,most:0},...more});
-const forecast=(...scars)=>({schemaVersion:1,generatedAt:'2026-12-30T06:30:00Z',runs:['2026-12-30T05:00:00Z'],scars});
+  over:[0,0,30,0,n,40].map(v=>Math.min(v,n)),lastHourEnd:n?'2026-12-31T00:00:00Z':null,rainOnSnow:{share:0,most:0},...more});
+const forecast=(...scars)=>({schemaVersion:1,generatedAt:'2026-12-30T06:30:00Z',runs:['2026-12-30T05:00:00Z'],hourEnds:[18,19,20,21,22,23].map(h=>`2026-12-30T${h}:00:00Z`),scars});
 const box=([x,y],d=.02)=>({type:'Polygon',coordinates:[[[x-d,y-d],[x+d,y-d],[x+d,y+d],[x-d,y+d],[x-d,y-d]]]});
 const alert=(name,point)=>({id:'nws:a1',kind:'alert',name,alertTiming:{end:'2026-12-30T10:00:00Z'},features:[{geometry:box(point)}]});
 
@@ -23,8 +23,8 @@ test('the reference holds every rated drainage with a limit and a place inside i
 test('a scar appears only when enough drainages reach their limit',()=>{
   const areas=burnScarAreas({reference,forecast:forecast(scar(garnet,122),scar(basin,1),scar(salt,2)),contacts},now);
   assert.deepEqual(areas.map(a=>a.id),[garnet.id]);
-  assert.equal(areas[0].headline,'Heavy rain could start mudslides Wed about 1 PM. 122 of 522 drainages reach the USGS limit.');
-  assert.equal(areas[0].short,'Mudslide risk Wed 1 PM');
+  assert.equal(areas[0].headline,'Heavy rain could start mudslides Wed 11 AM to 3 PM, worst about 1 PM. 122 of 522 drainages reach the USGS limit.');
+  assert.equal(areas[0].short,'Mudslide risk Wed 11 AM to 3 PM');
   assert.match(areas[0].who.note,/second winter/);assert.doesNotMatch(areas[0].who.note,/snow/);
   assert.deepEqual(areas[0].who.bringIn.map(b=>b.short),['County','Forest Service','PG&E']);
   const layer=areaLayer(areas,null,areas[0].id);
@@ -59,14 +59,26 @@ test('an old, future or mismatched forecast shows nothing, and past rain is not 
   const data=forecast(scar(garnet,122));
   for(const at of ['2026-12-30T13:00:00Z','2026-12-30T05:00:00Z'])assert.deepEqual(burnScarAreas({reference,forecast:data},Date.parse(at)),[]);
   assert.deepEqual(burnScarAreas({reference,forecast:forecast(scar(garnet,122,{drainages:500}))},now),[]);
-  const ended=forecast(scar(garnet,122,{worstHourEnd:'2026-12-30T06:00:00Z',lastHourEnd:'2026-12-30T06:00:00Z'}));
+  const ended=forecast(scar(garnet,122,{lastHourEnd:'2026-12-30T06:00:00Z'}));
   assert.deepEqual(burnScarAreas({reference,forecast:ended},now),[]);
-  const easing=forecast(scar(garnet,122,{worstHourEnd:'2026-12-30T06:00:00Z'}));
-  assert.equal(burnScarAreas({reference,forecast:easing},now)[0].reason,'Heavy rain could start mudslides');
+  const later={...data,generatedAt:'2026-12-30T22:10:00Z'};
+  assert.equal(burnScarAreas({reference,forecast:later},Date.parse('2026-12-30T22:20:00Z'))[0].reason,'Heavy rain could start mudslides now to 3 PM');
+  assert.equal(burnScarAreas({reference,forecast:forecast(scar(garnet,122,{over:undefined}))},now)[0].reason,'Heavy rain could start mudslides','a copy without hourly counts names no hour');
 });
 
 test('winters and hours read the way people say them',()=>{
   assert.equal(winterNumber('2025-08-24',now),2);assert.equal(winterNumber('2024-06-26',now),3);
   assert.equal(winterNumber('2026-11-01',now),1);assert.equal(winterNumber('2025-11-01',now),2);
-  assert.equal(aboutHour('2026-12-30T22:00:00Z'),'Wed about 1 PM');
+});
+
+test('the risky window bridges a short lull, leaves out a far later storm, and still names the worst hour',()=>{
+  const first=Date.parse('2026-12-30T14:00:00Z'),ends=n=>Array.from({length:n},(_,i)=>new Date(first+i*3600000).toISOString()),at=first-1800000;
+  // Counts forecast for Garnet on the morning of December 30, 2026: 5 AM to 4 PM with a lull from 7 to 9 AM.
+  const live=[47,10,0,0,44,32,10,70,87,176,88,0,0],risk=riskWindow(live,ends(13),522,at);
+  assert.equal(windowText(risk,at),'now to 4 PM');assert.equal(risk.worst,Date.parse('2026-12-30T22:00:00Z'));
+  const two=Array(48).fill(0);two[1]=30;two[40]=90;const far=riskWindow(two,ends(48),522,at);
+  assert.equal(windowText(far,at),'Wed 6 AM to 7 AM');assert.equal(far.worst,first+39*3600000);
+  assert.equal(windowText({start:Date.parse('2026-12-31T05:00:00Z'),end:Date.parse('2026-12-31T10:00:00Z')},at),'Wed 9 PM to Thu 2 AM');
+  assert.equal(windowText(riskWindow([3,0,2],ends(3),522,at),at),'now to 8 AM','few at once, but enough in all');
+  assert.equal(riskWindow([0,0],ends(2),522,at),null);assert.equal(riskWindow(undefined,ends(2),522,at),null);
 });
