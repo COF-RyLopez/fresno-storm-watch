@@ -287,6 +287,12 @@ jobs:
         env:
           STEPS: ${{ toJSON(steps) }}
         run: node scripts/keep-published.mjs
+      - name: Work out the burn scar estimate that the email alert reads
+        id: scar-estimate
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: node scripts/build-scar-estimate.mjs
       - name: Collect shared public MapLibre and ArcGIS pilot inputs
         id: map-pilot
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

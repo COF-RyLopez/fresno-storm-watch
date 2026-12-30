@@ -4,19 +4,20 @@
  *
  * Secrets: RESEND_KEY (sending) and ALERT_TO (the one address it may write to). This repository is public, so the address is never in it.
  * Storage: the KV namespace STATE remembers what was already sent.
+ * Cloudflare's free plan allows 10 ms of computing per run, so the site build works out our estimate and this only reads it, and the
+ * scar shapes come ready to use (both from scripts/build-scar-estimate.mjs). Keep heavy imports out of this file.
  */
-import reference from '../../site/data/burn-scars.json' with { type: 'json' };
-import contacts from '../../site/data/water-contacts.json' with { type: 'json' };
-import { burnScarAreas, dayLevels, scarRecordId, warningFor } from '../../site/lib/burn-scar-watch.js';
+import scars from './scars.json' with { type: 'json' };
+import { bounds, overlaps, pointInRings, powerScope } from '../../site/lib/power-geometry.js';
 
 const APP = 'https://cof-rylopez.github.io/fresno-storm-watch/', DATA = `${APP}data/`;
 const NWS = `https://api.weather.gov/alerts/active?area=CA&event=${encodeURIComponent('Flash Flood Warning,Flash Flood Statement,Debris Flow Warning')}`;
-const MINUTE = 60000, DAYS = 3, FAILING = 10 * MINUTE, MORNING = 7;
+const MINUTE = 60000, FAILING = 10 * MINUTE, MORNING = 7;
 const LEVEL = ['Low', 'Raised', 'High'];
 const pacific = options => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...options });
-const clock = pacific({ weekday: 'short', hour: 'numeric', minute: '2-digit' }), hourNow = pacific({ hour: 'numeric', hourCycle: 'h23' });
-const dateOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
-const datesAhead = now => { const noon = Date.parse(`${dateOf(now)}T12:00:00Z`); return Array.from({ length: DAYS }, (_, i) => new Date(noon + i * 24 * 60 * MINUTE).toISOString().slice(0, 10)); };
+const clock = pacific({ weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const dateHour = pacific({ year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+const pacificNow = ms => { const part = Object.fromEntries(dateHour.formatToParts(ms).map(p => [p.type, p.value])); return { today: `${part.year}-${part.month}-${part.day}`, hour: Number(part.hour) }; };
 const dayName = date => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 const FOOT = 'This is an extra copy from Storm Watch. NWS and County alerts come first. No email from us does not mean no warning.';
 const OURS = 'Our estimate is our own check of NOAA forecasts. It is not an official forecast or a warning.';
@@ -26,12 +27,24 @@ function eventKey({ parameters, id, ends, expires }) {
   const vtec = /\.(\w{4}\.\w{2}\.\w\.\d{4})\.\d{6}T/.exec(parameters?.VTEC?.[0] ?? '')?.[1];
   return `${vtec ?? id}|${ends ?? expires}|${parameters?.flashFloodDamageThreat?.[0] ?? ''}`;
 }
-/** NWS alerts in the shape warningFor() reads. One without a map shape cannot be placed, so it is kept apart, never dropped. */
+/** Rings of a warning's map shape, or null when it has none we can read. */
+function warningRings(geometry) {
+  const rings = geometry?.type === 'Polygon' ? geometry.coordinates : geometry?.type === 'MultiPolygon' ? geometry.coordinates.flat() : null;
+  try { return rings && powerScope({ rings }) && rings; } catch { return null; }
+}
+/** NWS alerts, kept short. One without a usable map shape cannot be placed, so it is kept apart, never dropped. */
 export function readWarnings(body) {
   if (!Array.isArray(body?.features)) throw Error('NWS alerts answer has no list');
   return body.features.filter(f => f.properties?.status === 'Actual' && f.properties.messageType !== 'Cancel').map(({ properties: p, geometry }) => ({
-    kind: 'alert', name: p.event, key: eventKey(p), sender: p.senderName, sent: p.sent, url: p['@id'] ?? p.id, inCounty: (p.geocode?.SAME ?? []).includes('006019'),
-    threat: p.parameters?.flashFloodDamageThreat?.[0] ?? null, alertTiming: { end: p.ends ?? p.expires }, geometry, features: geometry ? [{ geometry }] : [] }));
+    name: p.event, key: eventKey(p), sender: p.senderName, sent: p.sent, url: p['@id'] ?? p.id, inCounty: (p.geocode?.SAME ?? []).includes('006019'),
+    threat: p.parameters?.flashFloodDamageThreat?.[0] ?? null, end: p.ends ?? p.expires, rings: warningRings(geometry) }));
+}
+/** The scars a warning covers: any part of the burned area, or a rated drainage just outside its edge. The same answer as warningFor() in Command. */
+export function scarsCovered(rings) {
+  const box = bounds(rings.flat());
+  let scope;
+  return scars.filter(scar => overlaps(box, scar.box) &&
+    (scar.points.some(p => pointInRings(p, rings)) || (scope ??= powerScope({ rings })).intersects({ rings: scar.rings })));
 }
 async function getJson(url, fetchImpl) {
   const response = await fetchImpl(url, { headers: { 'user-agent': 'fresno-storm-watch-alerts', accept: 'application/geo+json, application/json' }, signal: AbortSignal.timeout(15000) });
@@ -46,25 +59,20 @@ async function send(env, { key, subject, lines }, fetchImpl) {
   if (!response.ok) throw Error(`Email not accepted: ${response.status} ${(await response.text()).slice(0, 200)}`);
 }
 
-const roads = area => area?.folds?.find(f => f.title === 'Roads and crossings below')?.lines ?? [];
 /** @param {any} warning @param {any} scar null when the NWS sent no shape to place it with */
-export function warningEmail(warning, scar, area, link) {
-  const until = `${warning.name} until ${clock.format(Date.parse(warning.alertTiming.end))}.`;
+export function warningEmail(warning, scar, link) {
+  const until = `${warning.name} until ${clock.format(Date.parse(warning.end))}.`;
   return { subject: scar ? `${warning.name} covers the ${scar.name}` : `${warning.name} in Fresno County: check the burn scars`,
     lines: [`OFFICIAL, ${warning.sender}`, until, `Issued ${clock.format(Date.parse(warning.sent))}.`, ...(warning.threat ? [`Damage threat: ${warning.threat.toLowerCase()}.`] : []),
       ...(scar ? [] : ['It came without a map outline, so we could not tell which burn scars it covers.']), '',
-      ...(roads(area).length ? ['BELOW THIS SCAR', ...roads(area).map(l => `- ${l}`), ''] : []), `NWS warning: ${warning.url}`, `Storm Watch: ${link}`] };
+      ...(scar?.roads.length ? ['BELOW THIS SCAR', ...scar.roads.map(l => `- ${l}`), ''] : []), `NWS warning: ${warning.url}`, `Storm Watch: ${link}`] };
 }
 
-/** What each scar's days look like now. null when the forecast is missing or old. */
-export function estimate(forecast, now) {
-  const made = Date.parse(forecast?.generatedAt);
-  if (forecast?.schemaVersion !== 1 || !(made <= now + 2 * MINUTE && now - made <= 6 * 60 * MINUTE)) return null;
-  const dates = datesAhead(now);
-  return reference.scars.map(scar => {
-    const rain = forecast.scars.find(s => s.id === scar.id && s.drainages === scar.drainages.length) ?? null;
-    return { scar, days: dayLevels(rain, forecast.hourEnds, scar.drainages.length, now, DAYS).map((level, i) => ({ date: dates[i], level })) };
-  });
+/** Our estimate as the site build wrote it, from today on. null when it is missing or old. */
+export function readEstimate(file, now, today) {
+  const made = Date.parse(file?.generatedAt);
+  if (file?.schemaVersion !== 1 || !(made <= now + 2 * MINUTE && now - made <= 6 * 60 * MINUTE)) return null;
+  return file.scars.map(scar => ({ scar, days: scar.days.filter(d => d.date >= today) }));
 }
 /** Days that are higher than any level already emailed for that same day, so a forecast that wavers does not keep writing. */
 export function rises(current, told) {
@@ -78,24 +86,24 @@ export async function check(env, now = Date.now(), fetchImpl = fetch) {
   const state = { sent: {}, told: {}, hello: false, morning: '', failingSince: 0, failNoted: false, ...await env.STATE.get('state', 'json') };
   const before = JSON.stringify(state), save = () => env.STATE.put('state', JSON.stringify(state));
   const deliver = async (email, note) => { await send(env, email, fetchImpl); note(); await save(); };
+  const { today, hour } = pacificNow(now);
   for (const [key, at] of Object.entries(state.sent)) if (now - at > 7 * 24 * 60 * MINUTE) delete state.sent[key];
-  for (const key of Object.keys(state.told)) if (key.split('|')[1] < dateOf(now)) delete state.told[key];
+  for (const key of Object.keys(state.told)) if (key.split('|')[1] < today) delete state.told[key];
 
   if (!state.hello) await deliver({ key: 'hello|1', subject: 'Storm Watch burn scar alerts are on', lines: ['You will get an email when a Flash Flood Warning covers the Garnet, Basin or Salt burn scar, and when our own estimate for one rises.',
     'While any scar needs watching, you will also get a short note each morning, so you know this is still running.'] }, () => { state.hello = true; });
 
-  const [forecast, briefing] = await Promise.all(['burn-scars-latest.json', 'hanford-briefing.json'].map(file => getJson(DATA + file, fetchImpl).catch(() => null)));
-  // The fire records are a large file, so they are read only when an email needs a link.
-  let context;
-  const link = async scar => {
-    context ??= getJson(`${DATA}command-context.json`, fetchImpl).catch(() => null);
-    const fires = await context;
-    return scar && fires ? `${APP}#/watch?${new URLSearchParams({ place: scarRecordId(scar, fires) })}` : APP;
-  };
+  const official = getJson(NWS, fetchImpl);
+  official.catch(() => {}); // Handled below, once the estimate is in.
+  // A file that is missing or changed shape must not stop an official warning.
+  let current = null;
+  try { current = readEstimate(await getJson(`${DATA}burn-scar-estimate.json`, fetchImpl), now, today); }
+  catch (error) { console.error('Our estimate was skipped:', error.message); }
+  const link = scar => scar ? current?.find(c => c.scar.id === scar.id)?.scar.link ?? `${APP}#/watch?${new URLSearchParams({ place: scar.id })}` : APP;
 
   let warnings = [];
   try {
-    warnings = readWarnings(await getJson(NWS, fetchImpl));
+    warnings = readWarnings(await official);
     if (state.failNoted) await deliver({ key: `back|${state.failingSince}`, subject: 'Storm Watch can check NWS warnings again', lines: [`Checks work again as of ${clock.format(now)}.`] }, () => { state.failNoted = false; });
     state.failingSince = 0;
   } catch (error) {
@@ -104,33 +112,29 @@ export async function check(env, now = Date.now(), fetchImpl = fetch) {
     if (!state.failNoted && now - state.failingSince >= FAILING) await deliver({ key: `failing|${state.failingSince}`, subject: 'Storm Watch cannot check NWS warnings',
       lines: [`Checks have failed since ${clock.format(state.failingSince)}. Watch weather.gov/hnx and your other alerts until we write again.`, `Reason: ${error.message}`] }, () => { state.failNoted = true; });
   }
-  // A forecast file that changed shape must not stop an official warning.
-  let areas = [], current = null;
-  try { current = estimate(forecast, now); areas = burnScarAreas({ reference, forecast: current && forecast, briefing, contacts, alerts: warnings }, now); }
-  catch (error) { console.error('Our estimate was skipped:', error.message); current = null; }
-  const areaOf = scar => areas.find(a => a.key === scar.id);
+  const covered = new Set();
   for (const warning of warnings) {
-    const covered = warning.geometry ? reference.scars.filter(scar => warningFor(scar, [warning], now)) : warning.inCounty ? [null] : [];
-    for (const scar of covered) {
+    if (Date.parse(warning.end) <= now) continue;
+    for (const scar of warning.rings ? scarsCovered(warning.rings) : warning.inCounty ? [null] : []) {
       const key = `warning|${warning.key}|${scar?.id ?? 'county'}`;
-      if (!state.sent[key]) await deliver({ key, ...warningEmail(warning, scar, scar && areaOf(scar), await link(scar)) }, () => { state.sent[key] = now; });
+      if (scar) covered.add(scar.id);
+      if (!state.sent[key]) await deliver({ key, ...warningEmail(warning, scar, link(scar)) }, () => { state.sent[key] = now; });
     }
   }
 
   const up = current ? rises(current, state.told) : [];
   if (up.length) {
-    const links = await Promise.all(up.map(r => link(r.scar)));
     await deliver({ key: `rise|${up.flatMap(r => r.days.map(d => `${r.scar.id.slice(10, 14)}${d.date}${d.level}`)).join('|')}`,
     subject: `Our mudslide estimate rose: ${up.map(r => r.scar.name).join(', ')}`,
-    lines: [...up.flatMap(({ scar }, i) => [scar.name.toUpperCase(), ...dayLines(current.find(c => c.scar === scar).days), areaOf(scar)?.headline ?? '', links[i], '']),
+    lines: [...up.flatMap(({ scar }) => [scar.name.toUpperCase(), ...dayLines(current.find(c => c.scar === scar).days), scar.headline, scar.link, '']),
       'High: forecast rain reaches the USGS limit in at least 5% of the scar.', 'Raised: an inch or more of rain in a day on soaked ground.', OURS] },
   () => { for (const { scar, days } of up) for (const d of days) state.told[`${scar.id}|${d.date}`] = d.level; });
   }
 
-  const today = dateOf(now);
-  if (Number(hourNow.format(now)) >= MORNING && state.morning !== today && (areas.length || !current)) await deliver({ key: `morning|${today}`,
-    subject: `Storm Watch is running: ${areas.length ? `watching ${areas.map(a => a.name).join(', ')}` : 'our estimate is missing'}`,
-    lines: [state.failingSince ? 'NWS warnings could not be checked just now.' : `NWS warnings checked at ${clock.format(now)}. ${warnings.some(w => reference.scars.some(s => warningFor(s, [w], now))) ? 'A warning covers a burn scar now.' : 'None covers a burn scar now.'}`, '',
+  const watching = scars.filter(s => covered.has(s.id) || current?.find(c => c.scar.id === s.id)?.scar.watch);
+  if (hour >= MORNING && state.morning !== today && (watching.length || !current)) await deliver({ key: `morning|${today}`,
+    subject: `Storm Watch is running: ${watching.length ? `watching ${watching.map(s => s.name).join(', ')}` : 'our estimate is missing'}`,
+    lines: [state.failingSince ? 'NWS warnings could not be checked just now.' : `NWS warnings checked at ${clock.format(now)}. ${covered.size ? 'A warning covers a burn scar now.' : 'None covers a burn scar now.'}`, '',
       ...(current ? current.flatMap(({ scar, days }) => [scar.name, ...dayLines(days), '']) : ['Our own estimate could not be updated in the last six hours.', '']), OURS, APP] }, () => { state.morning = today; });
   if (JSON.stringify(state) !== before) await save();
 }

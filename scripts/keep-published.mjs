@@ -32,6 +32,8 @@ export const FEEDS={
   'satellite-water':{index:'satellite-water/latest.json'},
   'soil-saturation':{index:'soil-saturation/latest.json',files:doc=>[...doc.days,...(doc.flag?[doc.flag]:[])].map(d=>({file:d.file}))},
   'burn-scars':{index:'burn-scars-latest.json'},
+  // The email alert says our estimate is missing rather than read an old one.
+  'scar-estimate':null,
   briefing:{index:'hanford-briefing.json',files:doc=>doc.document?[{file:'hanford-briefing-current.pdf',sha256:doc.document.sha256},
     ...(doc.document.previews??[]).map(p=>({file:p.path.replace(/^\.\/data\//,'')}))]:[]},
   probability:{index:'precip-probability.json',files:doc=>doc.records.map(r=>({file:r.file,sha256:r.sha256}))},

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {check,readWarnings,rises} from '../services/scar-alerts/worker.mjs';
+import {check,readWarnings,rises,scarsCovered} from '../services/scar-alerts/worker.mjs';
+import {scarEstimate,scarShapes} from '../scripts/build-scar-estimate.mjs';
+import {warningFor} from '../site/lib/burn-scar-watch.js';
 
 const reference=JSON.parse(await readFile(new URL('../site/data/burn-scars.json',import.meta.url),'utf8'));
 const [garnet,basin,salt]=reference.scars,now=Date.parse('2026-12-30T17:30:00Z'),MIN=60000;
@@ -14,14 +16,16 @@ const quiet=s=>({id:s.id,drainages:s.drainages.length,reached:[],over:[0,0],last
 const feed=(changes={})=>({schemaVersion:1,generatedAt:'2026-12-30T17:10:00Z',runs:['2026-12-30T16:00:00Z'],hourEnds:['2026-12-30T18:00:00Z','2026-12-30T19:00:00Z'],scars:reference.scars.map(s=>({...quiet(s),...changes[s.id]}))});
 /** A pretend NWS, site, mail service and storage. */
 function world({warnings=[],forecast=feed(),state={hello:true}}={}){
-  const w={warnings,forecast,mail:[],store:{state:JSON.stringify(state)},refuse:false,nwsDown:false};
+  const w={warnings,forecast,at:0,mail:[],store:{state:JSON.stringify(state)},refuse:false,nwsDown:false};
   w.env={RESEND_KEY:'k',ALERT_TO:'reader@example.com',STATE:{get:async k=>w.store[k]?JSON.parse(w.store[k]):null,put:async(k,v)=>{w.store[k]=v;}}};
   w.fetch=async(url,init)=>{
     if(url.startsWith('https://api.resend.com/')){if(w.refuse)return new Response('no',{status:500});w.mail.push({...JSON.parse(init.body),key:init.headers['idempotency-key']});return Response.json({id:'1'});}
     if(url.startsWith('https://api.weather.gov/'))return w.nwsDown?new Response('',{status:503}):Response.json({features:w.warnings});
-    return url.includes('burn-scars-latest')&&w.forecast?Response.json(w.forecast):new Response('',{status:404});
+    // The site build that failed publishes nothing.
+    try{if(url.endsWith('/burn-scar-estimate.json'))return Response.json(scarEstimate({reference,forecast:w.forecast},w.at));}catch{}
+    return new Response('',{status:404});
   };
-  w.run=at=>check(w.env,at,w.fetch);
+  w.run=at=>{w.at=at;return check(w.env,at,(...a)=>w.fetch(...a));};
   return w;
 }
 const early=Date.parse('2026-12-30T13:00:00Z'); // 5 AM, before the morning note
@@ -74,6 +78,27 @@ test('a morning note says it still runs, only on days worth watching',async()=>{
   assert.equal(w.mail.filter(m=>m.key.startsWith('morning')).length,1);assert.match(w.mail.at(-1).text,/A warning covers a burn scar now/);
   const calm=world();await calm.run(now);assert.equal(calm.mail.length,0);
   const blind=world({forecast:null});await blind.run(now);assert.match(blind.mail[0].text,/could not be updated/);
+});
+test('the Worker places a warning on the same scars as Command, and its shapes match the USGS list',async()=>{
+  assert.deepEqual(JSON.parse(await readFile(new URL('../services/scar-alerts/scars.json',import.meta.url),'utf8')),JSON.parse(JSON.stringify(scarShapes(reference))),'run node scripts/build-scar-estimate.mjs --shapes');
+  const command=geometry=>reference.scars.filter(s=>warningFor(s,[{kind:'alert',name:'Flash Flood Warning',alertTiming:{end:null},features:[{geometry}]}],now)).map(s=>s.id);
+  let covered=0,missed=0;
+  for(const scar of reference.scars)for(let i=0;i<scar.drainages.length;i+=9)for(const [dx,dy,size] of [[0,0,.01],[.06,0,.03],[0,-.09,.05],[.12,.12,.02],[-.2,0,.15]]){
+    const [x,y]=scar.drainages[i].point,shape=box([x+dx,y+dy],size),expected=command(shape);
+    assert.deepEqual(scarsCovered(shape.coordinates).map(s=>s.id),expected);expected.length?covered++:missed++;
+  }
+  assert.ok(covered>50&&missed>50,`${covered} covered, ${missed} not`);
+});
+test('a warning whose shape cannot be read counts as one without a shape',async()=>{
+  const w=world({warnings:[warning({type:'Polygon',coordinates:[[[-119,36.9],[-119,37]]]})]});await w.run(early);
+  assert.equal(w.mail.length,1);assert.match(w.mail[0].text,/could not tell which burn scars/);
+});
+test('an estimate from before midnight says nothing about the day that is over',async()=>{
+  const w=world({forecast:feed({[garnet.id]:{wetGround:{issued:'2026-12-30T12:00:00Z',days:days(1,0,0)}}}),state:{hello:true,morning:'2026-12-31'}});
+  const file=scarEstimate({reference,forecast:{...w.forecast,generatedAt:'2026-12-31T06:00:00Z'}},Date.parse('2026-12-31T07:50:00Z')),serve=w.fetch;
+  w.fetch=async(url,init)=>url.endsWith('/burn-scar-estimate.json')?Response.json(file):serve(url,init);
+  await w.run(Date.parse('2026-12-31T08:10:00Z'));assert.equal(w.mail.length,0);
+  await w.run(Date.parse('2026-12-31T07:52:00Z'));assert.ok(w.mail.some(m=>m.key.startsWith('rise')),'the same file did matter that evening');
 });
 test('failed NWS checks are reported once after ten minutes, and again when they work',async()=>{
   const w=world();w.nwsDown=true;

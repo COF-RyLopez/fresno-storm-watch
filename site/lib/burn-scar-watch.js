@@ -25,6 +25,9 @@ const PLACES={
   'burn-scar-salt-2025':{nws:'valley',bringIn:[['county','Leads outside cities']],roads:[]},
 };
 
+/** Hand-kept lines on the roads below a scar, for the email Worker. @param {string} id */
+export const roadsBelow=id=>PLACES[id]?.roads??[];
+
 const format=(options,ms)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(ms);
 const day=ms=>format({weekday:'short'},ms),hour=ms=>format({hour:'numeric'},ms);
 
