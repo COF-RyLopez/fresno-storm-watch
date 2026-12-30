@@ -3,7 +3,7 @@
 
 /** Our own choice, not a USGS or NWS rule: fewer drainages than this comes and goes between hourly model runs. */
 export const SHARE_TO_SHOW=.05;
-const MAX_AGE_MS=6*3600000,HOUR=3600000,ZONE='America/Los_Angeles';
+const HOUR=3600000,MAX_AGE_MS=6*HOUR,MAX_LULL_MS=6*HOUR,ZONE='America/Los_Angeles';
 const WARNINGS=new Set(['Flash Flood Warning','Flash Flood Statement','Debris Flow Warning']);
 /** Hand-kept, from Forest Service road records, the County street layer and public stream maps, read 2026-12-29. `agency` names an
  *  entry in water-contacts.json. A creek crossing is where a mapped stream meets the road: nobody has confirmed what pipe is there. */
@@ -19,8 +19,23 @@ const PLACES={
 };
 
 const format=(options,ms)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(ms);
-/** "Wed about 1 PM", from the end of the model hour. */
-export const aboutHour=end=>{const start=Date.parse(end)-HOUR;return `${format({weekday:'short'},start)} about ${format({hour:'numeric'},start)}`;};
+const day=ms=>format({weekday:'short'},ms),hour=ms=>format({hour:'numeric'},ms);
+
+/** When enough drainages are at their limit, from now on: the first stretch, bridging lulls of a few hours, and the worst hour of all.
+ *  A later stretch days away is not joined to it. @returns {{start:number,end:number,worst:number}|null} */
+export function riskWindow(over,hourEnds,total,now){
+  if(over?.length!==hourEnds?.length)return null;
+  const ahead=over.map((count,i)=>({count,end:Date.parse(hourEnds[i])})).filter(h=>h.count&&h.end>now);
+  const enough=ahead.filter(h=>h.count/total>=SHARE_TO_SHOW),hours=enough.length?enough:ahead;
+  if(!hours.length)return null;
+  let last=0;while(hours[last+1]&&hours[last+1].end-hours[last].end<=MAX_LULL_MS+HOUR)last++;
+  return {start:hours[0].end-HOUR,end:hours[last].end,worst:hours.reduce((a,b)=>b.count>a.count?b:a).end-HOUR};
+}
+/** "now to 4 PM", "Wed 9 AM to 4 PM", "Wed 9 PM to Thu 2 AM". */
+export function windowText({start,end},now){
+  const from=start<=now?now:start;
+  return `${start<=now?'now':`${day(start)} ${hour(start)}`} to ${day(end)===day(from)?'':`${day(end)} `}${hour(end)}`;
+}
 
 /** Winters since the fire, counting the current one: a rainy season starts in October. @param {string} burned ISO date */
 export function winterNumber(burned,now){
@@ -74,18 +89,19 @@ export function burnScarAreas({reference,forecast,alerts=[],context=null,contact
     const reached=rain&&Date.parse(rain.lastHourEnd)>now?rain.reached:[],total=scar.drainages.length;
     const enough=reached.length/total>=SHARE_TO_SHOW,warning=warningFor(scar,alerts,now);
     if(!warning&&!enough)continue;
-    // A worst hour already past must not be announced as still to come.
-    const worst=enough&&Date.parse(rain.worstHourEnd)>now?Date.parse(rain.worstHourEnd)-HOUR:null,when=worst===null?'':` ${aboutHour(rain.worstHourEnd)}`;
-    const reason=warning?`${warning.name} in effect`:`Heavy rain could start mudslides${when}`;
+    const risk=enough?riskWindow(rain.over,forecast.hourEnds,total,now):null,when=risk?` ${windowText(risk,now)}`:'';
+    // The hour under way is "now", and a one-hour stretch has no worst part to name.
+    const worst=risk&&risk.worst>now&&risk.end-risk.start>HOUR?`, worst ${day(risk.worst)===day(Math.max(risk.start,now))?'':`${day(risk.worst)} `}about ${hour(risk.worst)}`:'';
+    const reason=warning?`${warning.name} in effect`:`Heavy rain could start mudslides${when}${worst}`;
     const onSnow=!!rain&&rain.rainOnSnow.share>=SHARE_TO_SHOW,winter=winterNumber(scar.burned,now),place=PLACES[scar.id];
     const inches=v=>`${v.toFixed(1)} in`;
     const note=[winter>1?`Limits assume a fresh burn. This is its ${ordinal(winter)} winter, so the risk may be lower.`:'',
       onSnow?'Rain is also forecast on top of snow in part of the scar. The limits do not count melting snow, which may raise the risk.':''].filter(Boolean).join(' ');
     const contact=([agency,role])=>{const a=contacts?.agencies?.[agency];return a?[{name:a.name,short:a.short,role,phone:a.phone??null,afterHours:a.afterHours??null}]:[];};
     areas.push({id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
-      short:warning?warning.name:`Mudslide risk${worst===null?'':` ${format({weekday:'short',hour:'numeric'},worst).replace(',','')}`}`,
+      short:warning?warning.name:`Mudslide risk${when}`,
       headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:''].filter(Boolean).join(' '),
-      time:warning?now:worst??now,point:middle(scar,reached),outline:scar.outline,
+      time:warning?now:Math.max(risk?.start??now,now),point:middle(scar,reached),outline:scar.outline,
       fills:reached.flatMap(i=>scar.drainages[i].area),
       rows:rain?[{label:'Heaviest hour forecast',value:inches(rain.peakHour),note:'at the wettest spot'},{label:'USGS limit for one hour',value:inches(rain.typicalLimit),note:'typical drainage, fresh burn'}]:[],
       caption:reached.length?'Red: drainages forecast to reach the USGS limit':reason,

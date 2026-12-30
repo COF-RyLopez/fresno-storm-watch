@@ -142,7 +142,7 @@ def judge(limits: np.ndarray, rain: np.ndarray, on_snow: np.ndarray, ends: list[
             "typicalLimit": round(float(np.median(limits)), 2), "lowestLimit": round(float(limits.min()), 2),
             "rainTotal": round(float(np.median(rain.sum(axis=0))), 1),
             "rainOnSnow": {"share": round(float((on_snow.sum(axis=0) >= .5).mean()), 2), "most": round(float(on_snow.sum(axis=0).max()), 1)},
-            "hourly": [round(float(v), 2) for v in rain.max(axis=1)]}
+            "hourly": [round(float(v), 2) for v in rain.max(axis=1)], "over": count.tolist()}
 
 
 def add_radar(document: dict, scars: list[dict], now: datetime, folder: Path = RADAR) -> dict:
@@ -180,7 +180,7 @@ def collect(output: Path, now: datetime, reuse: bool) -> None:
         try:
             previous = json.loads(fetch(PUBLISHED + f"?check={int(now.timestamp())}"))
             if previous["schemaVersion"] == SCHEMA and previous["runs"] == runs and previous["hourEnds"][0] == stamp(hours[0][0]) \
-                    and [s["id"] for s in previous["scars"]] == [s["id"] for s in scars]:
+                    and [(s["id"], len(s["over"])) for s in previous["scars"]] == [(s["id"], len(hours)) for s in scars]:
                 write(output, add_radar(previous, scars, now))
                 LOG.info("Kept the published comparison; no newer run")
                 return

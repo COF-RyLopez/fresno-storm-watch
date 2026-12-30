@@ -56,6 +56,7 @@ class BurnScarTests(unittest.TestCase):
         rain = np.array([[.2, .2, .1], [.5, .9, .1], [.6, .1, .1]])
         result = burn.judge(np.array([.5, .9, 2.]), rain, np.zeros_like(rain), ends)
         self.assertEqual((result["reached"], result["worstHourEnd"], result["lastHourEnd"]), ([0, 1], burn.stamp(ends[1]), burn.stamp(ends[2])))
+        self.assertEqual(result["over"], [0, 2, 1])
         dry = burn.judge(np.full(3, 5.), rain, rain, ends)
         self.assertEqual((dry["reached"], dry["firstHourEnd"], dry["worstHourEnd"]), ([], None, burn.stamp(ends[1])))
         self.assertEqual(dry["rainOnSnow"], {"share": .67, "most": 1.3})
