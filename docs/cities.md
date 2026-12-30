@@ -29,6 +29,17 @@ How a real alert looks in the alert feeds has not been seen: all five were empty
 
 Some cities post sandbag details only there. Facebook does not allow automated collection, so Command shows Facebook's own Page box and never reads the posts. The box loads only when the reader opens that section. It is offered for the seven pages that showed posts to a signed-out visitor on 2026-12-29; the others are links.
 
+## Status PDF (`site/lib/city-sheet.js`, `command/src/city-pdf.ts`)
+
+Ryan (2026-12-30) wanted the city status form to come with our observations and weather already on it. **Make status PDF** in a city's panel saves one page for that city; the same button in the Cities list saves all fifteen in one file. A person checks it and emails it.
+
+- **What we see now** is only what falls inside the city's outline: power outage areas, storm calls and Waze reports, County road records and creek sensors, plus measured rain at the city center and the city's creek gauges.
+- A source with nothing inside the city is listed as "nothing found", with a line saying the city may know more. A source that failed or is over two hours old is listed as "could not be checked". Neither is ever left out.
+- **What to watch** uses the same numbers as the panel, plus any area to watch that names the city.
+- **What we need from the city** is boxes the city types into. The questions are a draft that County OES has not agreed to yet. They are in `QUESTIONS`.
+- The file is made in the browser. Nothing is sent or stored, and a filled-in sheet must never be put in this repository or on the site.
+- The heading, "as of" time, link and closing lines match the agency reports.
+
 ## Not here on purpose
 
 This site is public. City contacts, staffing, resource requests, unannounced shelters and what a city tells the EOC do not belong in this repository or panel.

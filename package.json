@@ -48,6 +48,7 @@
     "geojson-vt": "4.0.2",
     "maplibre-gl": "6.15.0",
     "pbf": "4.0.1",
+    "pdf-lib": "^1.17.1",
     "pmtiles": "4.5.0",
     "pngjs": "7.0.0",
     "polygon-clipping": "0.15.7",
