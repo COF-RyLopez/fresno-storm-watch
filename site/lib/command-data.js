@@ -402,6 +402,7 @@ export function alertConcerns(alerts) {
       timeLabel: a.onset ? "Effective" : "Issued",
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
       alertZones: a.zones ?? [],
+      ownOutline: !!a.ownOutline,
       alertArea: a.area || "",
       alertText: a.description || "",
       guidance: nwsGuidance(a),
@@ -547,7 +548,7 @@ export function createCommandFeeds({
     }
     const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
     const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
-      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])] }, now);
+      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])], outlines: mapContext?.cities }, now);
     const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),

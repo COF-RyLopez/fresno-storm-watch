@@ -83,3 +83,13 @@ test('text the PDF fonts cannot hold is swapped, never thrown',async()=>{
  assert.equal(plain('Rain ≥ 1 in → “San José” 雨'),'Rain at least  1 in to “San José” ?');
  const s=sheet('Coalinga');s.now.push({label:'Waze',value:'雨 🌊',note:'line\nbreak\u202f'});await cityPdf([s]);
 });
+
+test('the PDF names a warning over the edge of a city, for one city and for all fifteen, and one that cannot be placed',async()=>{
+ const ring=[[-119.95,36.68],[-119.91,36.68],[-119.91,36.72],[-119.95,36.72],[-119.95,36.68]],shape=r=>[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[r]}}];
+ const edge=alert('Flash Flood Warning',{alertZones:['CAC019'],ownOutline:true,features:shape(ring)}),lost=alert('Flash Flood Warning',{id:'nws:lost',alertZones:['CAC019']});
+ const ahead=(name,alerts)=>sheet(name,{input:{alerts,outlines:context.cities}}).ahead.filter(r=>r.label==='NWS alert');
+ assert.match(ahead('Fresno',[edge])[0].note,/covers part of Fresno$/);
+ for(const c of CITIES)assert.equal(ahead(c.name,[edge])[0].value,c.name==='Fresno'?'Flash Flood Warning':'None for this city now',c.name);
+ assert.match(ahead('Fresno',[edge,lost])[1].note,/may or may not include Fresno/);assert.equal(ahead('Clovis',[lost])[0].value,'Flash Flood Warning');
+ assert.equal((await PDFDocument.load(await cityPdf(CITIES.map(c=>sheet(c.name,{input:{alerts:[edge],outlines:context.cities}}))))).getPageCount(),15);
+});

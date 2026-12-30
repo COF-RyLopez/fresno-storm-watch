@@ -25,7 +25,7 @@ export function createCityPanel({ tools, moduleAt, feeds, watching, backdrop, se
   const forecasts = new Map<string, { at: number; place: any; loading: boolean }>();
   const outlookOf = (id: string) => feeds().cities?.cities.find((o: any) => o.city.id === id);
   const read = (outlook: any, place: any) => {
-    const ends = outlook.covers.map((a: any) => a.alertTiming?.end).filter(Number.isFinite);
+    const ends = outlook.covers.filter((a: any) => !outlook.edge.includes(a)).map((a: any) => a.alertTiming?.end).filter(Number.isFinite);
     return tools.cityWeather(place, ends.length ? Math.max(...ends) : null);
   };
   function weatherFor(outlook: any) {
@@ -157,13 +157,17 @@ export function createCityPanel({ tools, moduleAt, feeds, watching, backdrop, se
       }
       return box;
     },
-    /** For an alert: which cities it covers. Null when it covers none. */
-    affected(c: Concern): { title: string; ids: string[] } | null {
+    /** For an alert: which cities it reaches, and how sure that is. Null when it reaches none. */
+    affected(c: Concern): { title: string; note: string | null; ids: string[] } | null {
       const outlook = feeds().cities;
       if (!outlook || c.kind !== "alert") return null;
+      if (outlook.cities.some((o: any) => o.unplaced.some((a: any) => a.id === c.id))) return { title: "Cities affected: not all known yet", note: "Part of this alert has no usable map area, or the city outlines have not loaded. It may include any city.", ids: tools.citiesFor(c, outlook).map((x: any) => x.id) };
       const cities = tools.citiesFor(c, outlook);
       if (!cities.length) return null;
-      return { title: cities.length === outlook.cities.length ? "All 15 cities are in this alert" : `Cities affected: ${cities.map((x: any) => x.name).join(", ")}`, ids: cities.map((x: any) => x.id) };
+      const how = (id: string) => outlook.cities.find((o: any) => o.city.id === id).coverage[c.id], exact = cities.every((x: any) => how(x.id)?.by === "outline");
+      const named = cities.map((x: any) => { const part = how(x.id)?.part; return part === "edge" ? `${x.name} (edge)` : part === "part" ? `${x.name} (part)` : x.name; });
+      return { title: cities.length === outlook.cities.length ? "All 15 cities are in this alert" : `Cities affected: ${named.join(", ")}`,
+        note: exact ? null : "Approximate. This alert was sent for whole forecast zones, not city limits.", ids: cities.map((x: any) => x.id) };
     },
   };
 }

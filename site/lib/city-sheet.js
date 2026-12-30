@@ -3,7 +3,7 @@
  *  docs/cities.md has the rules. */
 import {alertWhen} from './alert-list.js';
 import {advisoryMatches} from './command-model.js';
-import {cityRows} from './city-model.js';
+import {cityRows,coverageNote} from './city-model.js';
 import {mrmsReason,validateMrmsGrid,validateMrmsManifest} from './mrms-model.js';
 import {shortTime} from './weather-answers.js';
 
@@ -87,8 +87,8 @@ export function cityAhead(outlook,weather,areas=[],now=Date.now()){
  const over=new Set(outlook.over.map(k=>k.record)),pick=label=>panel.filter(r=>r.label===label).map(({label,value,note})=>({label,value,note:note??undefined}));
  return [...pick('Creek'),
   ...areas.filter(a=>!over.has(a.id)&&a.who.cities.some(c=>c.name===outlook.city.name)).map(a=>({label:'Nearby',value:a.name,note:a.headline})),
-  ...alerts.map(a=>({label:'NWS alert',value:a.name,note:alertWhen(a,now)})),
-  ...pick('Alert').filter(r=>!alerts.some(a=>a.name===r.value)),
+  ...alerts.map(a=>({label:'NWS alert',value:a.name,note:`${alertWhen(a,now)}. ${coverageNote(outlook,a)}`})),
+  ...outlook.unplaced.map(a=>({label:'NWS alert',value:a.name,note:`${alertWhen(a,now)}. Not mapped yet, so it may or may not include ${outlook.city.name}`})),
   ...(!alerts.length&&!outlook.unplaced.length&&!outlook.gaps.includes('NWS alerts')?[{label:'NWS alert',value:'None for this city now'}]:[]),
   ...pick('Rain'),...pick('Gusts'),...pick('Weather'),...pick('Not checked')];
 }
