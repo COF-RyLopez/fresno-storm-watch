@@ -31,8 +31,12 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  const index=style.layers.findIndex(l=>l.type==='line'||l.type==='symbol');
  style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.22,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
  const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,zoomSnap:0,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
- try{await waitForTerrain(map,onError);}catch(e){map.remove();throw e;}
  const unwatchTiles=watchMapTiles(map,onNotice);
+ try{await waitForTerrain(map,onError);}catch(e){
+  unwatchTiles();map.remove();
+  // A map archive that failed once is remembered as failed, so forget it before anyone tries again.
+  protocol.tiles.clear();throw e;
+ }
  map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-left');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
  const empty={type:'FeatureCollection',features:[]};
