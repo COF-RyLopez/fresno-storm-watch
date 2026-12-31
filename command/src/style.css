@@ -180,8 +180,10 @@ small {
   background: #30474d;
   color: #b8eff1;
 }
+.eoc-clock:not([hidden]) { display:grid; gap:2px; margin-left:auto; line-height:1.15; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.eoc-clock b { font-size:20px; color:#fff; }
+.eoc-clock [data-clock="zone"],.eoc-clock small { font-size:12px; color:var(--muted); }
 .exercise-label {
-  margin-left: auto;
   font-size: 12px;
   color: #e7c383;
 }
@@ -1153,6 +1155,19 @@ summary {
   .brand small {
     display: none;
   }
+  .command-header nav button {
+    min-width: 0;
+    padding: 10px 12px;
+  }
+}
+/* A tablet or half a screen: icons for Views and Account, and the alert on two lines, so nothing runs off the right edge. */
+@media (min-width:701px) and (max-width:1050px) and (min-height:521px) {
+  .command-header { gap:12px; }
+  .brand span { display:none; }
+  .account summary { font-size:0; }
+  .account summary calcite-icon { width:24px; height:24px; }
+  .phone-nws:has(.nws-worst) { display:grid; gap:0; align-content:center; justify-content:start; line-height:1.2; text-align:left; border-radius:14px; }
+  .phone-nws:has(.nws-worst)::before,.nws-worst::before { content:none; }
 }
 @media (max-width: 700px), (max-height: 520px) {
   body {
@@ -1201,6 +1216,7 @@ summary {
     display: none;
   }
   .phone-nws { padding:0 10px; font-size:13px; }
+  .eoc-clock b { font-size:14px; }
   /* Two short lines instead of one long one. */
   .phone-nws:has(.nws-worst) { display:grid; gap:0; align-content:center; justify-content:start; line-height:1.15; text-align:left; border-radius:14px; }
   .phone-nws:has(.nws-worst)::before { content:none; }
@@ -1304,6 +1320,11 @@ summary {
     min-height: 44px;
     min-width: 44px;
   }
+}
+/* Upright phone: the header's one row is full, so the clock is a thin line under it. */
+@media (max-width:700px) and (min-height:521px) {
+  .command-header { position:relative; height:74px; padding-bottom:25px; }
+  .eoc-clock:not([hidden]) { position:absolute; left:12px; right:12px; bottom:5px; display:flex; justify-content:space-between; margin:0; }
 }
 @media (max-height:520px) {
   .command-header { height:48px; padding:2px 10px; }

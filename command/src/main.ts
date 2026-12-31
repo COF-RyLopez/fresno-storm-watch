@@ -15,6 +15,7 @@ import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
 import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
+import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { changeWords, createFocusView } from "./focus-view";
 import { litCircle, litShape } from "./spotlight-shape";
@@ -2051,6 +2052,7 @@ function renderNwsBadge() {
   };
 }
 setInterval(() => { if (!document.hidden) renderNwsBadge(); }, 30000);
+startClock($("eoc-clock"));
 $("explore-fleet").onclick = () => {
   if (feeds.reference.some(r => r.id === "snow-fleet")) select("snow-fleet");
   else notify("The snow fleet is still loading.");

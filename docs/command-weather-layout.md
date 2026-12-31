@@ -13,6 +13,14 @@ Ryan: Command "is still really text heavy and it feels visually overwhelming", t
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
 
+## Header clock (2026-12-30)
+
+Ryan asked whether EOCs run a military-time clock, then said yes to one in the header.
+
+- **24-hour Fresno time with seconds, the zone and the date**, whatever time zone the device is set to. PST and PDT change by themselves. It reads the device's own clock, so a device set wrong shows the wrong time.
+- **No Zulu**, to keep the header calm. Forecast and alert times still use AM and PM; changing those is a separate choice.
+- **On an upright phone** it is a thin line under the header buttons, because that row is full. It hides with the header while one alert is open.
+
 ## One side panel at a time (2026-12-30)
 
 Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly", then chose this layout from two pictures. Where a later section says an open day covers the map's corner, this one is current.
