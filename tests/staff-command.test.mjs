@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { handle } from '../services/staff-command/worker.mjs';
+import { forms, formsPage, formsScript } from '../services/staff-command/forms.mjs';
 import { bootScript, panelScript } from '../services/staff-command/panel.mjs';
 import { samples } from '../services/staff-command/samples.mjs';
 
@@ -11,7 +12,7 @@ const ask = (path, init) => new Request(base + path, init);
 const never = async () => { throw Error('must not reach the public site'); };
 
 test('nothing opens without the Access check, on any path', async () => {
-  for (const path of ['/', '/command/index.html', '/config.js', '/staff/data.json', '/staff/panel.js', '/staff/nope', '/%2e%2e/staff/data.json']) {
+  for (const path of ['/', '/command/index.html', '/config.js', '/staff/data.json', '/staff/panel.js', '/staff/forms.html', '/staff/forms.js', '/staff/nope', '/%2e%2e/staff/data.json']) {
     // A forged header or cookie is not a sign-in.
     const forged = { headers: { 'cf-access-jwt-assertion': 'forged', cookie: 'CF_Authorization=forged' } };
     const answer = await handle(ask(path, forged), {}, never);
@@ -75,4 +76,17 @@ test('sample data stays visibly invented', () => {
   for (const list of [samples.contacts, samples.pumps, samples.sensors, samples.notes]) for (const one of list) assert.match(JSON.stringify(one), /Sample/);
   assert.match(samples.briefing.title, /Sample/);
   for (const words of [samples.road.name, samples.road.checked, samples.road.told, ...samples.road.call.map(String)]) assert.match(words, /Sample/);
+});
+
+test('practice forms say they are not saved, and a failed weather check never reads as no alerts', async () => {
+  const answer = await handle(ask('/staff/forms.html'), signedIn, never);
+  assert.equal(answer.status, 200);
+  assert.equal(answer.headers.get('cache-control'), 'private, no-store');
+  assert.match(formsPage, /Nothing here is saved or sent/);
+  assert.match(formsScript, /do not read it as no alerts/);
+  assert.match(forms[209].title, /adapted/);
+  // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
+  assert.equal(formsScript.match(/fetch\(/g).length, 1);
+  assert(!/localStorage|sessionStorage|method:|sendBeacon/.test(formsScript));
+  new Function(formsScript);
 });

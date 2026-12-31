@@ -179,7 +179,9 @@ async function load() {
     const say = el('p', '', 'staff-say');
     say.setAttribute('role', 'status');
     box.replaceChildren(top,
-      el('p', 'Demo with made-up data. Only the column marked real is real.', 'staff-sample'),
+      el('p', 'Demo with made-up data. Only Weather Service information is real.', 'staff-sample'),
+      part('ICS forms', el('p', 'Fill in a practice briefing, objectives, safety, status or message form. Weather Service alerts are filled in for you.'),
+        Object.assign(el('a', 'Open the forms', 'staff-link'), { href: '/staff/forms.html' })),
       roadPlan(data.road),
       part('Who to call', table(['For', 'Who', 'Phone'], data.contacts)),
       part('Pumps and drainage',
@@ -238,6 +240,7 @@ export const panelStyle = `
 .staff-say:empty { display: none; }
 .staff-who { margin: 0; padding-top: 12px; border-top: 1px solid #36404b; color: #aab6c2; overflow-wrap: anywhere; }
 .staff-panel a { color: #8cc8ff; }
+.staff-panel .staff-link { display: inline-block; padding: 10px 0; }
 .staff-pin { display: grid; padding: 6px 10px; border: 2px solid; border-radius: 6px; background: #171c22; font-size: 14px; line-height: 1.3; }
 .staff-pin b { color: #eef2f6; }
 @media (max-width: 700px) { .staff-pin { padding: 3px 6px; font-size: 13px; } }

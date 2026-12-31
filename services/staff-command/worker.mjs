@@ -2,6 +2,7 @@
 // It passes the public site through, so staff always see the current Command, and adds a Staff panel that the
 // public site never receives. See docs/staff-command.md.
 import { samples } from './samples.mjs';
+import { formsPage, formsScript, formsStyle } from './forms.mjs';
 import { bootScript, panelScript, panelStyle } from './panel.mjs';
 
 const SITE = 'https://cof-rylopez.github.io/fresno-storm-watch';
@@ -32,6 +33,9 @@ export async function handle(request, ctx, fetcher = fetch) {
     if (pathname === '/staff/boot.js') return reply(bootScript, 'text/javascript; charset=utf-8');
     if (pathname === '/staff/panel.js') return reply(panelScript, 'text/javascript; charset=utf-8');
     if (pathname === '/staff/panel.css') return reply(panelStyle, 'text/css; charset=utf-8');
+    if (pathname === '/staff/forms.html') return reply(formsPage, 'text/html; charset=utf-8');
+    if (pathname === '/staff/forms.js') return reply(formsScript, 'text/javascript; charset=utf-8');
+    if (pathname === '/staff/forms.css') return reply(formsStyle, 'text/css; charset=utf-8');
     if (pathname === '/staff/data.json') {
       const who = await ctx.access.getIdentity();
       if (!who?.email) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
