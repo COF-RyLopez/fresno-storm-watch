@@ -9,3 +9,4 @@ preview_urls = false
 [[d1_databases]]
 binding = "RECORD"
 database_name = "storm-watch-staff-record"
+database_id = "f1bc5d1e-86e4-459f-8a0f-b493c314a0d9"
