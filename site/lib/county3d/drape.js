@@ -57,12 +57,13 @@ export function createDrape({ frame, paint, countySize = 4096, detailSize = 4096
           vec3 beyond = texture2D(uBackdrop, (vDrapeXZ - uBackdropRect.xy) / uBackdropRect.zw).rgb;
           diffuseColor.rgb = mix(beyond, diffuseColor.rgb, insideBy((vDrapeXZ - uGroundRect.xy) / uGroundRect.zw, 0.16));
         }
+        ${shade?.wet ?? ''}
         // the county canvas hands over to the wide one before its edge, so weather has no border there
         vec4 around = mix(drapeAt(uDrape2, uDrapeRect2), drapeAt(uDrape0, uDrapeRect0), insideBy((vDrapeXZ - uDrapeRect0.xy) / uDrapeRect0.zw, 0.08));
         vec4 drape = mix(around, drapeAt(uDrape1, uDrapeRect1), inDetail);
         diffuseColor.rgb = mix(diffuseColor.rgb, drape.rgb, drape.a);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += drape.rgb * drape.a * uDrapeGlow;');
-      shade?.patch(shader, 'vDrapeXZ');
+      shade?.patch(shader, 'vDrapeXZ', false);
     };
   }
 

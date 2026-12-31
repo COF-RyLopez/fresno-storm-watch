@@ -4,7 +4,7 @@ import {gzipSync} from 'node:zlib';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {validateForecastClouds,loadForecastCloudHour} from '../site/lib/forecast-cloud-data.js';
-import {CLOUD_BANDS,CLOUD_CHANNELS,CLOUD_SHAPE,cloudMarch,cloudBillows,cloudNoise,layerCentres,lightClouds,unpackClouds} from '../site/lib/forecast-cloud-volume.js';
+import {CLOUD_BANDS,CLOUD_CHANNELS,CLOUD_SHAPE,cloudMarch,cloudBillows,cloudNoise,layerCentres,lightClouds,unpackClouds,wetGround} from '../site/lib/forecast-cloud-volume.js';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {installForecastClouds} from '../site/lib/watch-forecast-cloud-ui.js';
 import {FakeElement,stubGlobals} from './helpers/dom.mjs';
@@ -51,6 +51,33 @@ test('volume loading checks the exact byte count, hash and inflated shape',async
   const short=validateForecastClouds(fixture(bytes),run);
   await assert.rejects(loadForecastCloudHour(short,short.frames[0],signal),/shape/);
  }finally{restore();}
+});
+
+test('coarser clouds around the county load only for the 3D map, and a bad copy leaves the county clouds alone',async()=>{
+ const doc=fixture(),far=new Uint8Array(cells*3+columns*2);far[12]=40;
+ let farBytes=gzipSync(far);const near=gzipSync(values),sha=createHash('sha256').update(farBytes).digest('hex'),asked=[];
+ doc.wideBounds3857=[x(-125.5),y(32),x(-113),y(42.5)];
+ for(const f of doc.frames)f.wide={file:f.file.slice(0,15)+`wide-${sha.slice(0,12)}.gz`,sha256:sha,bytes:farBytes.length};
+ doc.frames[1].wide={...doc.frames[1].wide,file:'../elsewhere.gz'};
+ const catalog=validateForecastClouds(doc,run),signal=new AbortController().signal;
+ const restore=stubGlobals({fetch:async url=>{asked.push(String(url));return new Response(String(url).includes('-wide-')?farBytes:near);},console:{...console,warn(){}}});
+ try{
+  assert.equal((await loadForecastCloudHour(catalog,catalog.frames[0],signal)).wide,null);assert.equal(asked.length,1);
+  const both=await loadForecastCloudHour(catalog,catalog.frames[0],signal,{around:true});
+  assert.equal(both.values[48],72);assert.equal(both.wide.values[48],40);assert.deepEqual(both.wide.shape,shape);assert.ok(both.wide.bounds3857[0]<both.bounds3857[0]);
+  assert.equal((await loadForecastCloudHour(catalog,catalog.frames[1],signal,{around:true})).wide,null,'an unexpected file name is never requested');
+  farBytes=Buffer.from(farBytes);farBytes[10]^=1;
+  const kept=await loadForecastCloudHour(catalog,catalog.frames[0],signal,{around:true});
+  assert.equal(kept.wide,null);assert.equal(kept.values[48],72);
+ }finally{restore();}
+ assert.equal(validateForecastClouds({...doc,wideBounds3857:[0,0,1,1]},run).frames[0].wide,null);
+});
+
+test('ground is wet only where rain reaches it, and more so in heavier rain',()=>{
+ const layer=columns,cell=new Uint8Array(cells*4),terrain=new Float32Array(columns).fill(500),z=layerCentres(),low=z.findIndex(h=>h>=500);
+ cell[(low*layer+1)*4+1]=60;cell[(low*layer+2)*4+1]=140;cell[((low+30)*layer+3)*4+1]=200;cell[(low*layer+4)*4]=200;
+ const wet=wetGround(cell,terrain);
+ assert.equal(wet[0],0);assert.ok(wet[1]>0&&wet[2]>wet[1]);assert.equal(wet[3],0,'rain that dries up aloft');assert.equal(wet[4],0,'cloud alone');
 });
 
 test('an hour with wind decodes signed 10 m wind after the cloud cells and model ground',async()=>{

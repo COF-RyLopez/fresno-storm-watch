@@ -89,6 +89,16 @@ export function lightClouds(values,terrain,sun,extent,shape=CLOUD_SHAPE,centres=
  return {light,ground};
 }
 
+/** Where it is raining at the ground this hour, 0..255 per column: the rain in the first layer above the model ground. */
+export function wetGround(values,terrain,shape=CLOUD_SHAPE,centres=layerCentres()){
+ const layer=shape[1]*shape[2],wet=new Uint8Array(layer);
+ for(let j=0;j<layer;j++){
+  let z=0;while(z<shape[0]-1&&centres[z]<terrain[j])z++;
+  wet[j]=255*Math.sqrt(Math.min(1,scaled[values[(z*layer+j)*4+1]]/.12)); // about 2 mm an hour counts as fully wet
+ }
+ return wet;
+}
+
 const f=value=>value.toFixed(6);
 let below=0;
 const layerCases=CLOUD_BANDS.map(([base,top,count])=>{
@@ -107,8 +117,10 @@ const thicknessCases=CLOUD_BANDS.map(([base,top,count])=>`if(z<${f(top)})return 
  * Water content is the forecast; opacity, tint and the fine wisps are display choices. Detail only thins the
  * forecast's edges: it never adds cloud, rain or snow where the forecast has none.
  * CLOUD_LIGHT (the 3D scene) lights each sample from the light cache instead of two extra cloud samples, and needs
- * sampler3D lightNow, lightPrevious; vec3 cloudSunlight, cloudSky; float cloudToward (cosine from the view ray to the
- * light) and cloudFall (km the streaks in rain and snow have fallen). It returns linear light, not display colours.
+ * sampler3D lightNow, lightPrevious; vec3 cloudSunlight, cloudSky, cloudRain (the tint of rain); float cloudToward (cosine from the view ray to the
+ * light), cloudFall (km the streaks in rain and snow have fallen), and the coarser clouds around the detailed box:
+ * sampler3D wideNow, widePrevious, wideCoarseNow, wideCoarsePrevious, wideLightNow, wideLightPrevious; float cloudWide (0 =
+ * none, 1 = the point runs over the wide box) and vec4 cloudInner (the detailed box in it). It returns linear light.
  */
 export const cloudMarch=({steps,maxAlpha,edge})=>`
 float cloudLayer(float z){
@@ -132,14 +144,37 @@ vec3 cloudExtinction(vec3 value){
 }
 float cloudWater(float value){return 144.7*0.20*pow(max((exp(value*12.75)-1.0)*0.0001,0.0),0.88);}
 #ifdef CLOUD_LIGHT
+vec3 cloudDetailed(vec3 p){return vec3((p.xy-cloudInner.xy)/cloudInner.zw,p.z);}
+float cloudMargin(vec2 p){return min(min(p.x,1.0-p.x),min(p.y,1.0-p.y));}
+// 1 inside the detailed box, 0 outside it, and a blend of both forecasts along its edge.
+float cloudNear(vec3 p){return cloudWide<0.5?1.0:smoothstep(0.0,0.12,cloudMargin(cloudDetailed(p).xy));}
+vec4 cloudWideCell(vec3 point){
+ vec3 uvw=vec3(point.xy,cloudLayer(max(point.z,0.0)));
+ vec4 now=texture(wideNow,uvw);
+ return cloudBlend>=1.0?now:mix(texture(widePrevious,uvw),now,cloudBlend);
+}
+vec4 cloudAnywhere(vec3 p,float near){
+ vec4 value=near>0.0?cloudCell(cloudDetailed(p)):vec4(0.0);
+ return near<1.0?mix(cloudWideCell(p),value,near):value;
+}
 const vec3 WIDE=vec3(0.0133,0.0133,0.031),LUMP=vec3(0.047,0.047,0.083),CURL=vec3(0.19,0.19,0.28); // noise scales, per km
 const float NUDGE=3500.0,LAG=1.6; // NUDGE: metres per unit of noise; LAG: longer steps where the picture is nearly settled
 float cloudLobe(float g){float d=1.0+g*g-2.0*g*cloudToward;return (1.0-g*g)/(d*sqrt(d));}
 // Light scattered once, then softer and wider the more often it bounces: weights after Cloud Lab (MIT).
-vec3 cloudGlow(vec3 point,float extra,float phase){
- vec3 uvw=vec3(point.xy,cloudLayer(max(point.z,0.0)));
- vec2 seen=texture(lightNow,uvw).rg;
- if(cloudBlend<1.0)seen=mix(texture(lightPrevious,uvw).rg,seen,cloudBlend);
+vec3 cloudGlow(vec3 point,float near,float extra,float phase){
+ float layer=cloudLayer(max(point.z,0.0));
+ vec2 seen=vec2(0.0);
+ if(near>0.0){
+  vec3 uvw=vec3(cloudDetailed(point).xy,layer);
+  seen=texture(lightNow,uvw).rg;
+  if(cloudBlend<1.0)seen=mix(texture(lightPrevious,uvw).rg,seen,cloudBlend);
+ }
+ if(near<1.0){
+  vec3 uvw=vec3(point.xy,layer);
+  vec2 far=texture(wideLightNow,uvw).rg;
+  if(cloudBlend<1.0)far=mix(texture(wideLightPrevious,uvw).rg,far,cloudBlend);
+  seen=mix(far,seen,near);
+ }
  vec2 depth=(1.0/max(seen,vec2(0.004))-1.0)/0.24;
  float sun=depth.x+extra;
  float often=(0.406+0.103*cloudToward)*exp(-0.32*sun)+(0.221+0.02*cloudToward)*exp(-0.094*sun)+0.068*exp(-0.034*sun);
@@ -155,7 +190,8 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
  float span=exitAt-entry;
  float across=length((b.xy-a.xy)*cloudExtent)/span,climb=abs(b.z-a.z)/span; // metres per unit t
  float metres=max(length(vec2(across,climb)),1e-6);
- float cell=0.7*cloudExtent.x/${f(CLOUD_SHAPE[2])};
+ float wideCell=0.7*cloudExtent.x/${f(CLOUD_SHAPE[2])};
+ float cell=wideCell;
  float t=entry,leastStep=span/${f(steps)};
  bool inAir=false,started=false;
  vec4 acc=vec4(0.0);firstAt=-1.0;
@@ -166,10 +202,27 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   if(t>=exitAt||acc.a>=${f(maxAlpha)}-0.0001)break;
   vec3 p=cloudPoint(t);
   float thick=cloudThickness(p.z);
+#ifdef CLOUD_LIGHT
+  float near=cloudNear(p);
+  cell=wideCell*mix(1.0,cloudInner.z,near);
+#endif
 #ifdef CLOUD_SKIP
   vec3 block=vec3(p.xy,cloudLayer(max(p.z,0.0)));
+#ifdef CLOUD_LIGHT
+  float busy=0.0;
+  if(near>0.0){
+   vec3 inner=cloudDetailed(block);
+   busy=texture(coarseNow,inner).r;
+   if(cloudBlend<1.0)busy=max(busy,texture(coarsePrevious,inner).r);
+  }
+  if(near<1.0){
+   busy=max(busy,texture(wideCoarseNow,block).r);
+   if(cloudBlend<1.0)busy=max(busy,texture(wideCoarsePrevious,block).r);
+  }
+#else
   float busy=texture(coarseNow,block).r;
   if(cloudBlend<1.0)busy=max(busy,texture(coarsePrevious,block).r);
+#endif
   if(busy<0.5){
    float lower=cloudThickness(max(p.z-${f(COARSE_CELLS[0])}*thick,0.0));
    t+=min(${f(COARSE_CELLS[0]*.95)}*lower/max(climb,1e-6),${f(COARSE_CELLS[2]*1.8)}*cell/max(across,1e-6));
@@ -178,6 +231,10 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
 #endif
   // About a layer at a time, so shallow fog holds together; across the grid, most of a cell, or coarser with distance
   // and budget. Steps lengthen behind cloud that already hides most of the view.
+#ifdef CLOUD_LIGHT
+  // Far clouds away from the county are read in coarser layers: finer than a pixel or two is wasted work.
+  thick=max(thick,min(0.0006*t*metres,240.0)*(1.0-near));
+#endif
   float ds=min(0.9*thick/max(climb,1e-6),max(cell/max(across,1e-6),max(leastStep,0.006*t)))*(1.0+1.2*acc.a+LAG*acc.a*acc.a);
   if(!started){t+=ds*jitter;started=true;p=cloudPoint(t);if(t>=exitAt)break;}
 #ifdef CLOUD_LIGHT
@@ -185,7 +242,7 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   // the forecast can place a cloud, and nothing moves to another cell.
   vec3 q=vec3(p.xy*cloudExtent,p.z)/1000.0;
   vec2 wide=texture(cloudNoise,q.yxz*WIDE+0.37).rg;
-  vec4 value=cloudCell(vec3(p.xy+(wide-vec2(0.65,0.68))*NUDGE/cloudExtent,p.z));
+  vec4 value=cloudAnywhere(vec3(p.xy+(wide-vec2(0.65,0.68))*NUDGE*mix(3.4,1.0,near)/cloudExtent,p.z),near);
 #else
   vec4 value=cloudCell(p);
 #endif
@@ -230,7 +287,7 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
    float ahead=1.0-texture(cloudNoise,(q+cloudSun*0.7)*LUMP).r;
    shade=min(0.65*cloudWater(max(lit-depth*(0.6*(1.0-wide.r)+0.55*ahead),0.0)),3.5);
   }
-  vec3 tint=cloudGlow(p,shade,phase)*(part.x*vec3(1.0)+part.y*vec3(0.15,0.27,0.48)+part.z*vec3(0.36,0.52,0.80))/total;
+  vec3 tint=cloudGlow(p,near,shade,phase)*(part.x*vec3(1.0)+part.y*cloudRain+part.z*vec3(0.36,0.52,0.80))/total;
 #else
   float sunlit=0.5;
   if(part.x>0.01&&acc.a<0.7){
@@ -241,7 +298,12 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   vec3 tint=(part.x*mix(vec3(0.44,0.51,0.61),vec3(0.99,0.99,1.0),sunlit*relief)
    +part.y*vec3(0.30,0.38,0.50)+part.z*vec3(0.76,0.83,0.92))/total;
 #endif
+#ifdef CLOUD_LIGHT
+  // The wide box ends in a ragged fade, not a wall.
+  float edge=cloudWide<0.5?smoothstep(0.0,0.08,cloudMargin(p.xy)):smoothstep(0.02,0.2,cloudMargin(p.xy)+0.2*(wide.r-0.65));
+#else
   float edge=smoothstep(0.0,${f(edge)},min(min(p.x,1.0-p.x),min(p.y,1.0-p.y)));
+#endif
   float opacity=1.0-exp(-total*edge*ds*metres*0.001);
   if(opacity>=0.0001){
    if(acc.a==0.0)firstAt=t;

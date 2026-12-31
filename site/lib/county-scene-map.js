@@ -511,7 +511,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   county.onFrame(() => {
     const d = camera.position.distanceTo(controls.target) / k;
     drape.showWide(rasters.size > 0 || d > 400_000);
-    if (backdropAsked || rasters.size === 0 && d < 300_000) return;
+    if (backdropAsked || rasters.size === 0 && shownHour === null && d < 300_000) return;
     backdropAsked = true;
     createBackdrop({ frame, decorate: drape.decorate, url: new URL('../data/wide-backdrop.json', import.meta.url) }).then(made => {
       if (destroyed) { made.dispose(); return; }
@@ -837,6 +837,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     cloud(image) { setRaster('goes', image, 0.55); },
     cloudTops, radarVolume,
     /** HRRR forecast cloud, rain and snow for one hour. Same signature as the MapLibre adapter (minDbz is unused). */
+    cloudsAround: true, // draws the coarser clouds around the county too
     forecastClouds(volume, _minDbz, onFailure, options) {
       if (destroyed) return;
       const hour = Number.isFinite(volume?.valid) ? volume.valid : null;

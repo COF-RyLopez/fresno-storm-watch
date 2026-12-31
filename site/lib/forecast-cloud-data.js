@@ -11,6 +11,7 @@ const r=6378137;
 const x=lon=>r*lon*Math.PI/180;
 const y=lat=>r*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
 const bounds=[x(-121.5),y(35.5),x(-117.7),y(38.65)];
+const wideBounds=[x(-125.5),y(32),x(-113),y(42.5)]; // WIDE_BOUNDS in scripts/collect-hrrr-clouds.py
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 export function validateForecastClouds(doc,now=Date.now()){
@@ -21,6 +22,7 @@ export function validateForecastClouds(doc,now=Date.now()){
    doc.bounds3857.some((value,i)=>!Number.isFinite(value)||Math.abs(value-bounds[i])>.1)||
    !Array.isArray(doc.frames)||doc.frames.length!==12)
   throw Error('Current HRRR cloud forecast unavailable');
+ const around=Array.isArray(doc.wideBounds3857)&&doc.wideBounds3857.length===4&&doc.wideBounds3857.every((value,i)=>Math.abs(value-wideBounds[i])<=.1);
  const cycle=new Date(run).toISOString().slice(0,13).replaceAll('-','').replace('T','');
  const frames=doc.frames.map((frame,i)=>{
   const lead=i+1,valid=Date.parse(frame?.valid),hash=frame?.sha256;
@@ -29,7 +31,11 @@ export function validateForecastClouds(doc,now=Date.now()){
     !Number.isInteger(frame.bytes)||frame.bytes<=0||frame.bytes>1000000||
     typeof frame.wind!=='boolean')
    throw Error('Invalid HRRR cloud forecast hour');
-  return {...frame,valid};
+  // The coarser clouds around the county are extra: a run without them, or with a bad record, still shows the county.
+  const w=frame.wide,wide=around&&typeof w?.sha256==='string'&&(/^[a-f0-9]{64}$/).test(w.sha256)&&
+   w.file===`${cycle}-f${String(lead).padStart(2,'0')}-wide-${w.sha256.slice(0,12)}.gz`&&
+   Number.isInteger(w.bytes)&&w.bytes>0&&w.bytes<=1000000?w:null;
+  return {...frame,valid,wide};
  });
  return {run,frames,bounds3857:[...doc.bounds3857]};
 }
@@ -47,20 +53,33 @@ export async function loadForecastClouds(signal){
  return validateForecastClouds(JSON.parse(new TextDecoder().decode(bytes)));
 }
 
-export async function loadForecastCloudHour(catalog,frame,signal){
- if(!catalog.frames.includes(frame))throw Error('Unknown HRRR forecast hour');
- const compressed=await read(frame.file,frame.bytes,signal,'force-cache');
+async function verified(record,expected,signal){
+ const compressed=await read(record.file,record.bytes,signal,'force-cache');
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',compressed)),
   byte=>byte.toString(16).padStart(2,'0')).join('');
- if(compressed.length!==frame.bytes||hash!==frame.sha256)throw Error('HRRR cloud frame integrity check failed');
+ if(compressed.length!==record.bytes||hash!==record.sha256)throw Error('HRRR cloud frame integrity check failed');
  const inflated=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
- const expected=byteCount+columns*2+(frame.wind?windCount*2:0);
  const bundle=await boundedVolumeBytes(inflated,expected);
  signal.throwIfAborted();
  if(bundle.length!==expected)throw Error('HRRR cloud volume shape mismatch');
- const view=new DataView(bundle.buffer,bundle.byteOffset);
+ return bundle;
+}
+/** Cells, model ground and clear-air blocks from one inflated file; both sizes of map share the layout. */
+function cloudBox(bundle,view){
  const terrain=Float32Array.from({length:columns},(_,i)=>view.getInt16(byteCount+i*2,true));
- const {values,coarse,coarseShape}=unpackClouds(bundle.subarray(0,byteCount),terrain);
+ return {...unpackClouds(bundle.subarray(0,byteCount),terrain),terrain,shape};
+}
+
+/** One forecast hour. `around` also loads the coarser clouds for California and the ocean beside it (3D map only). */
+export async function loadForecastCloudHour(catalog,frame,signal,{around=false}={}){
+ if(!catalog.frames.includes(frame))throw Error('Unknown HRRR forecast hour');
+ const [bundle,far]=await Promise.all([
+  verified(frame,byteCount+columns*2+(frame.wind?windCount*2:0),signal),
+  around&&frame.wide?verified(frame.wide,byteCount+columns*2,signal).catch(error=>{signal.throwIfAborted();console.warn('Clouds around the county',error.message);return null;}):null
+ ]);
+ const view=new DataView(bundle.buffer,bundle.byteOffset);
+ const box=cloudBox(bundle,view);
+ const wide=far?{...cloudBox(far,new DataView(far.buffer,far.byteOffset)),bounds3857:wideBounds}:null;
  let wind=null;
  if(frame.wind){
   const start=byteCount+columns*2;
@@ -71,5 +90,5 @@ export async function loadForecastCloudHour(catalog,frame,signal){
   }
   wind={vectors,width:shape[2],height:shape[1],bounds:catalog.bounds3857};
  }
- return {values,terrain,shape,coarse,coarseShape,valid:frame.valid,bounds3857:catalog.bounds3857,heightRange,wind};
+ return {...box,wide,valid:frame.valid,bounds3857:catalog.bounds3857,heightRange,wind};
 }

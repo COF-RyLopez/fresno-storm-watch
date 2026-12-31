@@ -78,6 +78,13 @@ class CloudVolumeTests(unittest.TestCase):
         self.assertFalse(at(-119.29, 36.33))  # Visalia
         self.assertFalse(at(-120.48, 37.30))  # Merced
 
+    def test_wide_grid_surrounds_the_county_box_and_averages_model_points(self):
+        near, _ = collector.region_grid()
+        far, grid = collector.region_grid(collector.WIDE_BOUNDS, collector.WIDE_SAMPLES)
+        self.assertTrue(far[0] < near[0] and far[1] < near[1] and far[2] > near[2] and far[3] > near[3])
+        self.assertEqual(collector.block_mean(grid[0]).shape, tuple(collector.SHAPE[1:]))
+        np.testing.assert_allclose(collector.block_mean(np.arange(16.).reshape(4, 4), 2), [[2.5, 4.5], [10.5, 12.5]])
+
     def test_packing_is_undone_by_summing_layers(self):
         cells = np.random.default_rng(1).integers(0, 253, (3, 100, 4, 5), dtype="uint8")
         packed = np.frombuffer(collector.pack(cells), "uint8").reshape(cells.shape)

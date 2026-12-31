@@ -1,11 +1,14 @@
 /** HRRR forecast clouds with rain and snow shafts, ray-marched through a box at the grid's true extent (forecast).
  *  volume: {values RGBA Uint8Array [layer][row northward][column], shape, coarse, coarseShape, bounds3857, heightRange} from
- *  forecast-cloud-data.js; the shader core is shared with the MapLibre layer (forecast-cloud-volume.js). The depth of the
+ *  forecast-cloud-data.js; the shader core is shared with the MapLibre layer (forecast-cloud-volume.js).
+ *  volume.wide, when present, is the same for California and the ocean beside it on a coarser grid: the box then covers
+ *  that area and the detailed grid blends in over the county. The depth of the
  *  first visible sample is written so terrain in front hides the cloud; nothing is written to the depth buffer. Hours
  *  cross-fade on the GPU. Light through the cloud is worked out once per hour (lightClouds) from the key light: the sun at the
  *  forecast hour, or the dim night light. The same pass gives the shadow the clouds cast on the ground (cloud-shade.js). */
 import * as THREE from '../../vendor/three-0.187.0/three.module.js';
-import { CLOUD_SHAPE, cloudBillows, cloudMarch, lightClouds } from '../forecast-cloud-volume.js';
+import { shadeTexture } from './cloud-shade.js';
+import { CLOUD_SHAPE, cloudBillows, cloudMarch, lightClouds, wetGround } from '../forecast-cloud-volume.js';
 
 const STEPS = 112, MAX_ALPHA = 0.94, FALL = 0.5; // FALL: km/s the rain streaks move, sped up so they read as falling
 
@@ -22,7 +25,9 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
     cloudNow: { value: null }, cloudPrevious: { value: null }, coarseNow: { value: null }, coarsePrevious: { value: null }, cloudNoise: { value: null },
     cloudBlend: { value: 1 }, cloudSun: { value: new THREE.Vector3(-0.5, -0.4, 0.77) }, cloudExtent: { value: new THREE.Vector2(1, 1) },
     uMin: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(1, 1, 1) }, uTop: { value: 16000 }, lightNow: { value: null }, lightPrevious: { value: null },
-    cloudSunlight: { value: new THREE.Vector3() }, cloudSky: { value: new THREE.Vector3() }, cloudFall: { value: 0 }, uHaze: { value: new THREE.Color() }, uHazeDensity: { value: 0 }
+    wideNow: { value: null }, widePrevious: { value: null }, wideCoarseNow: { value: null }, wideCoarsePrevious: { value: null }, wideLightNow: { value: null }, wideLightPrevious: { value: null },
+    cloudWide: { value: 0 }, cloudInner: { value: new THREE.Vector4(0, 0, 1, 1) },
+    cloudSunlight: { value: new THREE.Vector3() }, cloudSky: { value: new THREE.Vector3() }, cloudRain: { value: new THREE.Vector3() }, cloudFall: { value: 0 }, uHaze: { value: new THREE.Color() }, uHazeDensity: { value: 0 }
   };
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: true, side: THREE.BackSide, uniforms,
@@ -39,8 +44,10 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
       #include <common>
       #include <logdepthbuf_pars_fragment>
       uniform mat4 projectionMatrix; // three declares it for vertex shaders only
-      uniform sampler3D cloudNow, cloudPrevious, coarseNow, coarsePrevious, cloudNoise, lightNow, lightPrevious;
-      uniform float cloudBlend, uTop, cloudFall, uHazeDensity; uniform vec2 cloudExtent; uniform vec3 cloudSun, cloudSunlight, cloudSky, uMin, uSize, uHaze;
+      uniform sampler3D cloudNow, cloudPrevious, coarseNow, coarsePrevious, cloudNoise, lightNow, lightPrevious,
+        wideNow, widePrevious, wideCoarseNow, wideCoarsePrevious, wideLightNow, wideLightPrevious;
+      uniform float cloudWide; uniform vec4 cloudInner;
+      uniform float cloudBlend, uTop, cloudFall, uHazeDensity; uniform vec2 cloudExtent; uniform vec3 cloudSun, cloudSunlight, cloudSky, cloudRain, uMin, uSize, uHaze;
       float cloudToward;
       varying vec3 vWorld;
       vec3 rayDir; // world units per metre of ray
@@ -70,17 +77,52 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
         #include <colorspace_fragment>
       }`
   });
-  const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5), material);
-  box.frustumCulled = false; box.visible = false; box.renderOrder = 8; scene.add(box);
+  const box3d = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5), material);
+  box3d.frustumCulled = false; box3d.visible = false; box3d.renderOrder = 8; scene.add(box3d);
 
-  let shown = null, previous = null, fade = null, notify = null, check = 0; // shown, previous: {volume, cells, coarse, light, ground, sun, sunlight, sky}
-  const release = frame => { for (const name of ['cells', 'coarse', 'light', 'ground']) frame?.[name].dispose(); };
-  const LAYERS = [['cloudNow', 'cloudPrevious', 'cells'], ['coarseNow', 'coarsePrevious', 'coarse'], ['lightNow', 'lightPrevious', 'light']];
-  /** Point the shader at the shown hour and the one it fades from (the same hour when there is no fade). */
+  // shown, previous: {volume, box, wide, sun, sunlight, sky}; box and wide: textures {cells, coarse, light, ground} and the rectangle they cover
+  let shown = null, previous = null, fade = null, notify = null, check = 0, overcast = 0, horizon = 0;
+  const PARTS = ['cells', 'coarse', 'light', 'ground'];
+  const release = hour => { for (const area of [hour?.box, hour?.wide]) if (area) for (const part of PARTS) area[part].dispose(); };
+  /** Point the shaders at the shown hour and the one it fades from (the same hour when there is no fade). */
   function bind() {
-    const before = previous ?? shown;
-    for (const [now, then, name] of LAYERS) { uniforms[now].value = shown?.[name] ?? null; uniforms[then].value = before?.[name] ?? null; }
-    shade.uniforms.uShadeNow.value = shown?.ground ?? shade.clear; shade.uniforms.uShadeBefore.value = before?.ground ?? shade.clear;
+    const now = shown, before = previous ?? shown, s = shade.uniforms, both = !!(now?.wide && before.wide), wide = hour => both ? hour?.wide : hour?.box;
+    const use = (name, then, area, part) => { uniforms[name].value = area(now)?.[part] ?? null; uniforms[then].value = area(before)?.[part] ?? null; }, box = hour => hour?.box;
+    use('cloudNow', 'cloudPrevious', box, 'cells'); use('coarseNow', 'coarsePrevious', box, 'coarse'); use('lightNow', 'lightPrevious', box, 'light');
+    use('wideNow', 'widePrevious', wide, 'cells'); use('wideCoarseNow', 'wideCoarsePrevious', wide, 'coarse'); use('wideLightNow', 'wideLightPrevious', wide, 'light');
+    s.uShadeNow.value = now?.box.ground ?? shade.clear; s.uShadeBefore.value = before?.box.ground ?? shade.clear;
+    s.uShadeWideNow.value = both ? now.wide.ground : shade.clear; s.uShadeWideBefore.value = both ? before.wide.ground : shade.clear;
+    if (!now) return;
+    // Scene frame: x = mercator east - ox, z = -(mercator north - oy), y = metres * k (as the radar volume).
+    const inner = now.box.rect, outer = both ? now.wide.rect : inner, top = now.volume.heightRange[1];
+    const place = (target, r) => target.set(r.west - frame.ox, -(r.south - frame.oy), r.width, r.height);
+    uniforms.cloudWide.value = both ? 1 : 0;
+    uniforms.cloudInner.value.set((inner.west - outer.west) / outer.width, (inner.south - outer.south) / outer.height, inner.width / outer.width, inner.height / outer.height);
+    uniforms.uTop.value = top;
+    uniforms.uMin.value.set(outer.west - frame.ox, 0, -(outer.south + outer.height - frame.oy));
+    uniforms.uSize.value.set(outer.width, top * k, outer.height);
+    uniforms.cloudExtent.value.set(outer.width / k, outer.height / k);
+    box3d.position.copy(uniforms.uMin.value); box3d.scale.copy(uniforms.uSize.value);
+    place(s.uShadeRect.value, inner);
+    if (both) place(s.uShadeWideRect.value, outer);
+  }
+  /** Textures for one grid, lit from `sun`. */
+  function area({ values, terrain, coarse, coarseShape, shape, bounds3857: [west, south, east, north] }, sun) {
+    const rect = { west, south, width: east - west, height: north - south };
+    const { light, ground } = lightClouds(values, terrain, sun, [rect.width / k, rect.height / k]);
+    return { rect, sunlight: ground, ground: shadeTexture(ground, wetGround(values, terrain), shape[2], shape[1]), light: texture3d(light, shape, THREE.RGFormat, THREE.LinearFilter),
+      cells: texture3d(values, shape, THREE.RGBAFormat, THREE.LinearFilter), coarse: texture3d(coarse, coarseShape, THREE.RedFormat, THREE.NearestFilter) };
+  }
+  /** Share of the sunlight the clouds take around the view target (about 40 km), and less of it seen from high above them. */
+  function overcastHere() {
+    if (!shown) return 0;
+    const { rect, sunlight } = shown.box, [, ny, nx] = CLOUD_SHAPE, { x, z } = county.controls.target;
+    const cx = Math.round((x + frame.ox - rect.west) / rect.width * nx), cy = Math.round((frame.oy - z - rect.south) / rect.height * ny);
+    let sum = 0, n = 0;
+    for (let j = Math.max(0, cy - 12); j <= Math.min(ny - 1, cy + 12); j += 2) for (let i = Math.max(0, cx - 12); i <= Math.min(nx - 1, cx + 12); i += 2) { sum += sunlight[j * nx + i]; n++; }
+    if (!n) return 0;
+    const height = county.camera.position.y / k;
+    return Math.round((1 - sum / n / 255) * (1 - 0.45 * THREE.MathUtils.smoothstep(height, 5_000, 20_000)) * 50) / 50;
   }
   function endFade() {
     const done = fade; fade = null; uniforms.cloudBlend.value = 1;
@@ -101,11 +143,18 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
     const u = uniforms.cloudBlend.value, from = previous ?? shown;
     uniforms.cloudSun.value.lerpVectors(from.sun, shown.sun, u).normalize();
     uniforms.cloudSunlight.value.lerpVectors(from.sunlight, shown.sunlight, u); uniforms.cloudSky.value.lerpVectors(from.sky, shown.sky, u);
+    // Under the clouds, eyes adapt to the dark, and rain is grey; from above it is tinted blue to tell it from cloud and snow.
+    const below = 1 - THREE.MathUtils.smoothstep(county.camera.position.y / k, 1_500, 9_000), adapted = 1 + 1.3 * overcast * below;
+    uniforms.cloudRain.value.set(0.15 + 0.17 * below, 0.27 + 0.1 * below, 0.48 - 0.04 * below);
+    uniforms.cloudSunlight.value.multiplyScalar(adapted); uniforms.cloudSky.value.multiplyScalar(adapted);
     shade.uniforms.uShadeBlend.value = u;
     uniforms.uHaze.value.copy(scene.fog.color); uniforms.uHazeDensity.value = scene.fog.density;
   }
-  const unhook = county.onFrame(now => {
-    if (!box.visible) return;
+  const unhook = county.onFrame((now, dt) => {
+    const ease = (from, to) => reduced() || Math.abs(to - from) < 0.01 ? to : from + (to - from) * Math.min(1, dt / 350);
+    overcast = ease(overcast, overcastHere()); horizon = ease(horizon, shown ? 1 : 0); // the sky follows within about a second
+    county.setWeather(overcast, horizon);
+    if (!box3d.visible) return;
     if (!reduced()) uniforms.cloudFall.value = (now / 1000 * FALL) % (1 / 0.03); // wraps where the noise repeats
     if (fade) { const u = Math.min(1, (now - fade.start) / fade.ms); uniforms.cloudBlend.value = u; if (u >= 1) endFade(); }
     light();
@@ -121,43 +170,32 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
     if (onFailure) notify = onFailure;
     if (!volume) {
       if (fade) endFade();
-      release(shown); shown = notify = null; box.visible = false;
+      release(shown); shown = notify = null; box3d.visible = false;
       bind();
       return;
     }
     if (volume === shown?.volume) { options.onTransitionEnd?.(); return; }
-    const { shape = [], coarse, coarseShape = [] } = volume, [west, south, east, north] = volume.bounds3857 ?? [], size = s => s.reduce((a, b) => a * b, 1);
-    if (!(volume.values instanceof Uint8Array) || String(shape) !== String(CLOUD_SHAPE) || volume.values.length !== size(shape) * 4 ||
-      !(coarse instanceof Uint8Array) || coarseShape.length !== 3 || coarse.length !== size(coarseShape) || !(east > west) || !(north > south) ||
-      !(volume.terrain instanceof Float32Array) || volume.terrain.length !== shape[1] * shape[2])
-      throw Error('Invalid HRRR cloud volume');
+    const size = dims => dims.reduce((a, b) => a * b, 1);
+    for (const { shape = [], coarse, coarseShape = [], values, terrain, bounds3857: [west, south, east, north] = [] } of [volume, volume.wide ?? volume])
+      if (!(values instanceof Uint8Array) || String(shape) !== String(CLOUD_SHAPE) || values.length !== size(shape) * 4 ||
+        !(coarse instanceof Uint8Array) || coarseShape.length !== 3 || coarse.length !== size(coarseShape) || !(east > west) || !(north > south) ||
+        !(terrain instanceof Float32Array) || terrain.length !== shape[1] * shape[2])
+        throw Error('Invalid HRRR cloud volume');
     if (fade) endFade();
     if (!uniforms.cloudNoise.value) { // made when clouds are first asked for: it takes a moment
       const noise = uniforms.cloudNoise.value = texture3d(cloudBillows(), [64, 64, 64], THREE.RGFormat, THREE.LinearFilter);
       noise.wrapS = noise.wrapT = noise.wrapR = THREE.RepeatWrapping;
     }
-    const extent = [(east - west) / k, (north - south) / k], look = lighting();
-    const { light: lit, ground } = lightClouds(volume.values, volume.terrain, look.sun.toArray(), extent);
-    const shadow = new THREE.DataTexture(ground, shape[2], shape[1], THREE.RedFormat);
-    Object.assign(shadow, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, unpackAlignment: 1, needsUpdate: true });
-    const next = { volume, ...look, light: texture3d(lit, shape, THREE.RGFormat, THREE.LinearFilter), ground: shadow,
-      cells: texture3d(volume.values, shape, THREE.RGBAFormat, THREE.LinearFilter), coarse: texture3d(coarse, coarseShape, THREE.RedFormat, THREE.NearestFilter) };
+    const look = lighting(), sun = look.sun.toArray();
+    const next = { volume, ...look, box: area(volume, sun), wide: volume.wide ? area(volume.wide, sun) : null };
     const ms = reduced() ? 0 : options.durationMs || 0;
     if (shown && ms > 0) {
       previous = shown; fade = { start: performance.now(), ms, onEnd: options.onTransitionEnd }; uniforms.cloudBlend.value = 0;
     } else { release(shown); uniforms.cloudBlend.value = 1; }
     shown = next;
     bind();
-    // Scene frame: x = mercator east - ox, z = -(mercator north - oy), y = metres * k (as the radar volume).
-    const top = volume.heightRange[1];
-    uniforms.uTop.value = top;
-    uniforms.uMin.value.set(west - frame.ox, 0, -(north - frame.oy));
-    uniforms.uSize.value.set(east - west, top * k, north - south);
-    uniforms.cloudExtent.value.fromArray(extent);
-    shade.uniforms.uShadeRect.value.set(west - frame.ox, -(south - frame.oy), east - west, north - south);
-    box.position.copy(uniforms.uMin.value); box.scale.copy(uniforms.uSize.value);
-    box.visible = true; check = 3;
+    box3d.visible = true; check = 3;
     if (!fade) options.onTransitionEnd?.();
   }
-  return { set, dispose() { set(null); unhook?.(); scene.remove(box); box.geometry.dispose(); material.dispose(); uniforms.cloudNoise.value?.dispose(); } };
+  return { set, get shown() { return !!shown; }, dispose() { set(null); unhook?.(); scene.remove(box3d); box3d.geometry.dispose(); material.dispose(); uniforms.cloudNoise.value?.dispose(); } };
 }
