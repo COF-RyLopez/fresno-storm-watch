@@ -31,11 +31,21 @@ export const FEEDS={
   snodas:{index:'snodas/latest.json',files:doc=>doc.days.flatMap(d=>[d.change,d.water]).filter(Boolean).map(file=>({file}))},
   'satellite-water':{index:'satellite-water/latest.json'},
   'soil-saturation':{index:'soil-saturation/latest.json',files:doc=>[...doc.days,...(doc.flag?[doc.flag]:[])].map(d=>({file:d.file}))},
+  'burn-scars':{index:'burn-scars-latest.json'},
+  // The baseline for "what changed": an old copy still tells which forecast is newer.
+  'forecast-history':{index:'forecast-history.json'},
+  // The email alert says our estimate is missing rather than read an old one.
+  'scar-estimate':null,
   briefing:{index:'hanford-briefing.json',files:doc=>doc.document?[{file:'hanford-briefing-current.pdf',sha256:doc.document.sha256},
     ...(doc.document.previews??[]).map(p=>({file:p.path.replace(/^\.\/data\//,'')}))]:[]},
   probability:{index:'precip-probability.json',files:doc=>doc.records.map(r=>({file:r.file,sha256:r.sha256}))},
   // The briefing itself was collected; the app offers the original PDF when page pictures are missing.
   'briefing-previews':null,
+  // Each reading keeps its own time, so an old copy shows as old.
+  'basin-rain':{index:'basin-rain-latest.json'},
+  'creek-ranges':{index:'creek-ranges-latest.json'},
+  'creek-sensors':{index:'creek-sensors-latest.json'},
+  'city-posts':{index:'city-posts-latest.json'},
   // Live reports can be withdrawn by their publisher (or by WAZE_PUBLISH), so an old copy is never put back.
   waze:null,calls:null,
   // Current for minutes only, or the app reads the publisher directly without them.

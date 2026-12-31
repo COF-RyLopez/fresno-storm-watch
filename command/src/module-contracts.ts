@@ -30,12 +30,19 @@ export interface PlaybackStatus {
 export interface PlaybackOptions<Frame = unknown, Value = unknown> {
   frames: Frame[];
   load: (frame: Frame, signal: AbortSignal) => Promise<Value>;
-  render: (value: Value, frame: Frame, index: number) => void | Promise<void>;
+  /** `durationMs` is set while playing without stops: how long the map takes to move into this frame. */
+  render: (value: Value, frame: Frame, index: number, options: {durationMs?: number}) => void | Promise<void>;
   validate?: (value: Value, frame: Frame) => Promise<void>;
   changed?: (state: PlaybackStatus) => void;
   available?: () => boolean;
   reducedMotion?: () => boolean;
   dwell?: number;
+  /** Milliseconds from one frame to the next, asked before each move; 0 shows frames one at a time instead. */
+  glide?: () => number;
+  /** Frames fetched ahead while playing without stops. */
+  ahead?: number;
+  /** Finish the move in hand quickly, because playback is pausing. */
+  settle?: () => void;
   firstPlayable?: number;
   /** Where Play begins from the overview or the end; the first playable frame when left out. */
   startAt?: number;
@@ -69,18 +76,32 @@ export interface Modules {
   "command-search": typeof import("../../site/lib/command-search.js");
   "command-snow": typeof import("../../site/lib/command-snow.js");
   "command-snowpack": typeof import("../../site/lib/command-snowpack.js");
+  "city-model": typeof import("../../site/lib/city-model.js");
+  "city-sheet": typeof import("../../site/lib/city-sheet.js");
+  "agency-sheet": typeof import("../../site/lib/agency-sheet.js");
+  "creek-map": typeof import("../../site/lib/creek-map.js");
+  "watch-areas": typeof import("../../site/lib/watch-areas.js");
+  "report-picture": typeof import("../../site/lib/report-picture.js");
+  "agency-report": typeof import("../../site/lib/agency-report.js");
+  "burn-scar-watch": typeof import("../../site/lib/burn-scar-watch.js");
+  "river-map": typeof import("../../site/lib/river-map.js");
   "command-weather-player": typeof import("../../site/lib/command-weather-player.js");
   "day-cards": typeof import("../../site/lib/day-cards.js");
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "gfs-wide": typeof import("../../site/lib/gfs-wide.js");
+  "focus-card": typeof import("../../site/lib/focus-card.js");
+  "forecast-changes": typeof import("../../site/lib/forecast-changes.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
   "mill-creek-flood-areas": typeof import("../../site/lib/mill-creek-flood-areas.js");
   "satellite-water": typeof import("../../site/lib/satellite-water.js");
   "sdk": typeof import("../../site/lib/sdk.js");
   "soil-saturation": typeof import("../../site/lib/soil-saturation.js");
   "storm-ahead": typeof import("../../site/lib/storm-ahead.js");
+  "storm-peak": typeof import("../../site/lib/storm-peak.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
+  "weather-readout": typeof import("../../site/lib/weather-readout.js");
+  "weather-field": typeof import("../../site/lib/weather-field.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");
   "watch-forecast-cloud-ui": typeof import("../../site/lib/watch-forecast-cloud-ui.js");
   "watch-terrain-map": typeof import("../../site/lib/watch-terrain-map.js");

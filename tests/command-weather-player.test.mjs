@@ -106,3 +106,19 @@ test('Play from the overview starts where the rain does; a frame the person chos
   await h.next();assert.equal(h.player.playing,false);
   await h.player.select(1);await h.player.play();await h.next();assert.deepEqual(h.draws.at(-1),[40,20]);h.player.destroy();
 });
+
+test('gliding playback has no stops: each frame moves into the next, and one Loading note is not flashed per frame',async()=>{
+ const moves=[],h=harness({glide:()=>700,reducedMotion:()=>false,render:(_v,frame,_i,{durationMs})=>{moves.push([frame,durationMs]);}});
+ await h.player.select(0);await h.player.play();for(let i=0;i<6;i++)await tick();
+ assert.deepEqual(moves,[[10,undefined],[20,700],[30,700]]);assert.equal(h.timers.size,0,'no dwell clock');
+ assert.equal(h.player.playing,false,'stops at the last published time');
+ const started=h.states.findIndex(s=>s.playing);assert.equal(h.states.slice(started+1).filter(s=>s.status==='buffering').length,0);h.player.destroy();
+});
+test('pausing a glide settles it, and the paused index is a published frame',async()=>{
+ let release,settled=0;const h=harness({glide:()=>700,reducedMotion:()=>false,settle:()=>settled++,render:(_v,frame)=>frame===20?new Promise(done=>release=done):undefined});
+ await h.player.select(0);await h.player.play();await tick();h.player.pause();assert.equal(settled,1);release();await tick();
+ assert.equal(h.states.at(-1).index,1);assert.equal(h.player.playing,false);h.player.destroy();
+});
+test('with reduced motion a deliberate Play still steps from frame to frame',async()=>{
+ const h=harness({glide:()=>700,reducedMotion:()=>true});await h.player.select(0);await h.player.play();assert.equal(h.timers.size,1);h.player.destroy();
+});

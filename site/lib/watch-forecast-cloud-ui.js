@@ -7,10 +7,11 @@ const time=new Intl.DateTimeFormat('en-US',{
 });
 const short=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric'});
 const HOUR=3600000;
-const FADE=700;
+/** Playing: each hour blends into the next for all but a moment of its turn, so the sky never stops and starts. */
+const HOUR_MS=1400,FADE=HOUR_MS-40;
 
 /** @param {any} options `describe` puts the hour's sky in words, so an empty map reads as clear and not as broken. */
-export function installForecastClouds({session,info,items,source,visible,describe=(_sky)=>''}){
+export function installForecastClouds({session,info,items,source,visible,describe=(_sky)=>'',reading=(_hour)=>{}}){
  const controls=document.createElement('div');controls.className='watershed-player-controls';controls.hidden=true;
  const play=document.createElement('calcite-button');play.scale='s';
  const windButton=document.createElement('calcite-button');
@@ -23,7 +24,7 @@ export function installForecastClouds({session,info,items,source,visible,describ
  let active=false,catalog,displayed,volume,request,refreshTimer,loading=false,gpuFailed=false;
  let windWanted=true,windFailed=false;
  const player=createWatershedPlayback({
-  dwell:1350,
+  dwell:HOUR_MS,
   canAdvance:()=>active&&visible()&&!document.hidden&&displayed&&displayed.lead<catalog.frames.length,
   changed:sync,
   advance:()=>choose(displayed.lead,true)
@@ -54,7 +55,7 @@ export function installForecastClouds({session,info,items,source,visible,describ
  function clearWeather(){
   session.forecastClouds(null);
   session.forecastWind(null);
-  catalog=displayed=volume=null;
+  catalog=displayed=volume=null;reading(null);
  }
  function stopRequests(){
   request?.abort();request=null;loading=false;
@@ -62,7 +63,7 @@ export function installForecastClouds({session,info,items,source,visible,describ
  }
  function renderFailure(){
   if(!active)return;
-  gpuFailed=true;displayed=volume=null;stopRequests();
+  gpuFailed=true;displayed=volume=null;reading(null);stopRequests();
   session.forecastWind(null);
   info.textContent='Forecast clouds cannot render on this device';
  }
@@ -85,10 +86,11 @@ export function installForecastClouds({session,info,items,source,visible,describ
    const previous=displayed;
    const fade=animate&&next!==volume&&previous&&catalog===nextCatalog&&frame.valid-previous.valid===HOUR&&
     !matchMedia('(prefers-reduced-motion: reduce)').matches?FADE:0;
-   const onTransitionEnd=()=>{if(active&&displayed===frame)info.textContent=label(frame);};
+   // While playing on, the next hour's move is about to start; naming this one for an instant would only flicker.
+   const onTransitionEnd=()=>{if(active&&displayed===frame&&(!player.playing||frame.lead===nextCatalog.frames.length))info.textContent=label(frame);};
    try{session.forecastClouds(next,renderFailure,{durationMs:fade,onTransitionEnd});}
    catch{session.forecastClouds(null);renderFailure();return false;}
-   catalog=nextCatalog;displayed=frame;volume=next;
+   catalog=nextCatalog;displayed=frame;volume=next;reading({volume:next,valid:frame.valid});
    drawWind(fade);
    info.textContent=fade?`Forecast clouds · ${short.format(previous.valid)} → ${short.format(frame.valid)}`:label(frame);
    warm(index);

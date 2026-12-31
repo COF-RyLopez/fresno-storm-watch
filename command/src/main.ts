@@ -1,16 +1,24 @@
 import "./style.css";
 import type { Concern, FeedState } from "./contracts";
-import type { Bounds, Camera, TerrainMap } from "./module-contracts";
+import type { Bounds, Camera, Modules, TerrainMap } from "./module-contracts";
+import type { Change } from "../../site/lib/forecast-changes.js";
+import type { WatchArea, WhoToCall } from "../../site/lib/watch-areas.js";
 import { createModuleLoader } from "./module-loader";
 import { createCommandWeather, COMPACT_VIEW_QUERY, type WeatherMode } from "./weather-controller";
-import { createWeatherAnswers } from "./weather-answers";
+import { createWeatherAnswers, type Answer } from "./weather-answers";
 import { createWeekAhead } from "./week-ahead";
 import { createStormBrief } from "./storm-brief";
+import { createAgencyReports, type ReportAgency, type Seeing } from "./agency-reports";
 import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
 import { releaseTrendSection } from "./release-trend";
+import { createCameraPanel } from "./camera-panel.ts";
+import { createCityPanel, type CityRow } from "./city-panel";
+import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
+import { changeWords, createFocusView } from "./focus-view";
+import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
 
@@ -68,7 +76,9 @@ const [model, data, privateModel, privateUI, config, eoc] = await Promise.all([
 ]);
 const { current: currentRecord } = await moduleAt("eoc-model");
 const alertList = await moduleAt("alert-list");
+const cityTools = await moduleAt("city-model");
 const stormTools = await moduleAt("storm-ahead");
+const stormPeaks = await moduleAt("storm-peak");
 const state = model.createCommandState();
 const { createForecastPlayback } = await moduleAt("command-weather-player");
 const cameras = new Map<string, any>();
@@ -118,13 +128,15 @@ let powerNetworkPreference = false,
   powerNetworkError = "",
   powerNetworkLoading: Promise<void> | undefined,
   powerLines: any = null, powerLinesVersion = 0, powerLinesFor: [any, string | null] | null = null;
-let cameraView: { id: string; stop: () => void } | undefined;
 // Pump readiness checks (owner backup confirmations and follow-up assignments) can be turned off per browser,
 // for a county that does not run that workflow. On by default; power, rainfall and drainage traces are unaffected.
 const PUMP_READINESS_KEY = "frog-pump-readiness";
 let pumpReadinessEnabled = true;
 try { pumpReadinessEnabled = localStorage.getItem(PUMP_READINESS_KEY) !== "off"; } catch { /* Storage can be disabled; stays on. */ }
 const referenceTools = moduleAt("command-reference");
+const cardTools = await moduleAt("focus-card");
+/** The place in the link that opened the page. */
+const arrivedAt = model.routeState(location.hash).selected;
 let referenceMatches: any[] = [],
   referenceResults = new Map<string, Concern>(),
   searchGeneration = 0,
@@ -149,12 +161,24 @@ let privateScope = "";
 let privateCamera = false;
 /** Where to return to while the wide weather view is open, and whether the camera has got out there yet. */
 let wideReturn: Camera | null = null, wideReached = false;
-const layout = createCommandLayout({resize:()=>requestAnimationFrame(()=>map?.resize()),onPane:value=>pane(value)});
+/** One alert at a time: the alert or area that has the map to itself, or null. docs/command-weather-layout.md */
+let focusId: string | null = null, focusName = "", focusDetails = false;
+/** Its forecast was asked for from its card, and is on the map now. `weatherBefore` is what the county map showed until then. */
+let focusWeather = false, forecastOn = false, weatherBefore: { mode: WeatherMode; at: number | null } | null = null;
+let weatherAt: number | null = null, openingAt: number | null = null, weatherOpened = false;
+const layout = createCommandLayout({resize:()=>{placeFocus();requestAnimationFrame(()=>map?.resize());},onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
 // The tools can finish loading after the first layout and put back their own direction, so set it again once they are ready.
 void customElements.whenDefined("calcite-action-bar").then(() => ($("map-action-bar") as any).componentOnReady?.()).then(() => layout.refresh());
-const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>layout.inspector(panel!==null)});
+/** Set once the week exists; the inspector draws itself before that. */
+let openDay: { close(): void; dismiss(): void } | undefined;
+const inspector = createCommandInspector({pane,resize:()=>map?.resize(),changed:panel=>{
+  layout.inspector(panel!==null);
+  // On a phone an open day sits under the map and has its own way back.
+  if (matchMedia(COMPACT_VIEW_QUERY).matches || panel === "day" || panel === "reading") return;
+  if (panel === null) openDay?.close(); else openDay?.dismiss();
+}});
 /** Fresno County's outline, shared with the radar reading so a phone downloads it once. */
 let countyLoaded: (shape: any) => void = () => {};
 const county = new Promise<any>(resolve => { countyLoaded = resolve; });
@@ -162,26 +186,30 @@ const county = new Promise<any>(resolve => { countyLoaded = resolve; });
 let weatherAsked = false;
 /** The person chose something, so the opening rain map no longer opens by itself. */
 let touched = false;
-const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = true; void weather.select(mode, options); };
+const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = weatherOpened = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
 const dayCards = createDayCards({
   moduleAt, host: $("day-cards"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
+  loaded: () => { if (feeds) renderCoverage(); },
   show: (mode, at) => openWeather(mode, { at }),
   seek: (mode, at) => { if (!weather.seek(mode, at)) openWeather(mode, { at }); },
   clear: () => openWeather("off"),
   // The storm is the first thing on the map: the heaviest six hours it can show, held still.
-  ready: at => { if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
+  ready: at => { openingAt = at; if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
   compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
+  panel: open => { if (!open || !matchMedia(COMPACT_VIEW_QUERY).matches) inspector.day(open); },
 });
+openDay = dayCards;
 window.addEventListener("popstate", e => dayCards.returned(e.state));
-/** An open day sits under the map on a phone and over its lower left corner elsewhere. */
+/** An open day sits under the map on a phone and has the side panel elsewhere, also after the window changes size. */
 function placeDayView() {
-  const view = $("day-view"), dock = $("forecast-dock"), viewport = document.querySelector<HTMLElement>(".map-viewport")!;
-  if (!matchMedia(COMPACT_VIEW_QUERY).matches) { if (view.parentElement !== viewport) viewport.append(view); }
-  else if (view.nextElementSibling !== dock) dock.before(view);
+  const view = $("day-view"), dock = $("forecast-dock"), side = $("day-inspector");
+  if (!matchMedia(COMPACT_VIEW_QUERY).matches) {
+    if (view.parentElement !== side) { side.append(view); if (!view.hidden) inspector.day(true); }
+  } else if (view.nextElementSibling !== dock) { dock.before(view); inspector.day(false); }
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
@@ -193,7 +221,226 @@ const weatherAnswers = createWeatherAnswers({
   },
   close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
-$("weather-close").onclick = () => openWeather("off");
+$("weather-close").onclick = () => { if (focusWeather) hideForecast(); else openWeather("off"); };
+const creekRecords = () => ({ concerns: feeds?.reference ?? [], gauges: feeds?.features.filter((f: any) => f.properties?.gaugeDisplay) ?? [] });
+/** The Creeks button's answer follows the river records, whether or not its layer is open. */
+async function answerCreeks() {
+  try {
+    const source = await moduleAt("creek-map"), { concerns, gauges } = creekRecords(), creeks = source.creekList(concerns, gauges);
+    if (creeks.length) weatherAnswers.creeks(source.creekAnswer(creeks) as Answer);
+  } catch { /* The button still opens the layer. */ }
+}
+const riverRecords = () => ({ reservoirs: feeds?.bundle?.input?.reservoirs ?? null, settings: feeds?.bundle?.input?.reservoirSettings ?? null, gauges: creekRecords().gauges });
+/** Set once loaded, so Details can draw without waiting for it. */
+let riverTools: Awaited<ReturnType<typeof loadRiverTools>> | undefined;
+const loadRiverTools = () => moduleAt("river-map");
+/** The Rivers button's answer, as for Creeks. The first load also redraws a river already open in Details. */
+async function answerRivers() {
+  try {
+    const first = !riverTools;
+    riverTools ??= await loadRiverTools();
+    const list = riverTools.riverList(riverRecords());
+    if (list.lakes.length || list.rivers.length) weatherAnswers.rivers(riverTools.riverAnswer(list) as Answer);
+    if (first) renderEvidence();
+  } catch { /* The button still opens the layer. */ }
+}
+/** Areas past a published limit, and who to bring in. They show up by themselves in the list, on the map and in Details, and go the
+ *  same way: docs/watch-areas.md. */
+let areaTools: Modules["watch-areas"] | undefined, scarTools: Modules["burn-scar-watch"] | undefined, areaContacts: any = null, areaShapes: any = null, areaShapesAsked = false, areaContactsFailed = false;
+let areas: WatchArea[] = [];
+async function loadAreaTools() {
+  [areaTools, scarTools, changeTools] = await Promise.all([moduleAt("watch-areas"), moduleAt("burn-scar-watch"), moduleAt("forecast-changes")]);
+  try { areaContacts = await areaTools.loadWaterContacts(AbortSignal.timeout(25000)); areaContactsFailed = false; }
+  catch { areaContactsFailed = true; } // the areas still show, and the panel says the list is missing
+  // Before the first river records there is nothing to draw, and the rest of the page may not be ready.
+  if (feeds.bundle) { refreshAreas(); refreshChanges(); renderList(); renderCoverage(); renderEvidence(); updateMap(); }
+}
+/** What got worse since this device last opened each place: the bar in the headline, the marks on the map and the old and new numbers on
+ *  the card. Kept on this device only. docs/forecast-changes.md */
+const SEEN_KEY = "command-forecasts-seen";
+let changeTools: Modules["forecast-changes"] | undefined, changes: Change[] = [], seenPlaces: Record<string, any> = {};
+/** The change shown on the open place, kept there after its mark is gone; and the place already noted as seen. */
+let openedChange: { id: string; change: Change } | null = null, notedPlace: string | null = null;
+try { const saved = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}"); if (saved && typeof saved === "object") seenPlaces = saved; } catch { /* Compared with yesterday, as on a new device. */ }
+const riverEntries = () => feeds?.bundle?.input?.entries ?? [];
+const changeInputs = () => ({ gauges: creekRecords().gauges.filter((g: any) => String(g.properties.id).startsWith("river:")), entries: riverEntries(),
+  alerts: feeds.concerns.filter(c => c.kind === "alert"), areas, burnRain: feeds.burnRain, history: feeds.forecastHistory ?? null, seen: seenPlaces });
+/** Before the recent forecasts arrive, nothing is called new and nothing is noted as seen. */
+const changesReady = () => !!changeTools && (!!feeds.checked["Recent forecasts"] || !!feeds.errors["Recent forecasts"]);
+const changeAt = (id: string) => changes.find(c => c.id === id || c.ids?.includes(id));
+function refreshChanges() { changes = changesReady() ? changeTools!.forecastChanges(changeInputs()) : []; }
+/** Opening a place settles it: it is quiet until something new happens there. */
+function noteSeen(id: string) {
+  if (!changesReady()) return;
+  const change = changeAt(id);
+  if (change) openedChange = { id, change };
+  else if (notedPlace === id) return;
+  notedPlace = id;
+  seenPlaces = changeTools!.remember(seenPlaces, changeTools!.seenNow(id, changeInputs()));
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenPlaces)); } catch { /* Applies to this page only. */ }
+  refreshChanges(); renderCoverage();
+}
+function openChange(change: Change) {
+  if (change.id) { select(change.id); return; }
+  noteSeen("rain"); notedPlace = null; openedChange = null;
+  openWeather("rain", {});
+}
+function changeBar() {
+  const bar = button("", () => { if (changes[0]) openChange(changes[0]); }, "change-bar"), words = el("span");
+  words.append(el("b", changes[0].line), el("small", changeTools!.changesSince(changes)));
+  bar.append(words);
+  return bar;
+}
+function refreshAreas() {
+  if (!areaTools || !scarTools || !feeds.bundle) { areas = []; return; }
+  const { reservoirs, settings } = riverRecords(), { gauges } = creekRecords();
+  const held = changeTools?.heldCreeks({ gauges, entries: riverEntries(), history: feeds.forecastHistory ?? null });
+  areas = areaTools.watchAreas({ gauges, reservoirs, settings, contacts: areaContacts, held });
+  if (feeds.burnRain) areas = areaTools.orderAreas([...areas, ...scarTools.burnScarAreas({ ...feeds.burnRain, context: feeds.mapContext, contacts: areaContacts,
+    alerts: feeds.concerns.filter(c => c.kind === "alert") })]);
+  // Watershed outlines are fetched the first time a creek needs one.
+  if (areaShapesAsked || !areas.some(a => typeof a.outline === "string")) return;
+  areaShapesAsked = true;
+  void moduleAt("creek-map").then(source => source.loadCreekShapes(AbortSignal.timeout(25000)))
+    .then(shapes => { areaShapes = shapes; updateMap(); renderEvidence(); }, () => { areaShapesAsked = false; updateMap(); });
+}
+/** Flood alerts for one agency's report: over the area, the place that agency looks after, or, for a city, any part of the city. The alerts are the
+ *  ones on screen when the report was opened. */
+function reportAlerts(area: WatchArea) {
+  const alerts = feeds.concerns;
+  return (to: ReportAgency, now: number) => areaTools!.alertsFor(alerts, [{ name: area.name, at: area.point, shape: areaTools!.areaShape(area, areaShapes) },
+    ...(to.spot ? [{ name: to.spot.name, at: to.spot.at }] : []),
+    ...(to.city ? [{ name: to.short, shape: feeds.mapContext?.cities?.features.find((f: any) => f.properties.id === to.city)?.geometry ?? null }] : [])], now);
+}
+const agencyReports = createAgencyReports({ moduleAt, host: document.body, notify });
+/** What one agency's report needs beyond the area's own words: the weather, and the forecast at the place it looks after. A source that
+ *  fails leaves its panel saying so. The readings are the ones on screen when the report was opened, so its words and pictures agree. */
+function reportSeeing(area: WatchArea, now: number) {
+  const seen = feeds, rains = new Map<string, Promise<any>>();
+  return async (to: ReportAgency, signal: AbortSignal): Promise<Seeing> => {
+    const [draw, words, rivers, creeks] = await Promise.all([moduleAt("report-picture"), moduleAt("agency-report"), loadRiverTools(), moduleAt("creek-map")]), failed = () => null;
+    const at = to.spot?.at ?? area.point, place = at.join(), key = to.spot?.gauge ?? area.key;
+    const own = draw.levelSeries(seen.bundle?.input?.entries?.find((e: any) => e.id === key)?.gauge, seen.features.find((f: any) => f.properties?.gaugeId === key)?.properties?.gaugeDisplay);
+    const title = key === area.key ? area.name : seen.bundle?.input?.gauges?.stations?.find((s: any) => s.id === key)?.name ?? key;
+    // Two agencies can share a place, so moving from one to the other must not cancel its rain.
+    if (!rains.has(place)) rains.set(place, draw.loadSpotRain(at, AbortSignal.timeout(45000), now).catch(() => { rains.delete(place); return null; }));
+    const [weather, rain, lines, shapes, outline] = await Promise.all([draw.loadReportWeather(signal), rains.get(place)!,
+      rivers.loadRiverLines(signal).catch(failed), areaShapes ?? (typeof area.outline === "string" ? creeks.loadCreekShapes(signal).catch(failed) : null), county]);
+    const land = areaTools!.areaLayer([area], shapes).outlines[0]?.geometry ?? null;
+    return { lines: words.spotLines({ spot: to.spot, area, title, level: own, rain }, now), level: own, title,
+      strip: ({ pictureStrip }) => pictureStrip([
+        [own ? 166 : 196, (ctx, width, height, size) => draw.drawWeatherMap(ctx, { width, height, size, kind: "rain", layer: weather.rain, county: outline, rivers: lines, outline: land, point: area.point, name: area.name })],
+        ...(own ? [[171, (ctx: CanvasRenderingContext2D, width: number, height: number, size: number) => draw.drawLevel(ctx, { width, height, size, title, ...own }, now)] as [number, any]] : []),
+        [own ? 171 : 324, (ctx, width, height, size) => draw.drawBars(ctx, { width, height, size, title: `Rain at ${to.spot?.name ?? area.name}, six hours each`, note: "NWS forecast, inches of water", blocks: rain?.blocks ?? null, format: draw.inchText, least: .5 })],
+      ]),
+      picture: (asks: string[], by: string) => draw.agencyPicture({ area, to, asks, by, spot: to.spot, weather, rain, county: outline, rivers: lines,
+        outline: land, level: own, levelTitle: title, hours: draw.scarHours(seen.burnRain?.forecast, area.key, now) }, now) };
+  };
+}
+/** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
+function reportButton(area: WatchArea) {
+  if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
+  return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alertsFor: reportAlerts(area),
+    alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
+}
+const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
+const focusView = createFocusView({ host: $("focus-view"), back: () => navigate("watch", null), next: id => select(id), more: () => inspector.show("place"),
+  forecast: () => { if (focusWeather) hideForecast(); else showForecast(); }, call: () => { const c = current(), area = c && areaFor(c); return area ? bringInSections(area) : []; },
+  resized: () => {} });
+/** Every alert and every area to watch opens this way. Other places keep their panel. */
+function focusTarget() {
+  const c = current();
+  return c && !privateSelection && !c.private && state.value.view === "watch" && (c.kind === "alert" || areaFor(c)) ? c : undefined;
+}
+/** Follows the open place: takes the map over for an alert, and gives it back as it was. Runs before the panel and the map are drawn. */
+function syncFocus() {
+  const c = focusTarget(), id = c?.id ?? null, left = focusId;
+  if (id !== left) {
+    focusId = id;
+    if (focusWeather) hideForecast(false);
+    layout.focus(id !== null);
+    if (id !== null) { weather.suspend(); focus.request(id); }
+    else {
+      map?.spotlight?.(null);
+      if (!current()) {
+        if (state.value.selected && state.value.view === "watch") notify(`${focusName} is no longer listed. Here is the whole county.`);
+        goHome();
+      }
+      if (weatherBefore) { const { mode, at } = weatherBefore; weatherBefore = null; if (mode !== "off") openWeather(mode, at === null ? {} : { at }); }
+      // Opened from a link, before the county map had its rain: it gets it now.
+      else if (!weatherOpened && openingAt !== null && !current()) openWeather("rain", { at: openingAt });
+      else weather.resume();
+    }
+  }
+  if (!c && (left !== null || !current())) { notedPlace = null; openedChange = null; }
+  if (c) {
+    noteSeen(c.id);
+    const area = areaFor(c), another = changes.find(x => x.id && x.id !== c.id && !x.ids?.includes(c.id));
+    const next = another ? { id: another.id!, name: another.line } : cardTools.focusNext(cardTools.focusOrder(areas, feeds.concerns), c.id);
+    focusName = c.name;
+    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), next, toChange: !!another, change: openedChange?.id === c.id ? openedChange.change : area?.change ?? null, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
+  } else focusView.show(null);
+  placeFocus();
+  if (id !== null && id !== left && !$("focus-view").hidden) focusView.announce();
+}
+/** The card steps aside while Details is open, and on a phone the rest of the page steps aside for the card. */
+function placeFocus() {
+  const details = focusId !== null && !$("evidence").hidden, shown = focusId !== null && !details && !$("map-panel").hidden;
+  $("focus-view").hidden = !shown;
+  document.body.classList.toggle("one-alert", shown);
+  document.body.classList.toggle("alert-open", focusId !== null);
+  document.body.classList.toggle("alert-weather", focusId !== null && forecastOn);
+  if (details === focusDetails) return;
+  focusDetails = details;
+  if (focusId !== null && !matchMedia(COMPACT_VIEW_QUERY).matches) refitFocus();
+}
+/** Frames the open place again, once the page has settled around it. */
+const refitFocus = () => requestAnimationFrame(() => { if (focusId === null) return; focus.request(focusId); updateMap(); });
+function showForecast() {
+  weatherBefore ??= { mode: weather.snapshot.mode, at: weatherAt };
+  openWeather("off");
+  focusWeather = true;
+  weather.requestAutoplay(focusId!);
+  weather.syncAdvisory(true);
+}
+function hideForecast(redraw = true) {
+  focusWeather = forecastOn = false;
+  openWeather("off");
+  if (redraw) { renderEvidence(); refitFocus(); }
+}
+/** The forecast is on once its layer opens, and off again if it fails or is closed. A layer always passes through "off" as it changes. */
+function forecastMode(mode: WeatherMode) {
+  if (!focusWeather) return;
+  if (mode !== "off") { if (!forecastOn) { forecastOn = true; queueMicrotask(() => { renderEvidence(); refitFocus(); }); } }
+  else if (forecastOn) queueMicrotask(() => { if (focusWeather && weather.snapshot.mode === "off") hideForecast(); });
+}
+let litTools: any, litAsked = false, litKept: { key: string; lit: ReturnType<typeof litShape> } | null = null;
+/** What to light for the open place. `ready` is false while its outline or the tool that joins outlines is on its way. */
+function litPlace(c: Concern) {
+  const area = areaFor(c), outline = area ? areaTools!.areaShape(area, areaShapes) : null;
+  const points = (area?.landmarks ?? []).map(([name, at]) => ({ name, at }));
+  const color = c.kind === "alert" ? "#ff7a6b" : "#ffb84d";
+  if (area && !outline) return { color, ready: typeof area.outline !== "string" || !areaShapesAsked, points: [{ name: area.name, at: area.point }], ...litCircle(area.point) };
+  if (area && typeof area.outline === "string") points.push({ name: "River gauge", at: area.point });
+  const shapes = outline ? [outline] : c.features.map((f: any) => f.geometry);
+  if (shapes.length > 1 && !litAsked) {
+    litAsked = true;
+    void import("polygon-clipping").then(m => { litTools = (m as any).default ?? m; }, () => { litTools = {}; }).then(updateMap);
+  }
+  const ready = shapes.length < 2 || !!litTools, key = JSON.stringify([c.id, c.revision, ready, shapes.length, !!areaShapes]);
+  if (litKept?.key !== key) litKept = { key, lit: litShape(shapes, litTools?.union ?? null) };
+  return { color, ready, points, shape: null, mask: null, ...litKept.lit };
+}
+/** Lights the open place and, when asked, frames it in the room its card leaves. */
+function drawFocus(c: Concern) {
+  const { ready, ...lit } = litPlace(c);
+  map!.spotlight?.(lit);
+  if (!focus.pending || !ready) return;
+  focus.resolve(c, {}, false);
+  const b = lit.shape && model.geometryBounds([{ geometry: lit.shape }]);
+  map!.focus((b as Bounds | null) ?? HOME, true, focusView.room(), { flat: true });
+}
+void loadAreaTools();
 const weather = createCommandWeather({
   root, moduleAt, model, createForecastPlayback,
   getMap: () => map, ensureMap, getState: () => state.value,
@@ -201,8 +448,11 @@ const weather = createCommandWeather({
   updateMap, renderEvidence, pane, requestFit: () => focus.request(current()?.id), notify, date,
   county,
   onProductChange:()=>inspector.clearReading(),
-  onFrame:time=>dayCards.frame(time),
-  onMode:(mode,asked)=>{weatherAsked=asked;weatherAnswers.mode(mode);dayCards.layer(mode);
+  onFrame:time=>{ if (time !== null) weatherAt = time; dayCards.frame(time); },
+  covered:()=>focusId !== null && !focusWeather,
+  getCreeks: creekRecords,
+  getRivers: riverRecords,
+  onMode:(mode,asked)=>{weatherAsked=asked;forecastMode(mode);weatherAnswers.mode(mode);dayCards.layer(mode);
     const reaches = ["rain","gust","radar","snow-forecast"].includes(mode); // layers with weather beyond the region
     if (mode === "off") setWide(false);
     $("map-wide").hidden = !reaches && !wideReturn;requestAnimationFrame(()=>map?.resize());},
@@ -446,7 +696,7 @@ function route() {
   state.patch(next);
   if (changed) {
     const saved = cameras.get(next.selected || "");
-    if (saved && !(focus.pending && current()?.kind === "alert")) {
+    if (saved && !focusTarget() && !(focus.pending && current()?.kind === "alert")) {
       state.patch({ camera: saved });
       map?.restore(saved);
       focus.cancel(next.selected || undefined);
@@ -492,9 +742,13 @@ document
   .forEach((b) => (b.onclick = () => select(b.dataset.place!)));
 function select(id: string) {
   touched = true;
-  inspector.show('place',false);
-  if(!matchMedia(COMPACT_VIEW_QUERY).matches)pane('details');
-  weather.requestAutoplay(id);
+  const alone = areas.some(a => a.id === id) || feeds.concerns.some(c => c.id === id && c.kind === "alert");
+  if (alone) inspector.hide();
+  else {
+    inspector.show('place',false);
+    if(!matchMedia(COMPACT_VIEW_QUERY).matches)pane('details');
+    weather.requestAutoplay(id);
+  }
   invalidateSearch();
   const site = [...authorizedSites, ...privateTasks()].find((c) => c.id === id);
   if (site) {
@@ -518,9 +772,10 @@ function select(id: string) {
     updateMap();
     syncAdvisoryWeather(true);
   }
-  if (matchMedia(COMPACT_VIEW_QUERY).matches) {
+  if (alone) pane("map");
+  else if (matchMedia(COMPACT_VIEW_QUERY).matches) {
     const clicked = feeds.reference.find((c) => c.id === id) ?? referenceResults.get(id);
-    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls"].includes(clicked?.id || "")) && clicked?.features.length ? "map" : "details");
+    pane((["alert", "burn-scar"].includes(clicked?.kind || "") || ["sandbags", "cameras", "dwr-flood-fight", "waze", "calls", "creek-sensors"].includes(clicked?.id || "")) && (clicked?.features.length || clicked?.kind === "alert" && model.advisoryForecastMode(clicked)) ? "map" : "details"); // an alert's weather is on the map even when NWS sent no outline
   }
 }
 $("search").onsubmit = (e) => {
@@ -647,6 +902,21 @@ function renderList() {
     return;
   }
   $("list-title").textContent = q ? "Matching places" : "Needs attention";
+  // Areas past a limit lead the list, and do not come up a second time further down.
+  const shown = q ? [] : areas.filter(a => filter === "all" || filter === (a.id.startsWith("river:") ? "river" : "burn-scar"));
+  const unchecked = !q && (filter === "all" || filter === "river") && !!feeds.errors["River & reservoir evidence"];
+  const scarsUnchecked = !q && filter === "all" && !!feeds.errors["Burn scar rain check"];
+  if (shown.length || unchecked || scarsUnchecked) target.append(el("h3", "Areas to watch", "alert-stage"));
+  if (unchecked) target.append(el("p", "River and creek levels could not be checked, so an area past its limit may be missing here.", "quality"));
+  if (scarsUnchecked) target.append(el("p", "Forecast rain over the burn scars could not be checked, so a scar at risk may be missing here.", "quality"));
+  for (const area of shown) {
+    const b = button("", () => select(area.id), "concern watch-area");
+    b.setAttribute("aria-pressed", String(area.id === state.value.selected));
+    b.append(el("strong", area.name), el("span", area.reason, "reason"),
+      ...(area.who.bringIn.length ? [el("span", `Bring in: ${area.who.bringIn.map(a => a.short).join(", ")}`, "when")] : []));
+    target.append(b);
+  }
+  if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
   const now = Date.now(), cards: Concern[][] = alertList.groupAlerts(alertList.rankAlerts(rows, now));
   let stage = "";
   for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
@@ -665,9 +935,10 @@ function renderList() {
       ...(c.utilityUpdate ? [el("span", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
       ...utilityFacts(c, true),
       el("span", c.change, "reason"),
-      el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when"),
+      ...(c.kind === "city" || c.kind === "cities" ? [] : [el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when")]),
       el("span", c.quality, "quality"),
     );
+    if (shown.length && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
     target.append(b);
   }
   if (q) {
@@ -709,7 +980,7 @@ function renderList() {
     if (searchLoading)
       target.append(el("p", "Checking reference names…", "empty"));
   }
-  if (!rows.length && !referenceMatches.length && !searchLoading)
+  if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -822,18 +1093,162 @@ function chart(e: any) {
   if (e.issued) section.append(el("p", `Forecast issued ${date(e.issued)}`));
   return section;
 }
+/** Rain on the way to each creek, and whether its high ground gets rain or snow. */
+function basinSection(basins: NonNullable<Concern["basins"]>) {
+  const section = el("section", undefined, "next-step creek-ranges"), table = el("table"), head = el("tr");
+  for (const label of ["Creek basin", "Rain, next 3 days", "Freezing level"]) { const th = el("th", label); th.setAttribute("scope", "col"); head.append(th); }
+  table.append(head);
+  for (const b of basins) {
+    const row = el("tr"), name = el("th", b.name);
+    name.setAttribute("scope", "row");
+    row.append(name, el("td", b.total), el("td", b.freezing));
+    table.append(row);
+  }
+  section.append(el("h3", "Rain headed for the creek"), table);
+  // One line when every basin gets the same answer.
+  const same = basins.length > 1 && basins.every(b => b.snowText === basins[0].snowText);
+  if (same) section.append(el("p", basins[0].snow === "rain" ? "Rain is expected all the way to the top of every basin." : basins[0].snowText));
+  else for (const b of basins) section.append(el("p", basins.length > 1 ? `${b.name}: ${b.snowText}` : b.snowText));
+  const more = el("details");
+  more.append(el("summary", "Day by day"));
+  for (const b of basins) {
+    if (basins.length > 1) more.append(el("h4", b.name));
+    if (b.heaviest) more.append(el("p", b.heaviest));
+    const list = el("ul");
+    list.append(...b.days.map(day => el("li", day)));
+    more.append(list, el("p", `Highest ground is about ${b.top.toLocaleString("en-US")} ft.`));
+  }
+  more.append(el("p", `Days start at 4 AM. Rain is CNRFC's average over the basin. Snow usually falls to about 1,000 ft below the freezing level. Issued ${date(basins[0].issued)}.`, "when"),
+    link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
+  section.append(more);
+  return section;
+}
+/** The main forecast beside the level only about 1 in 10 CNRFC model runs go above. */
+function rangeSection(ranges: NonNullable<Concern["ranges"]>) {
+  const section = el("section", undefined, "next-step creek-ranges"), table = el("table"), head = el("tr");
+  for (const label of ["Creek", "Forecast high", "1 in 10 high"]) { const th = el("th", label); th.setAttribute("scope", "col"); head.append(th); }
+  table.append(head);
+  for (const r of ranges) {
+    const row = el("tr"), name = el("th");
+    name.setAttribute("scope", "row");
+    name.append(link(r.name, r.url));
+    // Flow and height on their own lines, so neither breaks in the middle on a phone.
+    const cell = (text: string) => { const td = el("td"); td.append(...text.split(" · ").map(part => el("div", part))); return td; };
+    row.append(name, cell(r.forecast), cell(r.high));
+    table.append(row);
+  }
+  section.append(el("h3", "How high it could go"), table);
+  for (const r of ranges) {
+    if (r.action) section.append(el("p", `${r.name}: ${r.action}`));
+    if (r.over) section.append(el("p", `${r.name}: the main forecast is already higher than about 9 in 10 of the runs.`));
+  }
+  section.append(el("p", `About 1 in 10 of CNRFC's model runs peak above the last column by ${date(ranges[0].end)}. Unofficial, and it covers weather uncertainty only.`, "quality"));
+  const more = el("details");
+  more.append(el("summary", "When the runs peak"));
+  for (const r of ranges) more.append(el("p", r.peak
+    ? `${r.name}: half of the ${r.runs} runs peak between ${date(r.peak.from)} and ${date(r.peak.to)}.`
+    : `${r.name}: most of the ${r.runs} runs keep the creek dry or nearly dry.`));
+  more.append(el("p", `Model run ${date(ranges[0].cycle)}. CNRFC posts a new one about 10 AM each day.`, "when"));
+  section.append(more);
+  return section;
+}
+/** The few numbers that open a river's Details; null for any place the Rivers layer does not draw. */
+function riverGlance(c: Concern) {
+  if (c.kind !== "river" || !riverTools) return null;
+  const reading = (match: (e: any) => boolean) => c.evidence.find(match) as any;
+  const rain = reading(e => /^Rain forecast/.test(e.label)), below = reading(e => /below Pine Flat/i.test(e.label));
+  return riverTools.riverGlance(c.id, riverRecords(), { rain: rain?.value ?? null, below: below ? { value: below.quality === "Observed" ? below.value : null } : null });
+}
+/** One line per agency or place: its name over what it does here. A place Command knows opens its own panel. */
+function areaRows(title: string, rows: Array<{ name: string; role: string; phone?: string | null; afterHours?: string | null; id?: string | null }>) {
+  const section = el("section", undefined, "area-rows");
+  section.append(el("h3", title));
+  for (const { name, role, phone, afterHours, id } of rows) {
+    const open = !!id && (areas.some(a => a.id === id) || feeds.reference.some(r => r.id === id));
+    const row = open ? button("", () => select(id!), "area-row") : el("div", undefined, "area-row"), note = el("span", role);
+    for (const [number, when] of [[phone, " · "], [afterHours, ", after hours "]]) if (number) {
+      const call = el("a", number) as HTMLAnchorElement;
+      call.href = "tel:" + number.replace(/\D/g, "");
+      note.append(when!, call);
+    }
+    row.append(el("strong", name), note);
+    section.append(row);
+  }
+  return section;
+}
+function bringInSections(area: WatchArea) {
+  const { bringIn, cities, note } = area.who;
+  if (!bringIn.length) return [el("p", areaContactsFailed ? "The list of who to bring in could not be loaded." : "Loading who to bring in…", "quality")];
+  return [areaRows("Bring in now", bringIn), ...(cities.length ? [areaRows("Cities affected", cities)] : []), ...(note ? [el("p", note, "area-note")] : [])];
+}
+/** Day by day, the official rating over our own estimate. */
+function levelTables({ note: differ, days, rows }: NonNullable<WatchArea["levels"]>) {
+  return [...rows.map(({ name, note, cells }) => {
+    const box = el("div", undefined, "day-levels"), table = el("table"), head = el("tr"), body = el("tr");
+    box.append(el("strong", name), el("small", note));
+    if (!cells.length) return box;
+    table.setAttribute("aria-label", name);
+    for (const day of days) { const cell = el("th", day); cell.setAttribute("scope", "col"); head.append(cell); }
+    for (const { text, level } of cells) { const cell = el("td", text); if (level !== null) cell.dataset.level = String(level); body.append(cell); }
+    table.append(head, body); box.append(table);
+    return box;
+  }), ...(differ ? [el("p", differ, "area-note")] : [])];
+}
+/** Cameras worth opening for an area or a creek, chosen by hand in camera-watchlist.json. */
+function camerasFor(area: WatchArea | undefined, c: Concern) {
+  const places = feeds.reference.find(r => r.id === "cameras")?.cameraPlaces;
+  return places?.[area?.key ?? ""] ?? places?.[c.id] ?? [];
+}
+const insideSection = (inside: WatchArea[]) => areaRows("Where it matters most", inside.map(a => ({ id: a.id, name: a.name, role: a.reason })));
+const OWNERS_TITLE = "Who owns, who runs, who leads";
+/** Owner, operator and emergency lead are three different jobs, so each keeps its own words. */
+function ownersFold(who: WhoToCall, open: boolean) {
+  const fold = el("details", undefined, "river-fold") as HTMLDetailsElement;
+  fold.dataset.fold = OWNERS_TITLE; fold.open = open;
+  fold.append(el("summary", OWNERS_TITLE));
+  for (const { what, owns, runs } of who.owners) {
+    const item = el("div", undefined, "area-row");
+    item.append(el("strong", what), el("span", owns === runs ? `Owns and runs: ${owns}` : `Owns: ${owns}`), ...(owns === runs ? [] : [el("span", `Runs: ${runs}`)]));
+    fold.append(item);
+  }
+  fold.append(el("p", who.lead), el("p", "From published sources, not an official County call list.", "quality"), ...who.sources.map(s => link(s.label, s.url)));
+  return fold;
+}
+let evidenceId = "";
+const cameraPanel = createCameraPanel({ tools: referenceTools, select });
+const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), backdrop: async signal => {
+    const rivers = await loadRiverTools();
+    const [outline, lines] = await Promise.all([county, rivers.loadRiverLines(signal).catch(() => null)]);
+    return { county: outline, rivers: lines };
+  }, select, notify,
+  changed: id => { if (current()?.id === id) renderEvidence(); } });
 function renderEvidence() {
+  syncFocus();
   const c = current();
-  if (cameraView && cameraView.id !== c?.id) { cameraView.stop(); cameraView = undefined; }
-  inspector.selection(c?.id??null);
+  // A link can arrive before the areas are known. Its place waits for them, so Details does not flash open first.
+  const arriving = c?.id === arrivedAt && !touched && !firstCheckDone && ["river", "burn-scar"].includes(c.kind);
+  inspector.selection(c?.id??null, focusId !== null || arriving);
   if (!c) {
+    cameraPanel.clear();
     lastEvidence = "";
-    $("evidence-name").textContent = "Choose a place";
+    inspector.name("");
     $("evidence-content").replaceChildren(el('p','Select a concern, map feature or search result to inspect it.'));
     return;
   }
+  const area = areaFor(c), known = riverGlance(c);
+  // A river that is not an area to watch has no card, so its panel says what changed.
+  if (c.kind === "river" && focusId === null && !arriving) noteSeen(c.id);
+  const change = openedChange?.id === c.id && !area ? openedChange.change : null;
+  // An area past its limit opens with why, then who to bring in, whatever else is known about it.
+  const city = cityPanel.glance(c), reached = cityPanel.affected(c);
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
+  const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
+  const inside = c.kind === "alert"
+    ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
+  const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,
+    cameras,
     c.revision,
     c.change,
     c.quality,
@@ -842,8 +1257,19 @@ function renderEvidence() {
     advisoryRoadContext?.id === c.id ? [advisoryRoadContext.status, advisoryRoadContext.matched,
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
+    glance,
+    change,
+    area,
+    who,
+    areaContactsFailed,
+    inside.map(a => [a.id, a.reason]),
+    who?.cities.map(city => feeds.reference.some(r => r.id === city.id)),
     c.mapGap,
+    c.ranges,
+    c.basins,
     c.memberIds,
+    c.cityIds?.map(id => feeds.reference.find((r: Concern) => r.id === id)?.change),
+    reached,
     c.watershed ? weather.snowSummaryFor(c.watershed) : null,
     c.evidence,
     c.releaseTrend ? [c.releaseTrend.release.observed.length, c.releaseTrend.gauges.map(g => g.observed.length)] : null,
@@ -853,16 +1279,59 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  $("evidence-name").textContent = c.name;
+  inspector.name(glance?.title ?? c.name);
   const out = $("evidence-content");
-  out.replaceChildren(
+  // A new reading redraws the panel: keep the sections open that the reader opened.
+  const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
+  evidenceId = c.id;
+  /** On a river or an alert the key facts come first and everything else waits behind its title. Elsewhere sections stay as they are. */
+  const put = (title: string, ...nodes: Node[]) => {
+    if (!glance) { out.append(...nodes); return; }
+    if (!nodes.length) return;
+    const fold = el("details", undefined, "river-fold") as HTMLDetailsElement;
+    fold.dataset.fold = title; fold.open = opened.has(title);
+    fold.append(el("summary", title), ...nodes);
+    out.append(fold);
+  };
+  if (glance) {
+    const table = el("table", undefined, "river-glance");
+    for (const { label, value, note, open, url, hot } of glance.rows as CityRow[]) {
+      const row = el("tr", undefined, hot ? "hot" : undefined), name = el("th", label), cell = el("td");
+      cell.append(open ? button(value, () => select(open), "row-open") : url ? link(value, url) : value);
+      name.setAttribute("scope", "row");
+      if (note) cell.append(el("small", note));
+      row.append(name, cell);
+      table.append(row);
+    }
+    out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
+      ...(area?.levels ? levelTables(area.levels) : []),
+      ...(area ? [...bringInSections(area), ...reportButton(area)] : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
+      ...(glance.rows.length ? [table] : []),
+      // An official alert says so in its title; anything else about its standing stays in view.
+      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+    for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
+  } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
     ...utilityFacts(c),
-    el("p", c.change, "summary"),
+    ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
+  if (change) out.prepend(...changeWords(change));
+  if (city) {
+    out.append(cityPanel.copyButton(c), cityPanel.pdfButton([c.id], c.name));
+    put("Read the briefing", ...cityPanel.briefing(c));
+    put("City Facebook page", ...cityPanel.facebook(c, () => out.querySelector<HTMLDetailsElement>('[data-fold="City Facebook page"]')));
+  }
+  if (c.cityIds) out.append(cityPanel.pdfButton(c.cityIds, "Fresno County cities"), cityPanel.list(c.cityIds, true));
+  if (reached) put(reached.title, ...(reached.note ? [el("p", reached.note, "when")] : []), cityPanel.list(reached.ids, true));
   if (c.utilityUpdate) out.append(el("p", `Utility updated · ${date(c.time)}`, "when"));
-  if (c.guidance) {
+  if (c.guidance && alert) {
+    const g = c.guidance, whole = (c.alertText || "").split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);
+    put("Full NWS text", ...(whole.length ? whole : [g.what, g.impacts, g.when].filter(Boolean)).map(part => el("p", part)),
+      el("p", `${g.publisher} · issued ${date(g.issued)} · ${c.timeLabel?.toLowerCase()} ${date(c.time)}`, "when"),
+      ...c.links.map(l => link(l.label, l.url)));
+    put("Affected places and instructions", ...[g.where, g.instruction, g.source && "NWS source · " + g.source].filter(Boolean).map(part => el("p", part)));
+  } else if (c.guidance) {
     const g = c.guidance, guidance = el("section", undefined, "nws-guidance");
     guidance.append(el("h3", "NWS expects"), el("p", g.what));
     if (g.impacts) guidance.append(el("h3", "Potential impacts"), el("p", g.impacts));
@@ -879,11 +1348,13 @@ function renderEvidence() {
     out.append(guidance);
   }
   if (c.mapGap) out.append(el("p", c.mapGap, "quality"));
-  if (c.camera) out.append(cameraSection(c));
-  if (c.releaseTrend) out.append(releaseTrendSection(c.releaseTrend, date));
+  // Quiet water keeps its cameras behind a title: nothing loads until it is opened.
+  if (pictures && !area && c.kind !== "camera") put("Cameras nearby", pictures);
+  const trend = c.releaseTrend && releaseTrendSection(c.releaseTrend, date);
+  if (trend && !glance) out.append(trend);
   if (c.kind === "power" && c.powerRow) out.append(powerSection(c));
   if (c.kind === "power-line" && c.networkGeometry) out.append(nearbySection([c.networkGeometry]));
-  if (c.forecastReview) out.append(forecastSection(c.forecastReview));
+  if (c.forecastReview && !glance) out.append(forecastSection(c.forecastReview));
   if (c.private && (c.kind === "pump" || c.kind === "asset")) out.append(sitePowerSection(c));
   if (c.private && c.kind === "pump") out.append(...(pumpReadinessEnabled ? [readinessSection(c)] : []), drainageSection(c));
   if (c.trigger?.lines.length) {
@@ -891,8 +1362,11 @@ function renderEvidence() {
     trigger.append(el("h3", "Why this needs attention"));
     for (const line of c.trigger.lines.slice(0, 5)) trigger.append(el("p", line));
     trigger.append(el("p", c.trigger.question, "quality"));
-    out.append(trigger);
+    put("Why this needs attention", trigger);
   }
+  if (who?.owners.length || who && area) out.append(ownersFold(who, opened.has(OWNERS_TITLE)));
+  if (c.basins?.length) put("Rain over the watershed", basinSection(c.basins));
+  if (c.ranges?.length) put("How high the model runs go", rangeSection(c.ranges));
   if (c.memberIds?.length) {
     const picker = el("select") as HTMLSelectElement;
     picker.setAttribute("aria-label", "Choose a road verification record");
@@ -942,33 +1416,35 @@ function renderEvidence() {
     }),
   );
   next.append(actions);
-  out.append(next);
+  if (!glance && !c.cityIds) out.append(next);
+  const snowSections: Node[] = [];
   if (c.watershed && weather.snowSummaryFor(c.watershed)) {
     const snow = el("section", undefined, "next-step");
     snow.append(el("h3", "Rain–snow transition"), el("p", weather.snowSummaryFor(c.watershed)));
-    out.append(snow);
+    if (glance) snowSections.push(snow); else out.append(snow);
   }
   if (c.kind === "alert") {
-    out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
-    for (const l of c.links) out.append(link(l.label, l.url));
-    if (!c.features.length) out.append(el("p", "NWS supplied no usable map footprint. Local overlap is not assessed; review the official affected locations."));
+    if (!alert) {
+      out.append(el("p", `${c.timeLabel} ${date(c.time)}`));
+      for (const l of c.links) out.append(link(l.label, l.url));
+    }
     const tools = el("div", undefined, "actions");
     tools.append(button("Open focused map", () => { pane("map"); focus.request(c.id); void ensureMap().then(updateMap); }),
       button("PIO outreach", () => privateView.openPio()));
     const mode = model.advisoryForecastMode(c);
-    if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : "Gust forecast", () => {
+    if (mode) tools.append(button(mode === "rain" ? "Rain forecast" : mode === "radar" ? "Recent radar" : mode === "snow-forecast" ? "Snow forecast" : mode === "clouds" ? "Fog and cloud forecast" : "Gust forecast", () => {
       weather.requestAutoplay(c.id);
       pane("map");
       syncAdvisoryWeather(true);
     }));
-    out.append(tools);
+    if (alert) next.append(tools); else out.append(tools);
     const context = advisoryRoadContext?.id === c.id ? advisoryRoadContext : undefined;
     if (c.guidance?.corridors.length) {
       const roads = el("section", undefined, "nws-corridors");
       roads.append(el("h3", "Roads named by NWS"));
       roads.append(el("p", c.guidance.corridors.map(route => route.label).join(" · ")));
       if (!context || context.status === "loading") roads.append(el("p", "Finding county reference segments…", "when"));
-      else if (context.status === "unassessed") roads.append(el("p", "Alert geometry is unavailable. Named corridors have not been spatially assessed.", "quality"));
+      else if (context.status === "unassessed") roads.append(el("p", "This alert has no map outline yet, so these roads have not been checked against it.", "quality"));
       else if (context.status === "error") roads.append(el("p", "Road reference unavailable. Verify the cited corridors with Road Maintenance.", "quality"));
       else {
         if (context.matched.length) roads.append(el("p", "Dashed map lines · " + context.matched.join(" · "), "when"));
@@ -976,7 +1452,7 @@ function renderEvidence() {
         if (context.failed.length || context.limited) roads.append(el("p", "Some reference segments could not be assessed. Corridor coverage is incomplete.", "quality"));
         roads.append(el("p", "Named-corridor reference. Check current closures and access.", "when"));
       }
-      out.append(roads);
+      put("Roads named by NWS", roads);
     }
   }
   const summaries = [
@@ -985,23 +1461,28 @@ function renderEvidence() {
     c.evidence.find((e) => /release/i.test(e.label)),
     c.evidence.find((e) => !/(rain|pool|release)/i.test(e.label)),
   ].filter(Boolean);
-  for (const e of [
-    ...new Set(summaries.length ? summaries : c.evidence.slice(0, 3)),
-  ].slice(0, 3))
-    out.append(chart(e));
+  const charts = [...new Set(summaries.length ? summaries : c.evidence.slice(0, 3))].slice(0, 3).map(chart);
+  // The trend's own title is left out: this section's title already says it.
+  put("Charts", ...(trend && glance ? [...trend.children].slice(1) : []), ...charts);
   const snowWater = c.evidence.find((e) => e.label.startsWith("Snow water above"));
   if (snowWater && !summaries.includes(snowWater)) {
     summaries.push(snowWater);
     const section = chart(snowWater);
     section.append(button("Show snow on map", () => { pane("map"); void weather.select("snow-pack"); }));
-    out.append(section);
+    if (glance) snowSections.push(section); else out.append(section);
   }
-  const near = el("details", undefined, "nearby");
+  if (glance) {
+    put("Snow above the lake", ...snowSections);
+    if (c.forecastReview) put("Forecast models", forecastSection(c.forecastReview));
+    put("Next review", next);
+  }
+  const near = el("details", undefined, glance ? "nearby river-fold" : "nearby") as HTMLDetailsElement;
+  near.dataset.fold = "Nearby concerns";
   near.append(
-    el("summary", c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),
+    el("summary", !alert && c.kind === "alert" ? model.advisoryProfile(c.name).label : "Nearby concerns"),
     el("p", c.kind === "alert" ? model.advisoryProfile(c.name).qualification : "Map proximity only. Connections and access are not established."),
   );
-  (near as HTMLDetailsElement).open = c.kind === "alert" || !!c.trigger?.relatedIds?.length;
+  near.open = glance ? opened.has("Nearby concerns") : (c.kind === "alert" || !!c.trigger?.relatedIds?.length);
   const related = nearby(c);
   for (const r of related.slice(0, c.kind === "alert" ? 5 : 8))
     near.append(button(r.name + " · " + r.change, () => select(r.id)));
@@ -1019,8 +1500,10 @@ function renderEvidence() {
       ),
     );
   out.append(near);
-  const details = el("details");
-  details.append(el("summary", "Sources, limits & other observations"));
+  const details = el("details", undefined, glance ? "river-fold" : undefined) as HTMLDetailsElement;
+  details.dataset.fold = "Sources and limits"; details.open = !!glance && opened.has("Sources and limits");
+  details.append(el("summary", alert ? "Sources and limits" : "Sources, limits & other observations"));
+  if (city) details.append(...cityPanel.sources(c));
   for (const d of c.details.filter(Boolean)) details.append(el("p", d));
   for (const e of c.evidence.filter((e) => !summaries.includes(e)))
     details.append(chart(e));
@@ -1029,71 +1512,6 @@ function renderEvidence() {
     if (e.source && /^https?:\/\//.test(e.source))
       details.append(link(e.label + " source", e.source));
   out.append(details);
-}
-/** Caltrans still image (fetched, so the file time can be shown) and on-demand video. Refreshes only while shown. */
-function cameraSection(c: Concern) {
-  cameraView?.stop();
-  const cam = c.camera!, section = el("section", undefined, "camera-evidence");
-  section.append(el("h3", "Camera image"));
-  const img = el("img") as HTMLImageElement;
-  img.alt = `Caltrans highway camera: ${c.name}. Read the on-image timestamp; river visibility is unverified.`;
-  img.hidden = true;
-  const freshness = el("p", cam.usable ? "Loading the latest still image…" : `Media withheld · ${c.change}`, "quality");
-  const fileTime = el("p", "", "when");
-  const video = document.createElement("video");
-  video.controls = true; video.playsInline = true; video.hidden = true;
-  const videoStatus = el("p", "Video is on demand", "when");
-  let objectUrl = "", timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined,
-    image: { modified: number | null; loaded: number; error: string | null } | null = null, stopped = false, player: any;
-  const maxAge = Math.max(300_000, (cam.intervalMs || 60_000) * 3);
-  const paint = (tools: any) => {
-    const age = tools.cameraImageFreshness(image, Date.now(), maxAge);
-    freshness.textContent = age.label;
-    fileTime.textContent = image ? `Image file time ${image.modified ? date(image.modified) : "not supplied"} · loaded ${date(image.loaded)}` : "";
-  };
-  const refresh = async () => {
-    clearTimeout(timer);
-    if (stopped || !cam.usable || !cam.imageUrl) return;
-    const tools = await referenceTools;
-    if (document.hidden) { timer = setTimeout(refresh, 60_000); return; }
-    controller?.abort(); controller = new AbortController();
-    try {
-      const r = await fetch(cam.imageUrl, { credentials: "omit", cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) });
-      if (!r.ok) throw Error(`Image HTTP ${r.status}`);
-      if (!r.headers.get("content-type")?.startsWith("image/")) throw Error("Publisher did not return an image");
-      const url = URL.createObjectURL(await r.blob());
-      if (stopped) { URL.revokeObjectURL(url); return; }
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      objectUrl = url; img.src = url; img.hidden = false;
-      const modified = Date.parse(r.headers.get("last-modified") || "");
-      image = { modified: Number.isFinite(modified) ? modified : null, loaded: Date.now(), error: null };
-    } catch (e: any) {
-      if (stopped || e?.name === "AbortError") return;
-      image = { ...(image || { modified: null, loaded: Date.now() }), error: e?.message || "Image unavailable" };
-    }
-    paint(tools);
-    timer = setTimeout(refresh, Math.max(60_000, cam.intervalMs || 0));
-  };
-  const actions = el("div", undefined, "actions");
-  const refreshButton = button("Refresh image", () => void refresh());
-  refreshButton.disabled = !cam.usable || !cam.imageUrl;
-  const playButton = button("Play video", async () => {
-    const tools = await referenceTools;
-    player ??= tools.createCameraVideo(video, (message: string, active: boolean) => {
-      videoStatus.textContent = message; playButton.textContent = active ? "Stop video" : "Play video";
-    });
-    if (player.active) player.stop("Video stopped · still-image view");
-    else void player.play(cam.videoUrl);
-  });
-  playButton.disabled = !cam.usable || !cam.videoUrl;
-  actions.append(refreshButton, playButton);
-  section.append(img, freshness, fileTime, video, videoStatus, actions);
-  cameraView = { id: c.id, stop: () => {
-    stopped = true; clearTimeout(timer); controller?.abort(); player?.stop("Video stopped");
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-  } };
-  void refresh();
-  return section;
 }
 function renderCoverage() {
   const target = $("coverage-list");
@@ -1127,16 +1545,24 @@ function renderCoverage() {
   dayCards.draw();
   weatherAnswers.storm({ end: storm?.end ?? null, wind: storm?.wind ?? null });
   const changedEstimates = feeds.concerns.filter(c => c.utilityUpdate?.estimateChange);
+  // Until the alert check ends, one way or the other, the header says "checking" and a missing smaller source can wait.
+  const checking = !feeds.checked["NWS alerts"] && !feeds.errors["NWS alerts"], failed = !checking && Object.keys(feeds.errors).length > 0;
   const important = $("important");
   important.replaceChildren();
   important.hidden =
-    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !Object.keys(feeds.errors).length;
+    !warnings.length && !floodAhead && !due.length && !changedEstimates.length && !failed && !changes.length;
   important.toggleAttribute("data-storm", !!storm || floodAhead);
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
-    words.title = storm ? storm.names.join(", ") : "No storm watch or warning yet";
-    important.append(words, el("span", storm ? storm.when : "No storm watch or warning yet"), ...(flood ? [el("small", flood)] : []),
+    // Without an alert, the days the flash flood outlook marks are the storm.
+    const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
+    const peak = stormPeaks.stormPeak(dayCards.places, { start: span.start, end: span.end, kinds: stormPeaks.peakKinds(storm?.names ?? [], stormTools.floodNotable(outlook)) });
+    stormBrief.peak(peak.detail);
+    // An outage is never read as "no alert", nor a check still under way as an outage.
+    const none = feeds.errors["NWS alerts"] ? "Storm alerts could not be checked" : checking ? "Checking storm alerts" : "No storm watch or warning yet";
+    words.title = storm ? storm.names.join(", ") : none;
+    important.append(words, el("span", storm ? storm.when : none), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
       button("Key messages", () => stormBrief.open()));
   } else if (warnings.length) {
     const first = alertList.rankAlerts(warnings)[0], more = new Set(warnings.map((c: Concern) => c.name)).size - 1;
@@ -1154,7 +1580,7 @@ function renderCoverage() {
         else navigate("work");
       }),
     );
-  else if (Object.keys(feeds.errors).length)
+  else if (failed)
     important.append(
       el(
         "span",
@@ -1173,6 +1599,7 @@ function renderCoverage() {
     `${changedEstimates.length} restoration estimate${changedEstimates.length === 1 ? "" : "s"} to review`,
     () => select(changedEstimates[0].id),
   ));
+  if (changes.length) important.append(changeBar());
 }
 function renderIncident() {
   const s = privateController.state;
@@ -1194,7 +1621,7 @@ function updateMap() {
     ? advisoryRoadContext?.features || [] : [];
   const floodGauges: any[] = c?.kind === "alert" && model.advisoryProfile(c.name).type === "water"
     ? model.advisoryGauges(c, feeds.features) : [];
-  let features = feeds.features;
+  let features: any[] = areaTools ? areaTools.countyFeatures(feeds.features) : feeds.features;
   const triggerFeatures = c ? [...(c.trigger?.features || []),
     ...(c.trigger?.relatedIds?.length ? nearby(c).flatMap(r => r.features) : [])] : [];
   if (c) {
@@ -1225,7 +1652,8 @@ function updateMap() {
   const selectedKeys = new Set((c?.features || []).map(featureKey));
   features = features.map((f) => selectedKeys.has(featureKey(f)) ? { ...f, properties: { ...f.properties, selected: true } } : f);
   map.set({ type: "FeatureCollection", features });
-  const gauges = features.filter(f => f.properties?.gaugeDisplay);
+  // The key lists every reading, also those the county map leaves to Creeks and Rivers.
+  const gauges = (c ? features : feeds.features).filter(f => f.properties?.gaugeDisplay);
   const burnFeatures = feeds.reference.find(r=>r.id === "burn-scars")?.features || [];
   $("gauge-key").hidden = !gauges.length && !feeds.counties?.length && !feeds.mapContext && !feeds.errors["Burn scars & city boundaries"];
   $("gauge-readings").replaceChildren(...gauges.map(f => {
@@ -1234,12 +1662,14 @@ function updateMap() {
     return row;
   }));
   if (!$("gauge-colors").childElementCount) {
-    for (const [label,color] of [["Below published threshold","#68bea5"],["Action","#f2d56f"],["Minor flood","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
+    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#f2d56f"],["Minor flood, or a higher County alert level","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
       const item=el("span",undefined,"legend-band"),swatch=el("i",undefined,"legend-swatch");swatch.style.backgroundColor=color;
       item.append(swatch,document.createTextNode(label));$("gauge-colors").append(item);
     }
   }
   map.highlightTriggers(triggerFeatures);
+  const areaPicture = areaTools?.areaLayer(areas, areaShapes, c?.id, changes.map(x => x.id));
+  if (areaPicture) map.areas?.(areaPicture);
   const showBurns = c?.kind === "burn-scar" || burnContextPreference;
   $<HTMLInputElement>("show-burn-scars").checked = showBurns;
   $<HTMLInputElement>("show-burn-scars").disabled = c?.kind === "burn-scar";
@@ -1271,8 +1701,10 @@ function updateMap() {
   map.watershed(basin);
   $("map-panel").classList.toggle("placed", !!c);
   $("map-caption").hidden = !c && !millCreek && !satellite;
-  $("map-place").textContent = c?.name || "Fresno County & upstream watersheds";
-  $("map-scope").textContent = c?.mapGap || (weatherAsked && c?.kind === "alert"
+  const shownArea = c && areaFor(c);
+  $("map-place").textContent = (shownArea?.caption && shownArea.name) || c?.name || "Fresno County & upstream watersheds";
+  // A phone has room for one short line here; Details has the whole note.
+  $("map-scope").textContent = shownArea?.caption || (c?.kind === "alert" && c.mapGap && c.features.length ? "Whole forecast zones. The alert may cover only part." : c?.mapGap) || (weatherAsked && c?.kind === "alert"
     ? "Outlined while weather is shown"
     : triggerFeatures.length
     ? c?.kind === "care" ? "Highlighted records prompted review · proximity only" : "Highlighted points prompted review"
@@ -1286,9 +1718,10 @@ function updateMap() {
     : millCreek ? millCreek.caption
     : satellite ? satellite.caption
     : "Reference terrain · major waterways");
-  if (focus.pending && c) {
+  if (focusId !== null && c?.id === focusId) drawFocus(c);
+  else if (focus.pending && c) {
     const loadingWatershed = feeds.watershedPending === true;
-    const b = focus.resolve(c, {triggers:triggerFeatures, gauges:floodGauges, watershed:basin}, loadingWatershed);
+    const b = focus.resolve(c, {triggers:[...triggerFeatures, ...(areaPicture?.outlines.filter(f => f.properties.id === c.id) ?? [])], gauges:floodGauges, watershed:basin}, loadingWatershed);
     if (b) map.focus(b, true, { top: 75, bottom: 45, left: 45, right: 45 });
     else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
   }
@@ -1357,6 +1790,8 @@ async function ensureMap() {
         attribution.classList.remove("maplibregl-compact-show");
       }
       if (state.value.camera) map.restore(state.value.camera); else goHome();
+      // Observers run in the order they were added, so the map has already taken its new size here.
+      new ResizeObserver(keepHome).observe($("command-map"));
       updateMap();
     } catch (e: any) {
       $("map-failure").hidden = false;
@@ -1374,11 +1809,29 @@ $("map-fit").onclick = () => {
     updateMap();
   } else goHome();
 };
+/** On a phone the headline has its own band above the map, where no map label can run into it. */
+const headlineBand = matchMedia("(max-width:700px) and (min-height:521px)");
+function placeHeadline() {
+  const important = $("important"), home = headlineBand.matches ? $("map-panel") : $("map-panel").querySelector(".map-words")!;
+  if (important.parentElement !== home) home.prepend(important);
+}
+placeHeadline();
+headlineBand.addEventListener("change", placeHeadline);
 /** The whole county, whatever the screen. The 3D scene keeps its own working view. */
 const HOME: Bounds = [-120.92, 35.9, -118.36, 37.59];
 function goHome() {
   if (rendererChoice.id === "three") map?.restore({ center: [-119.65, 36.85], zoom: 7.7, pitch: 30, bearing: 0 });
-  else map?.focus(HOME, false, 20);
+  else {
+    map?.focus(HOME, false, 20);
+    homeView = state.value.camera;
+  }
+}
+/** The view the whole-county framing gave, so a map that changes height can be framed again unless the person has moved it. */
+let homeView: { center: number[]; zoom: number; pitch: number; bearing: number } | null = null;
+function keepHome() {
+  const view = state.value.camera;
+  if (!map || !view || !homeView || wideReturn || current() || rendererChoice.id === "three" || !$("command-map").clientHeight) return;
+  if (view.pitch === homeView.pitch && Math.abs(view.zoom - homeView.zoom) < .001 && view.center.every((n: number, i: number) => Math.abs(n - homeView!.center[i]) < .001)) goHome();
 }
 /** A small line at the foot of the map, clear of the numbers and tools. Once dismissed, the same message stays away. */
 let dismissedNotice = "";
@@ -1516,7 +1969,8 @@ function syncAdvisoryRoads() {
 }
 function syncAdvisoryWeather(reopen = false) {
   syncAdvisoryRoads();
-  weather.syncAdvisory(reopen);
+  // In the focus view weather waits until its card is asked for it.
+  if (focusId === null) weather.syncAdvisory(reopen);
 }
 $("explore-burn-scars").onclick = () => {
   if (feeds.reference.some(r=>r.id === "burn-scars")) {burnContextPreference=true;select("burn-scars");}
@@ -1561,9 +2015,14 @@ $("explore-sandbags").onclick = () => {
   if (feeds.reference.some(r => r.id === "sandbags")) select("sandbags");
   else notify(feeds.errors["County sandbag sites"] ? "County sandbag sites could not be loaded. See Coverage." : "County sandbag sites are still loading.");
 };
+$("explore-cities").onclick = () => select("cities");
 $("explore-calls").onclick = () => {
   if (feeds.reference.some(r => r.id === "calls")) select("calls");
   else notify(feeds.errors["Storm calls for service"] ? "Storm calls could not be loaded. See Coverage." : "Storm calls are still loading.");
+};
+$("explore-sensors").onclick = () => {
+  if (feeds.reference.some(r => r.id === "creek-sensors")) select("creek-sensors");
+  else notify(feeds.errors["County creek sensors"] ? "County creek sensors could not be loaded. See Coverage." : "County creek sensors are still loading.");
 };
 $("explore-waze").onclick = () => {
   if (feeds.reference.some(r => r.id === "waze")) select("waze");
@@ -1581,7 +2040,9 @@ function renderNwsBadge() {
   const b = model.nwsBadge(feeds.concerns, { checked: feeds.checked["NWS alerts"] ?? null, error: feeds.errors["NWS alerts"] ?? null }),
     badge = $("phone-nws");
   // "9 alerts" is enough next to the word it opens; a gap still names who could not be reached.
-  badge.textContent = b.tone === "gap" || b.text === "NWS · checking" ? b.text : b.text.replace("NWS · ", "");
+  // Otherwise the most serious alert is named, so the closed list says what is in it.
+  if (b.tone === "gap" || !b.worst || b.text === "NWS · checking") badge.replaceChildren(b.tone === "gap" || b.text === "NWS · checking" ? b.text : b.text.replace("NWS · ", ""));
+  else badge.replaceChildren(el("span", `${b.count} ${b.count === 1 ? "alert" : "alerts"}`), el("span", b.worst, "nws-worst"));
   badge.dataset.tone = b.tone;
   badge.setAttribute("aria-label", b.label);
   badge.title = b.label;
@@ -1591,6 +2052,7 @@ function renderNwsBadge() {
   };
 }
 setInterval(() => { if (!document.hidden) renderNwsBadge(); }, 30000);
+startClock($("eoc-clock"));
 $("explore-fleet").onclick = () => {
   if (feeds.reference.some(r => r.id === "snow-fleet")) select("snow-fleet");
   else notify("The snow fleet is still loading.");
@@ -2082,6 +2544,10 @@ const collector = data.createCommandFeeds({
     feedFrame = requestAnimationFrame(() => {
       feedFrame = 0;
       weather.syncSources();
+      void answerCreeks();
+      void answerRivers();
+      refreshAreas();
+      refreshChanges();
       renderList();
       renderCoverage();
       renderEvidence();

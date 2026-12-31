@@ -15,7 +15,8 @@ export const CONFIG = Object.freeze({
   county3dGroundRelease: '2026-11-18.0',
   environment: {
     pollMs:300_000,
-    weatherCheckMaxAgeMs:420_000,
+    // Checked on the same 15-minute rhythm as the gauges (rivers.staleMs below): at 7 minutes a current rain forecast dropped out of river Details.
+    weatherCheckMaxAgeMs:22*60_000,
     radarMaxAgeMs:20*60_000,
     qpfMaxAgeMs:24*3_600_000,
     snapshotPollMs:60_000,
@@ -31,7 +32,8 @@ export const CONFIG = Object.freeze({
   rivers: {
     baseUrl: 'https://api.water.noaa.gov/nwps/v1',
     pollMs: 300_000,
-    staleMs: 420_000,
+    // The published copy is reused until it is 15 minutes old and looked at again every 5, so a working check can be 20 minutes old.
+    staleMs: 22 * 60_000,
     requestTimeoutMs: 25_000,
     observationMaxAgeMs: 2 * 3_600_000,
     forecastMaxAgeMs: 24 * 3_600_000,

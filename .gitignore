@@ -22,9 +22,16 @@ site/data/ndfd-snow/
 site/data/snodas/
 site/data/satellite-water/
 site/data/soil-saturation/
+site/data/burn-scars-latest.json
+site/data/burn-scar-estimate.json
+site/data/forecast-history.json
 site/data/prepared-weather/
 site/data/waze-latest.json
 site/data/calls-latest.json
+site/data/city-posts-latest.json
+site/data/basin-rain-latest.json
+site/data/creek-ranges-latest.json
+site/data/creek-sensors-latest.json
 site/data/google-tiles.json
 ux/
 

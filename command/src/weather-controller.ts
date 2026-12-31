@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
+export type WeatherMode = "off" | "rain" | "creeks" | "rivers" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
+  ["off","rain","creeks","rivers","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -16,10 +16,16 @@ interface WeatherDependencies {
   onProductChange?(): void;
   /** Fresno County's outline, once the app has loaded it. */
   county?: Promise<any>;
+  /** River records and gauge features now on hand, for the Creeks layer. */
+  getCreeks?(): {concerns: Concern[]; gauges: any[]};
+  /** Reservoir records, their metric settings and gauge features now on hand, for the Rivers layer. */
+  getRivers?(): {reservoirs: any; settings: any; gauges: any[]};
   /** The layer now on the map, whoever opened it. */
   onMode?(mode: WeatherMode, asked: boolean): void;
   /** The forecast time now on the map, or null when the layer has none. */
   onFrame?(time: number | null): void;
+  /** True while something else has the map to itself: the open layer waits, and comes back as it was. */
+  covered?(): boolean;
 }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -37,11 +43,14 @@ const button = (text: string, action: () => void, cls?: string) => {
 };
 /** On the strip every frame is within three days, so weekday and hour are unambiguous; Details keeps the full dates. */
 const stripTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric" });
+const scanTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
 /** "Fri 4 AM – 10 AM", "Thu 10 PM – Fri 4 AM". Intl's own range format adds day numbers when the weekday changes. */
 export const stripRange = (start: number, end: number) => {
   const [a, b] = [stripTime.format(start), stripTime.format(end)].map(x => x.replace(",", ""));
   return `${a} – ${a.slice(0, 3) === b.slice(0, 3) && end - start < 24 * 3600000 ? b.slice(4) : b}`;
 };
+/** Playing on the flat map: milliseconds from one forecast time to the next, without stops. */
+const PACE = { sixHours: 1300, hour: 700 };
 const localForecastTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles", month: "short", day: "numeric",
   hour: "numeric", minute: "2-digit", timeZoneName: "short",
@@ -64,7 +73,7 @@ const link = (text: string, href: string) => {
  * The map and operational scope remain owned by the shell. No browser persistence.
  */
 export function createCommandWeather({root,moduleAt,model,createForecastPlayback,getMap,ensureMap,
-  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},county}: WeatherDependencies) {
+  getState,getSelection,getTimeline,updateMap,renderEvidence,pane,requestFit,notify,date,onProductChange=()=>{},onMode=()=>{},onFrame=()=>{},covered=()=>false,getCreeks=()=>({concerns:[],gauges:[]}),getRivers=()=>({reservoirs:null,settings:null,gauges:[]}),county}: WeatherDependencies) {
   let destroyed = false, weatherEpoch = 0;
   let weatherMode: WeatherMode = "off";
   const weatherViews: Partial<Record<WeatherMode, ReturnType<Modules["watch-regional-radar-ui"]["installRegionalRadar"]>>> = {};
@@ -78,6 +87,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let rainTimer: ReturnType<typeof setTimeout> | undefined;
   let rainDelivery: Awaited<ReturnType<Modules["command-rain"]["createCommandRainDelivery"]>> | undefined;
   let rainPreparation: AbortController | undefined;
+  let syncCreeks: (() => void) | undefined;
+  let syncRivers: (() => void) | undefined;
   let syncRainSources: (() => void) | undefined, drainRainRefresh: (() => boolean) | undefined;
   let snowDraw: (()=>void | Promise<boolean | undefined>) | null = null, gustDraw: (()=>void | Promise<boolean | undefined>) | null = null;
   /** False only when the newest snow picture could not be shown; one replaced or hidden meanwhile is not a failure. */
@@ -90,14 +101,37 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   /** Continues rain and wind past the local forecast, from the Pacific to the Midwest; the local image alone when it cannot. */
   let wideWeather: Promise<ReturnType<Modules["gfs-wide"]["createWideWeather"]>> | undefined;
   const widen = async (kind: "rain" | "gust", image: any, valid = 0): Promise<any> => {
-    try { return await (await (wideWeather ??= moduleAt("gfs-wide").then(m => m.createWideWeather())))[kind](image, valid); }
+    try {
+      const wide = await (wideWeather ??= moduleAt("gfs-wide").then(m => m.createWideWeather())), live = !!image.surface;
+      return await (kind === "rain" ? wide.rain(image, live) : wide.gust(image, valid, live));
+    }
     catch { wideWeather = undefined; return image; } // optional: the local forecast never waits on or fails with it
+  };
+  /** Adds what the flat map needs to glide between times; without it the map steps from picture to picture. */
+  const withSurface = async (image: any, make: (fields: Modules["weather-field"]) => Promise<any>): Promise<any> => {
+    if (!getMap()?.glides) return image;
+    try { return {...image, surface: await make(await moduleAt("weather-field")),
+      ...(image.wide?.blob ? {wide: {...image.wide, picture: await createImageBitmap(image.wide.blob)}} : {})}; }
+    catch { return image; }
   };
   const WIDE_NOTE = "Away from California: NOAA GFS, a coarser model (about 15 miles)";
   const drawPlaces = (features: any[]) => {
     if (!features.length && !placePoints.length) return;
     placePoints = features;
-    if (!weatherSuspended) getMap()?.gustPoints(features);
+    if (!weatherSuspended) getMap()?.gustPoints(features, {steady: !!forecastPlayer?.playing});
+  };
+  /** What the layer on the map says at a point, for the cursor. Set with each published time, so words match the time shown. */
+  let reading: any = null, readingTurn = 0;
+  const lightKey = (shown: {band?: number} | null) => $("weather-legend").querySelectorAll(".legend-band")
+    .forEach((band, i) => band.classList.toggle("under-cursor", shown?.band === i));
+  const putReading = () => getMap()?.weatherReading?.(weatherSuspended ? null : reading, lightKey);
+  const readAs = (make: ((readers: Modules["weather-readout"]) => any) | null) => {
+    const turn = ++readingTurn;
+    if (!make) { reading = null; putReading(); return; }
+    void moduleAt("weather-readout").then(make).catch(() => null).then(next => {
+      if (destroyed || turn !== readingTurn) return;
+      reading = next; putReading();
+    });
   };
   let checkedAdvisory: string | undefined, advisoryWeatherId: string | undefined, advisoryPlaybackIntent: string | undefined;
   const snowSummaries = new Map<string,string>();
@@ -105,7 +139,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   let lastRain: Awaited<ReturnType<Modules["watch-watershed-data"]["loadWatershedRain"]>> | null = null;
   const phone = matchMedia(COMPACT_VIEW_QUERY);
   const visible = () => !document.hidden && getState().view === "watch" &&
-    (!phone.matches || getState().mobile === "map");
+    (!phone.matches || getState().mobile === "map") && !covered();
   let weatherSuspended = !visible();
   function syncAdvisoryWeather(reopen = false) {
     if (destroyed) return;
@@ -135,10 +169,15 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       let timing: AdvisoryTiming | null = c.alertTiming ?? { start: null, end: null };
       if (!mode) {
         const source = await moduleAt("command-snow");
-        if (request.signal.aborted || epoch !== weatherEpoch || !source.snowAdvisoryCandidate(c)) return;
-        timing = await source.loadSnowAdvisory(c, request.signal);
+        if (request.signal.aborted || epoch !== weatherEpoch) return;
+        timing = source.snowAdvisoryCandidate(c) ? await source.loadSnowAdvisory(c, request.signal) : null;
       }
-      if (!timing || request.signal.aborted || epoch !== weatherEpoch) return;
+      if (request.signal.aborted || epoch !== weatherEpoch) return;
+      if (!timing) {
+        // Asked for by a tap: say why the weather on the map did not change.
+        if (autoplay) notify(`Command has no weather layer for this ${c.name}.`);
+        return;
+      }
       if (matchMedia(COMPACT_VIEW_QUERY).matches && getState().mobile === "attention") pane("map");
       advisoryWeatherId = id;
       const pending = chooseWeather(mode || "snow-forecast", timing, autoplay);
@@ -174,6 +213,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           if (!active()) return;
           info.textContent = "Snow cover · source file " + date(snow.fileTime);
           colors([{ label: "Mapped snow", color: "#eef8ff" }]);
+          readAs(r => r.keyReader(snow, [{ label: "Snow on the ground", color: "#eef8ff" }], { title: (label: string) => label, detail: `Satellite analysis · ${stripTime.format(snow.fileTime).replace(",", "")}`,
+            clear: { title: "No snow mapped here", detail: "Snow-free, or no data" } }));
         } else {
           items.replaceChildren(el("p", "NWS six-hour new snowfall in inches. Point guidance is separate; missing coverage stays unknown."),
             link("NWS Hanford snowfall ranges and probabilities", source.HANFORD_WINTER));
@@ -202,11 +243,12 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           const showFit=advisory?getSelection()?.features.length:grid?.frames.length;
           $("weather-extra").replaceChildren(...(showFit?[fit]:[]));
           const player = await mountForecastPlayer({frames,picker,key:(w: any)=>String(frames.indexOf(w)),epoch,autoplay:shouldAutoplay,
-            load: async (w: any,signal: AbortSignal) => w.grid
-              ? source.loadSnowGridImage(w.grid,grid!.coordinates,signal).catch(()=>null) : null,
-            render: async (image: any,w: any,index:number) => {
-              if(!weatherSuspended&&await getMap()?.snowfall(image)===false)throw Error('Snow frame could not be displayed');
-              if(epoch!==weatherEpoch)return;
+            pace: PACE.sixHours,
+            load: async (w: any,signal: AbortSignal) => {
+              const image: any = w.grid ? await source.loadSnowGridImage(w.grid,grid!.coordinates,signal).catch(()=>null) : null;
+              return image && withSurface(image, fields => fields.snowSurface(image.blob,grid!.legend));
+            },
+            render: (image: any,w: any,index:number,stage) => stage(options=>weatherSuspended?undefined:getMap()?.snowfall(image,options),()=>{
               timeline.setIndex(index);
               const timeLabel=stripRange(w.start,w.end), validLabel="Valid "+localForecastTime.formatRange(w.start,w.end);
               const points=sites.map((site: any)=>{
@@ -221,25 +263,27 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
                 info.textContent="New snow · "+timeLabel+(w.grid.snowCells===0 ? " · No accumulation in valid cells" : "");
                 $("weather-issued").textContent=validLabel+" · NWS snowfall issued "+localForecastTime.format(w.grid.issued);
                 colors([{label:"0",color:"#365f75"},...grid!.legend],"inches of new snow in 6 h","Clear outside grid or where data is missing",true);
+                readAs(r=>r.snowReader(image,grid!.legend,timeLabel));
               } else {
-                $("weather-legend").hidden=true;
+                $("weather-legend").hidden=true;readAs(null);
                 info.textContent="Snowfall grid unavailable · point guidance · "+timeLabel;
               }
               renderEvidence();
               if(w.grid&&!image) throw Error("Snowfall frame unavailable");
-            },
+            }),
           });
           if (!active() || !player) return;
           shouldAutoplay=false;
           snowDraw=()=>void player.select(Number(picker.value));
           if(!frames.length){
             info.textContent="No six-hour snowfall forecast available during this advisory";
-            getMap()?.snowfall(null);getMap()?.snowPoints([]);$("weather-legend").hidden=true;
+            getMap()?.snowfall(null);getMap()?.snowPoints([]);$("weather-legend").hidden=true;readAs(null);
           }
         }
       } catch {
         if (!active()) return;
         snowDraw = null;
+        readAs(null);
         snowSummaries.clear();
         getMap()?.snowCover(null);
         getMap()?.snowfall(null);
@@ -303,6 +347,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         $("weather-issued").textContent = (change ? "Estimated change · " : "Estimated total · ") + when + (stale ? " · NOAA has not posted a newer day" : "") +
           ` · Snow water ${change ? "change" : "total"}: ` + source.snowpackSummary(entry, change ? "change" : "water") + " · NOAA SNODAS, latest day " + localForecastTime.format(snapshot.days.at(-1)!.valid);
         colors(change ? legend.change : legend.water, change ? "Snow depth change · inches" : "Water in the snow · inches", "Clear where there is no snow or no estimate");
+        const spot = change ? `24 hours to ${stripTime.format(entry.valid).replace(",", "")}` : stripTime.format(entry.valid).replace(",", "");
+        readAs(r => r.keyReader(image, change ? legend.change : legend.water, {
+          title: (label: string) => change ? `Snow depth ${label === "Within 1" ? "within 1 in of the day before" : label.replace(/^\S+( to \S+)?/, n => `${n} in`)}` : `${label} in of water in the snow`,
+          detail: `${spot}\nNOAA SNODAS estimate`, clear: { title: "No snow here", detail: `${spot}\nOr no estimate` } }));
       } catch {
         if (active() && turn === drawing) clear("Snowpack map unavailable for this day");
       }
@@ -382,6 +430,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           : `${day!.forecast ? "Model forecast for" : "Estimate for"} ${localForecastTime.format(day!.valid)} · ${Math.round(day!.wetPercent)}% of Fresno County in its wettest quarter`;
         if (rain) colors(legend.flag, "Forecast rain in 24 hours, on wet ground", "Clear: under 1 inch, or ground not in its wettest quarter by then");
         else colors(legend.wetness, "Compared with the same spot on past winter days", "Clear where there is no soil estimate");
+        const spot = rain ? "24 hours, within the next 5 days" : `${day!.forecast ? "Forecast for" : "Estimate for"} ${stripTime.format(day!.valid).replace(",", "")}`;
+        readAs(r => r.keyReader(image, rain ? legend.flag : legend.wetness, rain
+          ? { title: (label: string) => `${label.replace(" or more", "+")} of rain on wet ground`, detail: spot, clear: { title: "Not marked", detail: "Under 1 in of rain, or drier ground" } }
+          : { title: (label: string) => label, detail: `${spot}\nAgainst past winters at this spot`, clear: { title: "No soil estimate here", detail: spot } }));
       } catch {
         if (active() && turn === drawing) clear("Ground saturation map unavailable");
       }
@@ -423,14 +475,98 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     await update();
   }
 
+  /** Rain headed for each creek's watershed, and how high the creek is forecast to get. Same records as the tables in Details. */
+  async function showCreeks(epoch: number) {
+    const info = $("weather-time"), request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    if (!getMap()?.creeks) { info.textContent = "Creeks is on the standard map · switch in the Views menu"; return; }
+    const source = await moduleAt("creek-map");
+    if (!active()) return;
+    $("weather-source").replaceChildren(
+      el("p", "Each shape is the land that drains to that creek's gauge, and its color is CNRFC's average rain over it for the next 3 days. White marks ground high enough for snow. Lower Los Gatos is drawn below the two creeks that feed it."),
+      el("p", "Cards show the creek level in feet: now, then the forecast high. About 1 in 10 CNRFC model runs go above the \"could reach\" level. These are unofficial forecast points. A card turns orange when the forecast passes a published action stage. Most of these creeks have none, so a gray card does not mean safe."),
+      link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
+    let shapes: any;
+    try { shapes = await source.loadCreekShapes(request.signal); }
+    catch { if (active()) info.textContent = "Watershed map unavailable · creek forecasts are in Details"; return; }
+    if (!active()) return;
+    const fit = () => getMap()?.focus([...(phone.matches ? source.CREEK_VIEW_PHONE : source.CREEK_VIEW)] as [number, number, number, number], true, 20);
+    $("weather-extra").replaceChildren(button("Fit creeks", () => { fit(); pane("map"); }));
+    const key = el("div", undefined, "creek-key"), title = el("strong", "Creek level");
+    const entry = (name: string, kind: string) => { const n = el("span", name, "legend-band"), mark = el("i", undefined, "legend-swatch"); mark.dataset.level = kind; n.prepend(mark); return n; };
+    key.append(title, entry("now", "now"), entry("forecast", "forecast"), entry("could reach", "reach"), entry("action stage", "stage"));
+    const snowMark = entry("snow possible", "snow");
+    $("weather-controls").replaceChildren(key);
+    syncCreeks = () => {
+      if (!active()) return;
+      const {concerns, gauges} = getCreeks(), layer = source.creekLayer(shapes, concerns, gauges);
+      snowDraw = () => { if (!weatherSuspended && active()) getMap()?.creeks(layer); };
+      snowDraw();
+      const issued = layer.creeks.map((c: any) => c.basin?.issued).filter(Boolean);
+      const runs = gauges.map(g => g.properties?.gaugeDisplay?.range?.cycle).filter(Boolean);
+      // Without this, a watershed with no white on it would read as all rain.
+      const gap = layer.creeks.some((c: any) => ["partial", "unknown"].includes(c.basin?.snow)) ? " · snow unknown in places" : "";
+      info.textContent = !layer.creeks.length ? "Creek forecasts not available"
+        : issued.length ? `Rain to ${stripTime.format(Date.now() + 72 * 3600000).replace(",", "")}${gap}` : "Creek levels · no current rain forecast";
+      $("weather-issued").textContent = [issued.length && `Rain issued ${localForecastTime.format(Math.max(...issued))}`,
+        runs.length && `model runs from ${localForecastTime.format(Math.max(...runs))}`].filter(Boolean).join(" · ");
+      if (layer.snow.length) key.append(snowMark); else snowMark.remove();
+      colors(source.CREEK_RAIN, "in. of rain on each watershed, next 3 days", "", true);
+    };
+    syncCreeks();
+    // From the whole county the watershed names do not fit, so step in to the six creeks unless a place is open. The keys above
+    // change the map's height, and a map still at its opening view is framed again then, so wait for that first.
+    if (!getSelection()) snowTimer = setTimeout(() => { if (active() && !weatherSuspended) fit(); }, 150);
+  }
+
+  /** How full the two lakes are and what they release, and the rivers they feed. Same records as Details. */
+  async function showRivers(epoch: number) {
+    const info = $("weather-time"), request = new AbortController();
+    snowRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    if (!getMap()?.rivers) { info.textContent = "Rivers is on the standard map · switch in the Views menu"; return; }
+    const source = await moduleAt("river-map");
+    if (!active()) return;
+    $("weather-source").replaceChildren(
+      el("p", "Lake cards show the water stored as a share of the full lake. The red mark is where the space kept empty for floods begins. That limit moves with the season and the snowpack, and it can be reported a few days late."),
+      el("p", "River cards show the level on each gauge's own scale, in feet. It is not the depth of the water, and two gauges cannot be compared. \"Steady\" means little change in the last hours. Most of these gauges have no published action stage, so a gray card does not mean safe."),
+      link("Lake reports (CDEC)", "https://cdec.water.ca.gov/reportapp/javareports?name=RES"));
+    let lines: any;
+    try { lines = await source.loadRiverLines(request.signal); }
+    catch { if (active()) info.textContent = "River map unavailable · lake and river levels are in Details"; return; }
+    if (!active()) return;
+    const fit = () => getMap()?.focus([...(phone.matches ? source.RIVER_VIEW_PHONE : source.RIVER_VIEW)] as [number, number, number, number], true, 20);
+    $("weather-extra").replaceChildren(button("Fit rivers", () => { fit(); pane("map"); }));
+    const entry = (name: string, kind: string) => { const n = el("span", name, "legend-band"), mark = el("i", undefined, "legend-swatch"); mark.dataset.level = kind; n.prepend(mark); return n; };
+    const key = (title: string, ...entries: HTMLElement[]) => { const n = el("div", undefined, "creek-key"); n.append(el("strong", title), ...entries); return n; };
+    const rivers = key("River", entry("gauge level", "river"), entry("county line", "county"));
+    $("weather-controls").replaceChildren(key("Lake", entry("water now", "now"), entry("flood space starts", "limit")), rivers);
+    syncRivers = () => {
+      if (!active()) return;
+      const layer = source.riverLayer(lines, getRivers());
+      snowDraw = () => { if (!weatherSuspended && active()) getMap()?.rivers(layer); };
+      snowDraw();
+      info.textContent = layer.cards.length ? "Latest readings" : "Lake and river levels not available";
+      const read = layer.lakes.filter((l: any) => l.time !== null).map((l: any) => `${l.name.replace(" Lake", "")} ${localForecastTime.format(l.time)}`);
+      $("weather-issued").textContent = read.length ? `Lake readings: ${read.join(", ")}` : "";
+    };
+    syncRivers();
+    // As in Creeks: the keys change the map's height first.
+    if (!getSelection()) snowTimer = setTimeout(() => { if (active() && !weatherSuspended) fit(); }, 150);
+  }
+
   function suspendWeather() {
     if (weatherSuspended) return;
     weatherSuspended = true;
+    putReading();
     forecastPlayer?.pause();
     weatherViews[weatherMode]?.suspend();
     if (weatherMode === "clouds") cloudView?.suspend();
     if (weatherMode === "rain") {getMap()?.rain(null); if (placePoints.length) getMap()?.gustPoints([]);}
     if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
+    if (weatherMode === "creeks") getMap()?.creeks?.(null);
+    if (weatherMode === "rivers") getMap()?.rivers?.(null);
     if (weatherMode.startsWith("snow-") || weatherMode === "ground") {
         getMap()?.snowCover(null);
       getMap()?.snowfall(null);
@@ -439,13 +575,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function resumeWeather() {
     if (
-      !weatherSuspended ||
-      document.hidden ||
-      getState().view !== "watch" ||
-      (matchMedia(COMPACT_VIEW_QUERY).matches && getState().mobile !== "map")
+      !weatherSuspended || !visible()
     )
       return;
     weatherSuspended = false;
+    putReading();
     weatherViews[weatherMode]?.resume();
     if (weatherMode === "rain" && drainRainRefresh?.()) return;
     if (weatherMode === "clouds") cloudView?.resume();
@@ -461,7 +595,12 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function pauseWeather() {
     onProductChange();
+    readAs(null);
     syncRainSources = undefined; drainRainRefresh = undefined;
+    if (syncCreeks) getMap()?.creeks?.(null);
+    syncCreeks = undefined;
+    if (syncRivers) getMap()?.rivers?.(null);
+    syncRivers = undefined;
     rainPreparation?.abort(); rainPreparation = undefined;
     forecastPlayer?.destroy();
     forecastPlayer = undefined;
@@ -521,9 +660,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         swatch = el("i", undefined, "legend-swatch");
       swatch.style.backgroundColor = b.color;
       const label = String(b.label ?? b.value);
-      // On a scale each colour starts at its own lower limit.
+      // On a scale each colour starts at its own lower limit. A colour without a number keeps a blank, so it stays in line.
       if (scale) span.title = label;
-      span.append(swatch, document.createTextNode(scale ? /^[\d.]+\+?/.exec(label)?.[0] ?? "" : label));
+      span.append(swatch, document.createTextNode(scale ? /^[\d.]+\+?/.exec(label)?.[0] ?? "\u00a0" : label));
       box.append(span);
     }
     // The caution stays with the map for screen readers and in Weather details; only the wide view shows it in the strip.
@@ -531,10 +670,14 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-note").textContent=note;
   }
 
-  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable}: {
+  async function mountForecastPlayer<Frame, Value>({frames,picker,key,load,render,validate,epoch,autoplay=false,onError,onSettled,onRequested,firstPlayable=0,startAt=firstPlayable,pace}: {
     frames: Frame[]; picker: HTMLInputElement | HTMLSelectElement; key(frame: Frame): string;
     load(frame: Frame, signal: AbortSignal): Promise<Value>;
-    render(value: Value, frame: Frame, index: number): void | Promise<void>;
+    /** `stage` draws the picture, then runs the label once the new time is the nearer one, so words and numbers always
+     *  belong to a published time. */
+    render(value: Value, frame: Frame, index: number, stage: (draw: (options: {durationMs?: number; onMiddle: () => void}) => any, label: () => void) => Promise<void>): void | Promise<void>;
+    /** Milliseconds from one frame to the next while playing. */
+    pace: number;
     validate?(value: Value, frame: Frame): Promise<void>;
     epoch: number; autoplay?: boolean; onError?: () => void;
     onSettled?: () => void;
@@ -572,7 +715,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const previous=stepButton('Previous forecast frame','chevron-left',-1),next=stepButton('Next forecast frame','chevron-right',1);
     const status = el("span", undefined, "forecast-playback-status");
     status.setAttribute("role", "status");
-    const player = createForecastPlayback({frames,load,validate,firstPlayable,startAt,
+    const player = createForecastPlayback({frames,load,validate,firstPlayable,startAt,ahead:2,
+      glide: () => getMap()?.glides?.() ? pace : 0, settle: () => getMap()?.settleWeather?.(),
       available: () => epoch === weatherEpoch && !weatherSuspended && visible(),
       changed: ({playing,status: phase,index}: any) => {
         if (epoch !== weatherEpoch) return;
@@ -591,14 +735,22 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         // frame to settle before a source refresh can replace its player.
         if (!playing && (phase === "error" || phase === "paused" && index === requestedIndex)) queueMicrotask(() => onSettled?.());
       },
-      render: async (value, frame, index) => {
+      render: async (value, frame, index, {durationMs}) => {
         if (epoch !== weatherEpoch) return;
-        await render(value,frame,index);
-        if (epoch !== weatherEpoch) return;
-        renderedIndex = index; requestedIndex = index;
-        onFrame((frame as any).start||null);
-        if(timeline)timeline.setIndex(index);
-        else picker.value = key(frame);
+        await render(value,frame,index,async(draw,label)=>{
+          let labelled = false;
+          const once = () => {
+            if (labelled || epoch !== weatherEpoch) return;
+            labelled = true;
+            renderedIndex = index; requestedIndex = index;
+            onFrame((frame as any).start||null);
+            if(timeline)timeline.setIndex(index);
+            else picker.value = key(frame);
+            label();
+          };
+          if (await draw({...(durationMs ? {durationMs} : {}), onMiddle: once}) === false) throw Error("Forecast frame could not be displayed");
+          once();
+        });
       },
     });
     forecastPlayer = player;
@@ -639,6 +791,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     forecastRequest = request;
     clearTimeout(gustTimer);
     controls.replaceChildren();
+    readAs(null);
     getMap()!.gust(null);
     getMap()!.gustPoints([]);
     $("weather-legend").hidden = true;
@@ -669,7 +822,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       const initial = retained || asked || (advisory ? model.advisoryForecastWindow(windows, advisory) : windows[0]);
       picker.value = initial ? String(initial.start) : "";
       controls.replaceChildren(picker);
-      await mountForecastPlayer({frames,picker,key:(step: any)=>String(step.start),epoch,autoplay,
+      await mountForecastPlayer({frames,picker,key:(step: any)=>String(step.start),epoch,autoplay,pace:PACE.hour,
         onError: forecast.provider === 'hrrr' ? () => void showGust(epoch,advisory,true,false) : undefined,
         load: async (step: any, signal: AbortSignal) => {
           if (forecast.provider === 'hrrr') {
@@ -681,16 +834,17 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           if (!features.length) throw Error("Selected NWS forecast time is unavailable");
           return {features};
         },
-        render: async (value: any,step: any) => {
+        render: (value: any,step: any,_index,stage) => {
           const valid = forecast.provider==='nws'?localForecastTime.formatRange(step.start,step.end):localForecastTime.format(step.start);
           const short = forecast.provider==='nws'?stripRange(step.start,step.end):stripTime.format(step.start).replace(",","");
-          gustDraw = () => {
+          const draw = (options?: {durationMs?: number; onMiddle: () => void}) => {
             if (weatherSuspended) return;
             if (forecast.provider === "nws") {getMap()?.gust(null);getMap()?.gustPoints(value.features);}
-            else {drawPlaces(value.points);return getMap()?.gust(value.image);}
+            else return getMap()?.gust(value.image,options);
           };
-          if(await gustDraw()===false)throw Error('Gust frame could not be displayed');
-          if(epoch!==weatherEpoch)return;
+          gustDraw = () => {if (forecast.provider !== "nws") drawPlaces(value.points);return draw();};
+          return stage(draw,()=>{
+          if (forecast.provider !== "nws") drawPlaces(value.points);
           if (forecast.provider === 'nws') {
             const issued = Math.min(...value.features.map((feature: any) => feature.properties.issued));
             info.textContent = `Wind gusts · ${short} · ${value.features.length}/9 places`;
@@ -700,6 +854,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}${value.image.wide ? ` · GFS run ${localForecastTime.format(value.image.wideRun)}` : ''}`;
           }
           colors(source.gustLegend,forecast.provider === 'nws' ? "mph gusts at sample places" : "mph gusts", value.image?.wide ? WIDE_NOTE : "",true);
+          readAs(forecast.provider === "nws" ? null : r => r.gustReader(value.image,source.gustLegend,short));
+          });
         },
       });
       if (destroyed || epoch!==weatherEpoch || request.signal.aborted) return;
@@ -744,7 +900,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       requestUpdate();
     };
     const clearRain = () => {
-      lastRain = null; getMap()?.rain(null); $("weather-legend").hidden = true;
+      lastRain = null; readAs(null); getMap()?.rain(null); $("weather-legend").hidden = true;
       info.textContent = "Current rainfall frame unavailable · source may have updated. Choose Rain again to retry.";
     };
     async function update(autoplay = false) {
@@ -792,10 +948,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         if (opening) choose.value=String(opening.layer);
         controls.replaceChildren(choose);
         const frames = [...(!advisory?[{layer:"",start:0,end:0}]:[]),...windows];
-        await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,firstPlayable:advisory?0:1,
+        await mountForecastPlayer({frames,picker:choose,key:(w: any)=>String(w.layer),epoch,autoplay,pace:PACE.sixHours,firstPlayable:advisory?0:1,
           startAt:advisory?0:Math.max(1,rainStart===undefined?1:frames.findIndex((w: any)=>w.layer!==""&&w.end>rainStart)),
           load:async(w: any,signal: AbortSignal)=>{
-            const rain: any = await currentDelivery.load(w.layer===""?null:w,signal);
+            const published: any = await currentDelivery.load(w.layer===""?null:w,signal);
+            const rain: any = await withSurface(published, fields => fields.rainSurface(published.blob,source.rainLegend));
             if (!rain.blob) return widen("rain", rain);
             try {
               const [sites, answers] = await Promise.all([loadPlaces(), moduleAt("weather-answers")]);
@@ -808,12 +965,12 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           onError:()=>{if(currentRequest())clearRain();},
           onSettled:drain,
           onRequested:(w: any)=>{desiredWindow=w.layer===""?null:w;},
-          render:async(rain: any,w: any)=>{
+          render:async(rain: any,w: any,_index,stage)=>{
             if(!currentRequest())return;
             // Pause can occur during presentation. Retain the playing frame's
             // intent now; a later explicit selection can still supersede it.
             if (forecastPlayer?.playing) desiredWindow = w.layer===""?null:w;
-            if (!weatherSuspended&&await getMap()?.rain(rain)===false)throw Error('Rain frame could not be displayed');
+            await stage(options=>weatherSuspended?undefined:getMap()?.rain(rain,options),()=>{
             if(!currentRequest())return;
             currentRainWindow = w.layer===""?null:w;
             lastRain=rain;
@@ -823,9 +980,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             void rain.note?.then((note: string)=>{if(note&&currentRequest()&&lastRain===rain)title(note);});
             $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}${rain.wide ? ` · GFS run ${localForecastTime.format(rain.wideRun)}` : ''}`;
             colors(source.rainLegend??rain.legend,`inches in ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '),true);
+            readAs(r=>r.rainReader(rain,source.rainLegend,stripRange(rain.cycle.start,rain.cycle.end)));
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
               el("p",rain.delivery?.method==='prepared' ? "Prepared from WPC · "+date(rain.delivery.preparedAt)+" · source revision checked" : "Direct WPC delivery · prepared data unavailable or superseded"),
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
+            });
           },
         });
         if (!currentRequest()) return;
@@ -859,6 +1018,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
         },
         info: $("weather-time"), items: $("weather-source"), source: link, visible, describe: answers.skyNote,
+        reading: (hour: any) => readAs(hour && (r => r.cloudReader(hour.volume, stripTime.format(hour.valid).replace(",", "")))),
       });
     }
     $("weather-controls").append(cloudView.controls);
@@ -905,6 +1065,14 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       await showSnowpack(epoch);
       return;
     }
+    if (mode === "creeks") {
+      await showCreeks(epoch);
+      return;
+    }
+    if (mode === "rivers") {
+      await showRivers(epoch);
+      return;
+    }
     if (mode === "ground") {
       await showGround(epoch, at);
       return;
@@ -939,10 +1107,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           info,
           items,
           source: link,
-          visible: () =>
-            getState().view === "watch" &&
-            (!matchMedia(COMPACT_VIEW_QUERY).matches ||
-              getState().mobile === "map"),
+          visible,
+          reading: (scan: any) => readAs(scan && (r => r.radarReader(scan.image, scan.ramp, scan.legend, `Radar ${scanTime.format(scan.time)}`))),
           renderColors: (title: string, bands: any[]) => {
             colors(bands,title);
           },
@@ -982,7 +1148,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     /** Move the open layer to this time. False when the layer or the time is not on the map now. */
     seek(mode: WeatherMode, at: number) {return !destroyed && mode === weatherMode && !!seekFrame?.(at);},
     syncAdvisory: syncAdvisoryWeather,
-    syncSources() { if (!destroyed) syncRainSources?.(); },
+    syncSources() { if (!destroyed) { syncRainSources?.(); syncCreeks?.(); syncRivers?.(); } },
     requestAutoplay(id: string) {advisoryPlaybackIntent = id;},
     suspend: suspendWeather, resume: resumeWeather,
     invalidateScope() {

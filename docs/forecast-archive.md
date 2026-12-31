@@ -46,4 +46,4 @@ showers the gauge misses, so some over-forecast is expected.
 
 ## Rollback
 
-Delete the `archive-forecasts` job (or only its CNRFC and scoring steps). The branch can stay as a record or be deleted; nothing on `main` reads it yet.
+Delete the `archive-forecasts` job (or only its CNRFC and scoring steps). The branch can stay as a record or be deleted; `scripts/build-forecast-history.mjs` reads its last few days for [what changed](forecast-changes.md), which then keeps its last published copy and says so under Coverage.

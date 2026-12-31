@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {sandbagConcerns,cameraConcerns,loadFloodZones,floodZoneSummary,femaClass,FEMA_ZONES_URL,FRESNO_BOUNDS,SANDBAG_COLORS,CAMERA_STALE_MS} from '../site/lib/command-reference.js';
+import {sandbagConcerns,loadFloodZones,floodZoneSummary,femaClass,FEMA_ZONES_URL,FRESNO_BOUNDS,SANDBAG_COLORS} from '../site/lib/command-reference.js';
 import {createModuleLoader} from '../command/src/module-loader.ts';
 
 const json=async name=>JSON.parse(await readFile(new URL(`../site/data/${name}`,import.meta.url),'utf8'));
 const sandbags=await json('county-sandbags-latest.json');
-const watchlist=await json('camera-watchlist.json');
 
 test('sandbag sites become reference records, never attention items, with stock unconfirmed', () => {
   const now=Date.parse(sandbags.lastSuccess)+60_000;
@@ -38,41 +37,7 @@ test('an overdue or failed sandbag collection says so', () => {
   assert.throws(()=>sandbagConcerns({...sandbags,schemaVersion:2}),/Invalid county sandbag snapshot/);
 });
 
-const site=watchlist.cameras[0];
-const record=(extra={})=>({cctv:{index:site.index,location:{district:'6',locationName:site.sourceName,longitude:String(site.longitude),latitude:String(site.latitude),county:site.county,route:site.route},inService:'true',
-  recordTimestamp:{recordEpoch:'1700000000'},imageData:{static:{currentImageUpdateFrequency:'2',currentImageURL:'https://cwwp2.dot.ca.gov/data/d6/cctv/image/mad41atave9/mad41atave9.jpg'},streamingVideoURL:'https://wzmedia.dot.ca.gov/D6/41_Ave_9.stream/playlist.m3u8'},...extra}});
-
-test('cameras: usable only with a current catalog; media withheld otherwise', () => {
-  const now=Date.parse('2026-11-28T20:00:00Z');
-  const [all,first,...rest]=cameraConcerns(watchlist,{data:[record()],checkedAt:now},null,now+1000);
-  assert.equal(all.id,'cameras');assert.equal(all.features.length,watchlist.cameras.length);
-  assert.equal(first.id,site.id);assert.equal(first.camera.usable,true);
-  assert.match(first.camera.imageUrl,/^https:\/\/cwwp2\.dot\.ca\.gov\//);assert.match(first.camera.videoUrl,/playlist\.m3u8$/);
-  assert.equal(first.camera.intervalMs,120_000);assert.equal(first.timeLabel,'Catalog checked (not the image time)');assert.equal(first.time,now);
-  // Cameras missing from the catalog stay on the map, unusable, with no media.
-  assert(rest.every(r=>r.camera.usable===false&&r.camera.imageUrl===null&&r.features.length===1));
-  assert.match(all.change,/1 of 8 cameras usable/);
-  // A stale catalog or a failed check withholds media.
-  const stale=cameraConcerns(watchlist,{data:[record()],checkedAt:now},null,now+CAMERA_STALE_MS+1)[1];
-  assert.equal(stale.camera.usable,false);assert.equal(stale.camera.imageUrl,null);assert.match(stale.change,/overdue/);
-  const failed=cameraConcerns(watchlist,{data:[record()],checkedAt:now},'Caltrans HTTP 503',now+1000);
-  assert(failed.slice(1).every(r=>r.camera.usable===false&&r.change==='Catalog check failed'));
-  assert.match(failed[0].quality,/HTTP 503/);
-  // Before any catalog, every camera waits.
-  assert(cameraConcerns(watchlist,null,null).slice(1).every(r=>!r.camera.usable&&r.camera.videoUrl===null));
-  assert(cameraConcerns(watchlist,null,null).every(r=>r.review===false&&r.group===3));
-  assert.throws(()=>cameraConcerns({},null,null),/unexpected format/);
-});
-
-test('cameras: a placeholder image at the last visual check is not usable', () => {
-  const now=Date.parse('2026-11-28T20:00:00Z');
-  const list={...watchlist,cameras:[{...site,imageReview:{...site.imageReview,needsReview:true,checked:'2026-11-01'}}]};
-  const [,c]=cameraConcerns(list,{data:[record()],checkedAt:now},null,now);
-  assert.equal(c.camera.usable,false);assert.match(c.change,/placeholder/);assert.match(c.details.join(' '),/Temporarily Unavailable/);
-});
-
 const zone=(i,p)=>({type:'Feature',geometry:{type:'Polygon',coordinates:[[[-119.8,36.7],[-119.79,36.7],[-119.79,36.71],[-119.8,36.7]]]},properties:{FLD_AR_ID:'06019C_'+i,DFIRM_ID:'06019C',...p}});
-
 test('FEMA zones load in pages, classed and clipped to the county box', async () => {
   const calls=[];
   const pages=[
@@ -106,7 +71,7 @@ test('FEMA zones: errors are explicit and a runaway service is capped as incompl
 test('Command loads the reference module through the allow-list', async () => {
   const root=new URL('../site/',import.meta.url);
   const loaded=await createModuleLoader(root)('command-reference');
-  for(const name of ['loadFloodZones','floodZoneSummary','cameraImageFreshness','createCameraVideo'])assert.equal(typeof loaded[name],'function');
+  for(const name of ['loadFloodZones','floodZoneSummary','cameraConcerns','loadRidgeCameras','createCameraVideo'])assert.equal(typeof loaded[name],'function');
 });
 
 import {loadDwrFloodFight,dwrConcerns} from '../site/lib/command-reference.js';

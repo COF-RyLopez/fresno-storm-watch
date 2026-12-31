@@ -1,6 +1,7 @@
 import {powerScope, validPoint} from "./power-geometry.js";
 import {countyGeometry, category} from "./model.js";
 import {phoneAlertSummary} from "./phone-alert-summary.js";
+import {worstAlert} from "./alert-list.js";
 import {METERS_PER_MILE} from "./nearby-search.js";
 /** Presentation state is memory-only. Refresh never replaces the selected place or camera. */
 export function createCommandState() {
@@ -218,11 +219,17 @@ export function advisoryProfile(name = "") {
   };
 }
 
+/** The weather layer that shows what an alert is about. Null when Command has none (heat, cold, ice, air quality), or when the
+ * alert's own text decides: command-snow.js reads the mixed winter products. */
 export function advisoryForecastMode(concern) {
   if (concern?.kind !== "alert") return null;
-  if (/^(?:flash flood|severe thunderstorm|tornado) warning$/i.test(concern.name)) return "radar";
-  if (/^(?:(?:flash|areal|river) )?flood (?:advisory|watch|warning)$/i.test(concern.name)) return "rain";
-  if (/^(?:(?:high|strong|lake|damaging) )?wind (?:advisory|watch|warning)$/i.test(concern.name)) return "gust";
+  const name = concern.name;
+  // Under way or about to be: what is falling now matters more than a forecast.
+  if (/^(?:(?:flash flood|severe thunderstorm|tornado) warning|(?:severe thunderstorm|tornado) watch|flash flood statement|severe weather statement)$/i.test(name)) return "radar";
+  if (/^(?:(?:(?:flash|areal|river) )?flood (?:advisory|watch|warning|statement)|hydrologic outlook)$/i.test(name)) return "rain";
+  if (/^(?:(?:(?:high|strong|lake|damaging|extreme) )?wind (?:advisory|watch|warning)|red flag warning|fire weather watch|(?:blowing )?dust (?:storm )?(?:advisory|warning))$/i.test(name)) return "gust";
+  if (/^(?:blizzard|avalanche) (?:advisory|watch|warning)$/i.test(name)) return "snow-forecast";
+  if (/^(?:dense|freezing) fog advisory$/i.test(name)) return "clouds";
   return null;
 }
 
@@ -316,6 +323,6 @@ export function nwsBadge(concerns, {checked = null, error = null, now = Date.now
   const known = Number.isFinite(checked);
   const summary = phoneAlertSummary(known ? alerts.length : error ? 0 : null,
     {warnings: warnings.length, error: error && !known ? error : null, stale: known && (!!error || now - checked > staleMs), scope: ""});
-  return {...summary, open: (warnings[0] || alerts[0])?.id ?? null,
-    label: `${summary.text} · Fresno County${error ? " · last check failed: " + error : ""}`};
+  return {...summary, count: alerts.length, worst: worstAlert(alerts)?.name ?? null, open: (warnings[0] || alerts[0])?.id ?? null,
+    label: `${summary.text} · Fresno County${summary.tone !== "gap" && alerts.length ? ` · ${alerts.length} ${alerts.length === 1 ? "alert" : "alerts"} in all, most serious: ${worstAlert(alerts).name}` : ""}${error ? " · last check failed: " + error : ""}`};
 }

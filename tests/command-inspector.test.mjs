@@ -49,3 +49,25 @@ test('Flow Back returns to the originating weather section; clear deselects priv
  assert.equal(h.get('reading-flow-item').hasAttribute('selected'),false);
  assert.equal(h.get('evidence').hidden,true);
 });
+test('back from a gauge tapped with nothing selected goes to the map, not an empty panel',t=>{
+ const h=setup(t),back=()=>h.get('reading-flow-item').dispatchEvent(new Event('calciteFlowItemBack',{cancelable:true}));
+ for(const go of [()=>h.get('reading-back').onclick(),back]){
+  h.inspector.reading({name:'Kings River near Trimmer',readout:'3.4 ft'});assert.equal(h.get('reading-back').textContent,'Back to the map');
+  go();assert.equal(h.inspector.panel,null);assert.equal(h.panes.at(-1),'map');
+ }
+});
+test('the panel is titled with the name of what is open, and a private name leaves with it',t=>{
+ const h=setup(t),title=()=>h.get('inspector-title').textContent;
+ h.inspector.selection('nws:1');h.inspector.name('Blizzard Warning');assert.equal(title(),'Blizzard Warning');
+ h.get('inspector-weather').onclick();h.inspector.name('Flood Watch');assert.equal(title(),'Weather details');
+ h.get('inspector-place').onclick();assert.equal(title(),'Flood Watch');
+ h.inspector.reading({readout:'25 mph'});assert.equal(h.get('reading-back').textContent,'Back to Flood Watch');
+ h.inspector.clear();h.inspector.show('place');assert.equal(title(),'Nothing selected');
+});
+test('details stay shut while the focus view says what is open, and open once it no longer does',t=>{
+ const h=setup(t);h.inspector.selection('river:kings-lower');h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,null);
+ h.get('inspector-place').onclick();h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,'place','More was asked for');
+ h.inspector.hide();h.inspector.selection('nws:1',true);assert.equal(h.inspector.panel,null);
+ h.inspector.selection('nws:1');assert.equal(h.inspector.panel,'place');h.inspector.selection('nws:1');h.get('evidence-close').onclick();
+ h.inspector.selection('nws:1');assert.equal(h.inspector.panel,null);
+});

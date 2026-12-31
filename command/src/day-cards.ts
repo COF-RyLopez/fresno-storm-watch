@@ -8,14 +8,18 @@ const REFRESH = 15 * 60000;
 
 /** The week as one timeline: a number for each day and a bar for each six hours, for the layer on the map. A tap or drag on
  *  the bars moves the map to that time; a tap on the day lists what to look for. Rules for values live in site/lib/day-cards.js. */
-export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, schedule = setTimeout }: {
+export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, panel = () => {}, loaded = () => {}, schedule = setTimeout }: {
   moduleAt: ModuleLoader; host: HTMLElement; view: HTMLElement; select(id: string): void;
   context(): { alerts: any[]; alertsChecked: boolean; outlook: any; storm?: { start: number; end: number | null } | null };
   /** Move the map to a time; the first forecast is in, with the time of its heaviest rain within the map's reach. */
   seek(mode: WeatherMode, at: number): void; ready?(heaviest: number | null): void;
   show(mode: WeatherMode, at: number): void; clear(): void;
+  /** A new forecast is in. */
+  loaded?(): void;
   /** Phones show an open day under the map, and the phone's own Back closes it. */
-  compact?(): boolean; toMap?(): void; schedule?: typeof setTimeout;
+  compact?(): boolean; toMap?(): void;
+  /** A day opened or closed; elsewhere it has the side panel to itself. */
+  panel?(open: boolean): void; schedule?: typeof setTimeout;
 }) {
   const make = (tag: string, value = "", className = "") => {
     const n = document.createElement(tag); n.textContent = value; if (className) n.className = className; return n;
@@ -26,8 +30,9 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
   let shown = false;
   /** The layer and time from before a day was opened, for when it closes; `cleared` when the day had no map of its own. */
   let before: { mode: WeatherMode; frame: number | null } = { mode: "off", frame: null }, cleared = false;
-  let lib: Source | null = null, places: any[] | null = null, picked: string | null = null, drawn = "", timer: ReturnType<typeof setTimeout> | undefined;
+  let lib: Source | null = null, places: any[] | null = null, picked: string | null = null, drawn = "", showing = false, timer: ReturnType<typeof setTimeout> | undefined;
   let mode: WeatherMode = "off", frame: number | null = null, announced = false;
+  const unfolded = new Set<string>();
   let bars: { start: number; end: number; reach: boolean; day: Day; node: HTMLElement }[] = [];
 
   function draw() {
@@ -66,6 +71,7 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
     if (focused) host.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus();
     const day = days.find(d => d.key === picked);
     if (day) drawView(day, days, around); else { picked = null; view.hidden = true; }
+    if (showing !== !!picked) { showing = !!picked; panel(showing); }
     if (!announced) { announced = true; ready(lib.heaviestRain(days)); }
   }
   const mark = () => { for (const b of bars) b.node.dataset.now = String(frame !== null && frame >= b.start && frame < b.end); };
@@ -97,7 +103,7 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
   };
   host.onpointermove = e => { if (host.hasPointerCapture?.(e.pointerId)) move(e); };
   function drawView(day: Day, days: Day[], around: ReturnType<typeof context>) {
-    const head = make("header"), title = make("h2", day.title), body = make("div", "", "day-body"), list = make("ul"), maps = make("div", "", "day-maps");
+    const head = make("header"), title = make("h2", day.title), body = make("div", "", "day-body"), table = make("table", "", "river-glance"), maps = make("div", "", "day-maps");
     const focused = view.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.move : undefined;
     title.id = "day-title"; body.tabIndex = 0; body.setAttribute("role", "group"); body.setAttribute("aria-labelledby", "day-title");
     const at = days.indexOf(day), all = press("‹ All days", close, "day-back"); all.dataset.move = "all";
@@ -109,15 +115,34 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
       return b;
     };
     head.append(all, step(at - 1, "previous"), step(at + 1, "next"), title);
-    list.append(...lib!.dayLook(day, around).map(line => {
+    const look = lib!.dayLook(day, around), found = lib!.dayMap(day);
+    table.append(...look.rows.map(({ label, value, note }) => {
+      const row = make("tr"), name = make("th", label), cell = make("td", value);
+      name.setAttribute("scope", "row");
+      if (note) cell.append(make("small", note));
+      row.append(name, cell);
+      return row;
+    }));
+    // A new forecast redraws the day: keep the sections open that the reader opened.
+    const fold = (id: string, title: string, ...nodes: Node[]) => {
+      const section = make("details", "", "river-fold") as HTMLDetailsElement;
+      section.open = unfolded.has(id);
+      section.ontoggle = () => { if (section.open) unfolded.add(id); else unfolded.delete(id); };
+      section.append(make("summary", title), ...nodes);
+      return section;
+    };
+    const alerts = make("ul"), more = make("ul");
+    alerts.append(...look.alerts.map(line => {
       const item = make("li");
-      if (line.alert) item.append(press(line.text, () => { if (compact()) { picked = null; draw(); } select(line.alert!); })); else item.textContent = line.text;
+      item.append(press(line.text, () => { if (compact()) { picked = null; draw(); } select(line.alert); }));
       return item;
     }));
-    const found = lib!.dayMap(day);
+    more.append(...look.more.map(text => make("li", text)));
     maps.append(...found.map(m => press(m.label, () => show(m.mode as WeatherMode, m.at))));
-    body.append(make("h3", "What to look for"), list,
-      ...(found.length ? [maps] : [make("p", "The forecast maps do not reach this day yet. They cover rain and snow for about 3 days and wind for about 2.", "week-note")]));
+    body.append(table, ...look.notes.map(text => make("p", text, "quality")),
+      ...(look.alerts.length ? [fold("alerts", `${look.alerts.length} alert${look.alerts.length === 1 ? "" : "s"} in effect`, alerts)] : []),
+      ...(found.length ? [] : [make("p", "The forecast maps do not reach this day yet. They cover rain and snow for about 3 days and wind for about 2.", "week-note")]),
+      ...(look.more.length || found.length ? [fold("more", "More about this day", more, ...(found.length ? [maps] : []))] : []));
     view.replaceChildren(head, body);
     view.hidden = false;
     if (focused) (view.querySelector<HTMLElement>(`[data-move="${focused}"]:not([disabled])`) ?? all).focus();
@@ -148,7 +173,6 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
   function reveal(day: Day) {
     if (!picked) before = { mode, frame };
     picked = day.key; draw();
-    if (!compact()) view.scrollIntoView?.({ block: "nearest" });
     // Stay on the open layer when it has something for this day.
     const maps = lib!.dayMap(day), first = maps.find(m => m.mode === mode) ?? maps[0];
     // Never leave the last day's picture up beside a day the maps do not reach.
@@ -162,11 +186,17 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
       const next = await week.loadWeek(AbortSignal.timeout(60000));
       lib = cards;
       // Places that failed say so inside the cards; when all fail, the row must not keep an old forecast.
-      places = next; draw();
+      places = next; draw(); loaded();
     } catch { /* The question cards and the table still work. */ } finally { timer = schedule(() => void refresh(), REFRESH); }
   }
   return {
     refresh, draw, returned,
+    /** The side panel was closed. */
+    close() { if (picked) close(); },
+    /** Something else took the side panel; the map stays as it is. */
+    dismiss() { if (!picked) return; picked = null; shown = cleared = false; draw(); },
+    /** The forecast the week is drawn from; null until the first one is in. */
+    get places() { return places; },
     /** The layer now on the map: its week is the one shown. */
     layer(value: WeatherMode) { mode = value; draw(); },
     /** The time now on the map. */

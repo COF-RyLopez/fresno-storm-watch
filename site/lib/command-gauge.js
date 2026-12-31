@@ -1,3 +1,4 @@
+import {RANGE_MAX_AGE,highText} from './creek-range-model.js';
 import {convertRiverUnits,thresholdsFor,riverValue,assessGauge,HOUR} from './river-model.js';
 
 export const GAUGE_STATES=Object.freeze({
@@ -20,6 +21,11 @@ export function quietGauge(properties){
  if(!d||properties.selected||labels[d.status]||d.trend?.direction==='rising')return false;
  return !(d.forecast&&d.thresholds?.some(t=>d.forecast.value>=t.value));
 }
+/** At or above a published stage, or forecast to reach one: the only gauges the whole-county map shows. */
+export function gaugeOver(properties){
+ const d=properties?.gaugeDisplay;
+ return !!d&&(['action','minor','moderate','major'].includes(d.status)||!!d.forecast&&!!d.thresholds?.some(t=>d.forecast.value>=t.value));
+}
 /** Shorter names for map labels; the full name stays in the readout. */
 export const shortGaugeName=name=>String(name||'').replace(/\s*\((?:CA|USGS)\)/g,'').replace(/^North Fork /,'NF ')
  .replace(/^San Joaquin River/,'San Joaquin R.').replace(/ River\b/,' R.').replace(/ Creek\b/,' Cr.').trim();
@@ -32,15 +38,18 @@ function metric(series,point,preferStage=false) {
   value:secondary?point.secondary:point.value,key:secondary?'secondary':'value'};
 }
 
+/** When the forecast first reaches each published stage, for the displayed variable only. */
+const crossingTimes=(assessment,m)=>(assessment.crossings||[]).filter(c=>c.units===m.units).map(({level,value,time})=>({level,value,time}));
+
 /** Compare only the displayed variable in compatible units. The bar is a station scale, never capacity/depth. */
-export function gaugeDisplay(gauge,assessment,station,now=Date.now()) {
- const observed=assessment.observed;
- const m=metric(gauge?.observed,observed,true);
- const value=m&&known(m.value)?m.value:null;
+export function gaugeDisplay(gauge,assessment,station,now=Date.now(),range=null) {
+ const observed=assessment.observed,forecastOnly=!!assessment.forecastOnly;
+ const m=forecastOnly?metric(gauge.forecast,assessment.peak,true):metric(gauge?.observed,observed,true);
+ const value=!forecastOnly&&m&&known(m.value)?m.value:null;
  const current=!!assessment.current&&value!==null;
  const thresholds=m?thresholdsFor(gauge,m.name,m.units):[];
  const exceeded=current?thresholds.filter(t=>value>=t.value):[];
- const status=value===null?'unavailable':!current?'stale':!thresholds.length?'unknown':exceeded.at(-1)?.level||'below';
+ const status=forecastOnly&&assessment.forecastUsable?'unknown':value===null?'unavailable':!current?'stale':!thresholds.length?'unknown':exceeded.at(-1)?.level||'below';
  let trend=null,forecast=null;
  if(current){
   const prior=gauge.observed.points.filter(p=>p.time<=observed.time-2.5*HOUR&&p.time>=observed.time-4*HOUR&&known(p[m.key])).at(-1);
@@ -69,21 +78,22 @@ export function gaugeDisplay(gauge,assessment,station,now=Date.now()) {
   scale={min:first-span,max:last+span*.2};
   if(value!==null)fraction=Math.max(0,Math.min(1,(value-scale.min)/(scale.max-scale.min)));
  }
- const reading=value===null?'Reading unavailable':`${current?'Observed':'Last reported'} ${m.name.toLowerCase()}: ${riverValue(value,m.units)}`;
+ const reading=forecastOnly?'CNRFC forecast point · no gauge readings here':value===null?'Reading unavailable':`${current?'Observed':'Last reported'} ${m.name.toLowerCase()}: ${riverValue(value,m.units)}`;
  const qualifier=GAUGE_STATES[status].label;
  const trendText=trend?`${trend.direction} · ${trend.delta>0?'+':''}${riverValue(trend.delta,m.units)} over ${trend.hours.toFixed(1)} h`:'Trend unavailable';
  const thresholdText=thresholds.length?thresholds.map(t=>`${labels[t.level]} ${riverValue(t.value,t.units)}`).join(' · '):'Published thresholds unknown for this variable';
- const readout=[gauge?.name||station.name,reading,qualifier,`Observation · ${stamp(observed?.time)}`,
-  `Trend · ${trendText}`,thresholdText,
+ const readout=[gauge?.name||station.name,reading,qualifier,...(forecastOnly?[]:[`Observation · ${stamp(observed?.time)}`,
+  `Trend · ${trendText}`]),thresholdText,
   ...(forecast?[`Forecast high · ${riverValue(forecast.value,m.units)} · ${stamp(forecast.time)}; issued ${stamp(gauge.forecast.issued)}`]:[]),
+  ...(range&&now-range.cycle<=RANGE_MAX_AGE?[`High end · about 1 in 10 CNRFC model runs peak above ${highText(range)}; run ${stamp(range.cycle)}, next 5 days`]:[]),
   ...(assessment.gaps||[]),
   ...(scale?[`Station display scale ${riverValue(scale.min,m.units)} to ${riverValue(scale.max,m.units)}; capped at ends. Not capacity or water depth.`]:['No threshold scale available.']),
   `NWS NWPS · ${station.id}`].join('\n');
- return {id:station.id,name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,
+ return {id:station.id,range,forecastOnly,crossings:m?crossingTimes(assessment,m):[],name:gauge?.name||station.name,metric:m?.name||'Reading',units:m?.units||'',value,time:observed?.time??null,forecastOffset:!!assessment.forecastOffset,
   current,status,color:GAUGE_STATES[status].color,label:qualifier,thresholds,trend,forecast,scale,fraction,readout,recent,
   age:age===null?null:Math.round(age*2)/2,shortName:shortGaugeName(gauge?.name||station.name),
-  hoverText:[gauge?.name||station.name,reading,qualifier,`Trend · ${trendText}`].join('\n'),
-  mapLabel:`${value===null?'No reading':riverValue(value,m.units)}${value===null?'':!current?` · ${age===null?'stale':ageText(age)}`:trend?` · ${trend.direction==='little change'?'steady':trend.direction}`:''}`};
+  hoverText:[gauge?.name||station.name,reading,qualifier,forecastOnly?forecast?`Forecast high · ${riverValue(forecast.value,m.units)}`:'Forecast unavailable':`Trend · ${trendText}`].join('\n'),
+  mapLabel:forecastOnly?forecast?`Forecast high ${riverValue(forecast.value,m.units)}`:'No forecast':`${value===null?'No reading':riverValue(value,m.units)}${value===null?'':!current?` · ${age===null?'stale':ageText(age)}`:trend?` · ${trend.direction==='little change'?'steady':trend.direction}`:''}`};
 }
 
 /** Age retained readings independently of source success. A failed check must not retain a live color. */
@@ -94,7 +104,7 @@ export function refreshGaugeFeatures(features,bundle,config,now=Date.now(),error
   const station=bundle.input.gauges.stations.find(s=>s.id===id);
   if(!station)return feature;
   const entry=bundle.input.entries.find(e=>e.id===id);
-  const display=gaugeDisplay(entry?.gauge,assessGauge(entry?.gauge,config,72,now,error||entry?.error),station,now);
+  const display=gaugeDisplay(entry?.gauge,assessGauge(entry?.gauge,config,72,now,error||entry?.error),station,now,feature.properties.gaugeDisplay?.range);
   return {...feature,properties:{...feature.properties,color:display.color,gaugeDisplay:display,
    gaugeLabel:display.shortName,readout:display.readout,hoverText:display.hoverText}};
  });
@@ -103,8 +113,9 @@ export function refreshGaugeFeatures(features,bundle,config,now=Date.now(),error
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 /** Number for the face of the symbol: kcfs reads as cfs, stage keeps two decimals under 10 ft. */
 export function gaugeFace(display){
- if(display.value===null)return {number:'No data',unit:''};
- let {value,units}=display;if(units==='kcfs'){value*=1000;units='cfs';}
+ let {value,units}=display;if(display.forecastOnly&&display.forecast)value=display.forecast.value;
+ if(value===null)return {number:'No data',unit:''};
+ if(units==='kcfs'){value*=1000;units='cfs';}
  const digits=units==='cfs'?0:Math.abs(value)<10?2:1;
  return {number:new Intl.NumberFormat('en-US',{maximumFractionDigits:digits,minimumFractionDigits:digits}).format(value),unit:units};
 }
@@ -114,17 +125,18 @@ function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,
 /** Gauge card, screen-facing in 3D and on the 2D map: the reading, a trend arrow and the last 24 h at a glance.
  * Border/fill colour = NWS flood category when one is published (fill turns solid at action and above); river blue
  * when the gauge is current but NWS publishes no flood stages; grey and dashed when the reading is old or missing.
+ * A forecast-only point has no reading: blue and dashed, with the forecast high as its number.
  * Drawn at 2x (132x92), so it is 66x46 CSS px with a pointer to the station at the bottom centre. */
 export function gaugeIcon(display,createCanvas=()=>document.createElement('canvas')) {
  const canvas=createCanvas();canvas.width=132;canvas.height=92;
  const c=canvas.getContext('2d');if(!c)throw Error('Gauge symbol rendering unavailable');
- const X=4,Y=4,W=124,H=64,cx=66,live=display.current&&display.value!==null,flood=live&&FLOOD.has(display.status);
+ const X=4,Y=4,W=124,H=64,cx=66,forecastOnly=!!display.forecastOnly&&!!display.forecast,live=forecastOnly||display.current&&display.value!==null,flood=live&&FLOOD.has(display.status);
  const edge=live?display.color:'#9aa6ae',fill=flood?display.color:live?'#13232b':'#262f35',ink=flood?'#10191e':live?'#f2fbff':'#b9c3c9';
  // Dark halo, then the card and its pointer as one shape so it reads on imagery, terrain and the dark basemap.
  const shape=()=>{roundRect(c,X,Y,W,H,12);c.moveTo(cx-9,Y+H-1);c.lineTo(cx,Y+H+18);c.lineTo(cx+9,Y+H-1);};
  c.lineJoin='round';c.strokeStyle='rgba(8,14,18,.85)';c.lineWidth=7;shape();c.stroke();
  c.fillStyle=fill;shape();c.fill();
- c.strokeStyle=edge;c.lineWidth=3.5;if(!live)c.setLineDash([7,5]);roundRect(c,X,Y,W,H,12);c.stroke();c.setLineDash([]);
+ c.strokeStyle=edge;c.lineWidth=3.5;if(!live||forecastOnly)c.setLineDash([7,5]);roundRect(c,X,Y,W,H,12);c.stroke();c.setLineDash([]);
  c.fillStyle=edge;c.beginPath();c.moveTo(cx-8,Y+H+1);c.lineTo(cx,Y+H+16);c.lineTo(cx+8,Y+H+1);c.closePath();c.fill();
  // Left: trend arrow (live), clock (old reading) or a slashed circle (no reading).
  const gx=26,gy=24;c.strokeStyle=ink;c.fillStyle=ink;c.lineWidth=4;c.lineCap='round';
@@ -152,7 +164,7 @@ export function gaugeIcon(display,createCanvas=()=>document.createElement('canva
   c.fillStyle=flood?'#10191e':edge;c.beginPath();c.arc(xOf(v.length-1),yOf(v.at(-1)),3.5,0,Math.PI*2);c.fill();
  }else{
   c.font=`600 14px ${FONT}`;c.textAlign='center';c.fillStyle=ink;
-  c.fillText(display.value===null?'Not reporting':display.age!=null?`Old · ${ageText(display.age).replace(' old','')}`:'Not current',X+W/2,sy+sh-1);
+  c.fillText(forecastOnly?'Forecast high':display.value===null?'Not reporting':display.age!=null?`Old · ${ageText(display.age).replace(' old','')}`:'Not current',X+W/2,sy+sh-1);
  }
  return c.getImageData(0,0,canvas.width,canvas.height);
 }

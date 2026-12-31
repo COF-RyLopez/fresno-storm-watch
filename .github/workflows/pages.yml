@@ -114,6 +114,32 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:calls -- --published
+      - name: Collect storm posts from Fresno County city websites (each city about every 30 minutes)
+        id: city-posts
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:city-posts -- --published
+      - name: Collect CNRFC basin rain and freezing levels for Fresno creeks
+        id: basin-rain
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:basin-rain -- --published
+      - name: Collect CNRFC model run ranges for Fresno creeks
+        id: creek-ranges
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: npm run collect:creek-ranges -- --published
+      - name: Collect County ToltHawk creek sensors (direct API with the secret, else ToltHawk's public map layer)
+        id: creek-sensors
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          TOLTHAWK_TOKEN: ${{ secrets.TOLTHAWK_TOKEN }}
+        run: npm run collect:creek-sensors -- --published
       - name: Prepare regional public HRRR winds and gusts
         id: hrrr
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -193,6 +219,14 @@ jobs:
         run: |
           work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_soil_saturation.py'
           work/ndfd-env/bin/python scripts/collect-soil-saturation.py
+      - name: Compare forecast rain with the USGS mudslide limits in recent burn scars
+        id: burn-scars
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          work/ndfd-env/bin/python -m unittest discover -s tests -p 'test_burn_scars.py'
+          work/ndfd-env/bin/python scripts/collect-burn-scars.py --reuse-published
       - name: Collect public NWS Hanford briefing
         id: briefing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -246,6 +280,14 @@ jobs:
           if ! node --use-system-ca scripts/collect-prepared-weather.mjs; then
             echo "::warning::Prepared rainfall unavailable; Command will use current publisher services."
           fi
+      - name: Collect the last few days of forecasts, so Command can say what changed
+        id: forecast-history
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          git fetch --depth=1 origin forecast-archive
+          node --use-system-ca scripts/build-forecast-history.mjs --archive FETCH_HEAD
       - name: Keep the last published copy of any feed that failed
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
@@ -253,6 +295,12 @@ jobs:
         env:
           STEPS: ${{ toJSON(steps) }}
         run: node scripts/keep-published.mjs
+      - name: Work out the burn scar estimate that the email alert reads
+        id: scar-estimate
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: node scripts/build-scar-estimate.mjs
       - name: Collect shared public MapLibre and ArcGIS pilot inputs
         id: map-pilot
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -331,6 +379,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         run: node --use-system-ca scripts/archive-cnrfc-qpf.mjs --archive work/forecast-archive
+      - name: Save burn scar levels beside the NWS public rating
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node --use-system-ca scripts/archive-burn-scars.mjs --archive work/forecast-archive
       - name: Score the Fresno airport rain forecast (about once a day)
         continue-on-error: true
         timeout-minutes: 4

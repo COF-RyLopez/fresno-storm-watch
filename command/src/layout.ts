@@ -1,15 +1,18 @@
 interface LayoutInput {
   width: number; height: number; pane: string;
   inspectorOpen: boolean; attentionCollapsed: boolean;
+  /** One alert fills the map: the list steps aside unless it was asked for. */
+  focused?: boolean;
 }
 
 /** Presentation only: resizing never changes the selected place, time or drafts. */
 export function layoutPresentation(input: LayoutInput) {
-  const {width,height,pane,inspectorOpen,attentionCollapsed}=input;
+  const {width,height,pane,inspectorOpen,attentionCollapsed,focused=false}=input;
   const compact=width<=700||height<=520;
   if(compact)return {compact,attention:pane==='attention',evidence:pane==='details'&&inspectorOpen,map:pane==='map'||pane==='details'&&!inspectorOpen};
-  const evidence=inspectorOpen&&(width>1150||pane!=='attention');
-  return {compact,attention:!attentionCollapsed&&(width>1150||!evidence),evidence,map:true};
+  // One side panel at a time: opening a place or a day folds the list away, and closing it brings the list back.
+  const evidence=inspectorOpen&&pane!=='attention';
+  return {compact,attention:!attentionCollapsed&&!evidence&&(!focused||pane==='attention'),evidence,map:true};
 }
 
 interface LayoutOptions {
@@ -21,9 +24,9 @@ interface LayoutOptions {
 
 export function createCommandLayout({get=id=>document.getElementById(id)!,viewport=()=>({width:innerWidth,height:innerHeight}),resize,onPane}: LayoutOptions){
   // The list is one tap away (map tools or the alert count); the map opens clear.
-  let pane='map',inspectorOpen=false,attentionCollapsed=true;
+  let pane='map',inspectorOpen=false,attentionCollapsed=true,focused=false;
   function refresh(){
-    const size=viewport(),p=layoutPresentation({...size,pane,inspectorOpen,attentionCollapsed});
+    const size=viewport(),p=layoutPresentation({...size,pane,inspectorOpen,attentionCollapsed,focused});
     get('attention-shell').hidden=!p.attention;
     get('evidence').hidden=!p.evidence;
     get('map-panel').hidden=!p.map;
@@ -44,8 +47,9 @@ export function createCommandLayout({get=id=>document.getElementById(id)!,viewpo
       else if(!open&&wasOpen&&pane==='details')choosePane('map');
       else refresh();
     },
+    focus(on:boolean){if(on!==focused){focused=on;refresh();}},
     toggleAttention(){
-      const p=layoutPresentation({...viewport(),pane,inspectorOpen,attentionCollapsed});
+      const p=layoutPresentation({...viewport(),pane,inspectorOpen,attentionCollapsed,focused});
       attentionCollapsed=p.attention;
       choosePane(p.attention?(inspectorOpen?'details':'map'):'attention');
     },

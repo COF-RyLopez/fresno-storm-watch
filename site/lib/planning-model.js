@@ -7,7 +7,7 @@ import {poolBackup,telemetryGauge} from './pine-flat-telemetry.js';
 /** @param {object} areaConfig @param {object[]} gauges @param {object[]} reservoirs @returns {object[]} Validate associations before any source queries. */
 export function planningPoints(areaConfig,gauges,reservoirs){
   const all=new Map([...gauges,...reservoirs].map(s=>[s.id,s]));
-  if(areaConfig?.version!==1||areaConfig.qpfPeriod?.id!==9||areaConfig.qpfPeriod?.hours!==72||!Array.isArray(areaConfig.areas)||areaConfig.areas.length!==8||new Set(areaConfig.areas.map(a=>a.id)).size!==8)throw new Error('River-area configuration is invalid.');
+  if(areaConfig?.version!==1||areaConfig.qpfPeriod?.id!==9||areaConfig.qpfPeriod?.hours!==72||!Array.isArray(areaConfig.areas)||areaConfig.areas.length!==9||new Set(areaConfig.areas.map(a=>a.id)).size!==9)throw new Error('River-area configuration is invalid.');
   const ids=new Set();
   for(const area of areaConfig.areas){
     if(!area.name||!area.note||!Array.isArray(area.gauges)||!Array.isArray(area.releases)||!area.rainPoints?.length)throw new Error('River-area evidence contract is incomplete.');
@@ -109,7 +109,7 @@ export function evaluateAreas(input,now=Date.now()){
     const gaps=[];
     if(!gauges.length)gaps.push('No downstream gauge connected');
     if(area.id==='kings-lower'&&gauges.some(g=>g.id==='PFQC1'))gaps.push('Near-dam stage only; farther-downstream coverage and travel times unverified');
-    for(const g of gauges)if(!g.assessment.current||!g.assessment.forecastUsable)gaps.push(`${g.id}: ${!g.assessment.current?'observation unavailable/old':'forecast unavailable/old'}`);
+    for(const g of gauges)if((!g.assessment.current&&!g.assessment.forecastOnly)||!g.assessment.forecastUsable)gaps.push(`${g.id}: ${!g.assessment.current&&!g.assessment.forecastOnly?'observation unavailable/old':'forecast unavailable/old'}`);
     if(rainfall.gaps)gaps.push(`${rainfall.gaps}/${rainfall.samples.length} rainfall sample amounts unknown`);
     for(const r of [...releases,...pools])if(!r.current||r.delta===null)gaps.push(`${r.station} ${r.label}: ${r.reason}`);
     for(const s of schedules){if(!s.current)gaps.push(`${s.station} release notices: ${s.reason}`);else if(s.pending.length)gaps.push(`${s.station}: ${s.pending.length} release notice(s) need verification`);}

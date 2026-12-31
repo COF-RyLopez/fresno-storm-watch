@@ -26,7 +26,7 @@ export function stormAhead(concerns,now=Date.now()){
  const wind=rankAlerts(concerns.filter(c=>c.kind==='alert'&&WIND.test(c.name)&&!(c.alertTiming?.end<=now)),now)[0];
  return {active,start,end,open:alerts[0].id,names:[...new Set(alerts.map(c=>c.name))],
   title:active?'Storm alerts in effect':'Storm ahead',
-  when:active?end===null?'':`until ${at(end,now)}`:`${at(start,now)}${end===null?', no end time given':` to ${at(end,now)}`}`,
+  when:active?end===null?'':`until ${at(end,now)}`:`${at(start,now).replace(/^(?=\d)/,'Today ')}${end===null?', no end time given':` to ${at(end,now)}`}`,
   wind:wind?`${wind.name}${alertStage(wind,now)==='inbound'?` from ${at(wind.alertTiming.start,now)}`:''}`:null};
 }
 
@@ -63,13 +63,16 @@ export function floodLine(outlook){
  if(!days.length)return `Flash flood outlook: ${gap||'no area marked in the county, next 5 days'}`;
  return `Flash flood outlook: ${days.map(d=>`${d.day} ${d.level.toLowerCase()}`).join(', ')}${gap?` (${gap})`:''}`;
 }
-/** One short line for the map: the highest day. Every day, and the ones that failed, are listed beside the key messages. */
+/** One short line for the map: the highest days, with the outlook's own chance. Every day, and the ones that failed, are listed beside the key messages. */
 export function floodPeak(outlook){
  if(!outlook)return '';
  const {days,missing}=outlook,gap=missing?` (${missing} of 5 days not checked)`:'';
  if(!days.length)return missing?'Flash flood outlook could not be fully checked':'';
- const top=days.reduce((a,b)=>b.rank>a.rank?b:a);
- return `Flash flood risk: ${top.level.toLowerCase()} ${top.day}${gap}`;
+ const rank=Math.max(...days.map(d=>d.rank)),top=days.filter(d=>d.rank===rank),names=top.map(d=>d.day);
+ // Days that share the highest level are all named: "Wed to Fri" only when none is skipped.
+ const run=top.length>2&&top.every((d,i)=>!i||d.start-top[i-1].start<=25*HOUR);
+ const when=run?`${names[0]} to ${names.at(-1)}`:names.length>1?`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`:names[0];
+ return `Flash flood risk ${when}: ${top[0].level.toLowerCase()}, ${top[0].chance.replace(/^at least (\d+%)$/,'$1 or more')} in places${gap}`;
 }
 /** Slight or higher is worth a line of its own when no storm alert is out yet. */
 export const floodNotable=outlook=>!!outlook?.days.some(d=>d.rank>=1);

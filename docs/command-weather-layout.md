@@ -5,13 +5,108 @@
 Ryan: Command "is still really text heavy and it feels visually overwhelming", then, of two mockups, "I like that calmed down redesign in the dark mode. We can add some of the other elements slowly or as closed panels that we can open as we build this out". Where a later section disagrees with this one, this one is current.
 
 - **Map first.** The flat dark standard map is the default on every device and frames the whole county. The 3D scene is in the Views menu (`?renderer=three`). Tilt map brings the terrain back. Burn perimeters start off (Map key).
-- **One headline**, as text on the map: the storm's title, its dates and the highest flash flood day. Key messages opens the forecaster's words and the outlook for every day. A selected place takes the headline's spot.
+- **One headline**, on the map or in a band above it on a phone: the storm's title, its dates, where and when it is heaviest, and the highest flash flood days with the outlook's own chance. Key messages opens the forecaster's words and the outlook for every day. A selected place takes the headline's spot.
 - **One dock below the map.** Layers are one word each; the answer to each question stays in the button for screen readers and its tooltip. The 7-day table is the last item.
 - **One timeline.** Each day has one number and a bar for each six hours, for the layer on the map (rain when the layer has no week of its own). A day's bars are the place with the most that day, so they add up to its number. The lit bar is the time on the map; the orange line is the span of the storm alerts; faded bars are past the end of the forecast maps. A tap or drag on the bars moves the map; a faded bar or the day itself opens What to look for. A day with a hole in its forecast shows a dash and no bars. The layer's own slider stays for the keyboard; radar and clouds keep a visible one.
 - **Opening layer.** When at least 0.05 in of rain falls in some six hours the maps reach, rain opens by itself, held still at the heaviest six hours. It never opens over something the person chose.
 - **Closed until asked for:** the Needs attention list (alert count in the header, or the list tool), the Explore list inside it, Details, the Map key, and the incident strip when no incident is chosen.
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
+
+## Header clock (2026-12-30)
+
+Ryan asked whether EOCs run a military-time clock, then said yes to one in the header.
+
+- **24-hour Fresno time with seconds, the zone and the date**, whatever time zone the device is set to. PST and PDT change by themselves. It reads the device's own clock, so a device set wrong shows the wrong time.
+- **No Zulu**, to keep the header calm. Forecast and alert times still use AM and PM; changing those is a separate choice.
+- **On an upright phone** it is a thin line under the header buttons, because that row is full. It hides with the header while one alert is open.
+
+## One side panel at a time (2026-12-30)
+
+Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly", then chose this layout from two pictures. Where a later section says an open day covers the map's corner, this one is current.
+
+- **One panel.** On a computer of any width, opening an alert, a place or a day folds the Needs attention list away. Closing it brings the list back if it was open. The list button swaps them at any time.
+- **A day opens in the side panel**, with the days before and after one tap away. Opening an alert, Weather details or the Map key replaces it. A tap on the map for a reading keeps the day behind a Back button. On a phone the day stays under the map, with the same content.
+- **Key facts first.** An alert opens with NWS's own first sentence (the second too when the first says little and has no number), when it is in effect, where in Fresno County, any damage threat NWS set, and travel when NWS's impacts give it. A day opens with snow, rain, gusts, flash flood level and thunder.
+- **The panel's title is the name of what was tapped** ("Blizzard Warning"), said once. It used to say "Selected place", which meant nothing to a reader and was wrong for an alert. Return to map shows on phones only, because on a computer the map is already beside the panel.
+- **An alert keeps an outline.** NWS sends most alerts without a shape, and the shape comes from a separate NOAA map service that is sometimes late or silent. Until it arrives the map draws the stored forecast zones the alert names (`site/data/nws-zones.json`, made by `scripts/build-nws-zones.mjs`), and the map and Details say these are whole zones that the alert may only partly cover. The live outline always wins. County, polygon and fire weather alerts never get a stored outline.
+- **The rest is folded, not removed:** Full NWS text (the whole message), Affected places and instructions, Roads named by NWS, Next review, Nearby concerns, Sources and limits; for a day, its alerts and More about this day. Sections the reader opened stay open when the data refreshes.
+- **Never folded:** a failed alert or outlook check, a missing alert outline, and a rain amount that is not available for the whole day. The wind note stays beside the gusts, because the forecast grid can show less than the alert.
+
+## A narrow map (2026-12-29)
+
+When a panel leaves the map about 720 px or less on a computer:
+
+- **Nothing overlaps or is cut off.** Layer names wrap to a second line, and the colour key sits under Play and the time.
+- **An alert's Details** does not repeat its own name under the title.
+
+## Smooth playback (2026-12-29)
+
+Ryan: the weather animations are "really clunky looking" and do not feel "very smooth like other weather apps make it look". Each time used to hold for 1.8 seconds and then fade to the next, the wind was drawn as 4 mile squares, and the place labels changed from one time to the next.
+
+- **Play has no stops**, flat or tilted: rain and snow take 1.3 seconds per six hours, wind 0.7 seconds an hour, radar 0.45 seconds a scan, clouds 1.4 seconds an hour. It still ends at the last published time and never loops.
+- **Rain, wind and snow slide.** Each class edge moves from where one forecast has it to where the next one does (`site/lib/weather-field.js`, drawn by `weather-glide-layer.js`). On a published time the rain and snow edges are the published ones, apart from thinning the picture to half its pixels. Wind edges are smoothed between neighbouring grid cells. Classes and colours are unchanged; their edges are slightly soft.
+- **Radar only fades** from one scan to the next. Those are observations, so no echo is moved or invented between them.
+- **Words and numbers always belong to a published time.** The time, the lit bar and the numbers on places change together, halfway between two times. In between, the colour under a number can differ from it. No in-between amount is ever written. Clouds name both hours while they blend.
+- **Pause lands on a published time**, within about a quarter of a second.
+- **Labels hold still.** While playing, places already labelled keep their spot; paused, the highest number wins again where two would overlap.
+- **Tilted too (2026-12-30).** Ryan: "they seem jumpy still". The tilted map used to fall back to stepping pictures of square cells. Now MapLibre lays the same gliding picture over the terrain (`renderToTerrainTile` in `weather-glide-layer.js`).
+- **The ground is not repainted for a number.** MapLibre repainted all land, roads and water each time the place numbers changed, a hitch on every step, flat or tilted. `site/lib/weather-ground.js` stops that and keeps the weather's picture apart from the ground's, so only the weather is redrawn. It uses parts of MapLibre that are not public; a test checks they still exist after an upgrade.
+- **Still steps:** the 3D scene, a device whose graphics cannot draw the gliding picture, and anyone who asked their device for reduced motion.
+- **Not measured:** frame rate on a real phone. The checks ran on software graphics.
+
+## Weather over the ocean (2026-12-30)
+
+Ryan: radar and other layers "might be clipping what is over the pacific ocean which kinda blindsides our observation of what is coming". The data was there; the map hid it.
+
+- **Ocean and lakes go under the weather.** The basemap paints its filled water after its first river lines, and weather was placed under the first line. From zoom 4 in, the ocean covered radar, rain, wind and satellite clouds, and lakes punched holes in them. `aboveWater` in `site/lib/weather-ground.js` finds the right place; a test reads the published basemap.
+- **The wide view's sea shading is always the lowest.** It could land on top of the weather when it loaded first, and dimmed storms offshore.
+- **Satellite clouds reach from west of Hawaii to the Rockies** (160 to 106 W). They used to stop about 125 miles off San Francisco. They stay off until asked for: Clouds, in Weather details, while radar is open.
+- **Still ends near the coast:** radar itself (the coast's radars do not see far out), and the 3D forecast clouds, which cover central California only.
+
+## The weather under the cursor (2026-12-31)
+
+Ryan asked for a hover on the weather layers, "another way of seeing what's in the legend, but as they cursor over the map".
+
+- **Point at the map** and a small box gives the open layer's value there, its colour, the forecast time and the source. The same colour is outlined in the key. On a phone, a tap on open ground does the same. It works on the standard map, the 3D map and the wide view.
+- **It reads what is drawn** (`site/lib/weather-readout.js`): the painted class for rain, snow, snowpack, ground and radar; the model cell for gusts; the column overhead for clouds. So it cannot disagree with the picture. In the wide view it names GFS where GFS is what shows.
+- **A clear spot is never called dry or zero.** It says that nothing is mapped, and what that can mean (under 0.01 in, no data, no radar coverage).
+- **It belongs to a published time**, like the numbers on places. While a forecast plays, a resting cursor answers again at each time.
+- **Places first.** A gauge, road, camera or named place keeps its own box. An open alert or area covers the ground, so there the weather comes first and its name last; a click still opens it.
+- **Creeks and Rivers** keep the boxes they had. The NWS backup for gusts has values at nine places only, so open ground gives none.
+
+## Creeks (2026-12-29)
+
+Watersheds colored by the rain headed for them, with their names, creek lines and level cards, second in the layer row. Rules: [creeks-layer.md](creeks-layer.md).
+
+- **It steps in** to the six creeks when it opens, because their names do not fit in the county view. It stays put when a place is open.
+- **No timeline.** The colors are 3-day totals, so the strip gives only the time they run to.
+
+## Rivers (2026-12-30)
+
+How full the two lakes are, what they release, and the level of the rivers below them, third in the layer row. A tap opens the few numbers that matter, with everything else behind closed titles. Rules: [rivers-layer.md](rivers-layer.md).
+
+## The whole answer in the headline (2026-12-29)
+
+From the research into faster storm screens: a risk word alone is easy to misread, and a closed panel should say what is in it.
+
+- **Where and when** (`site/lib/storm-peak.js`): "Most rain Wed near Hume Lake, heaviest 10 AM to 4 PM". The place with the most on the heaviest day of the storm's alerts, from the Week ahead table's 12 places on the NWS Hanford grid. Snow is named instead when the alerts are only about snow, and gusts when they are only about wind. Key messages gives the amount, the issue time and the caution that other places can get more.
+- **Ties** at the precision shown are all named ("Auberry and Hume Lake", "3 places"). Hours that differ or are apart are left out, never picked between.
+- **Gaps** are counted in the line: "(1 of 12 places not checked)", "(Fri not forecast yet)". With no forecast, or one over 24 hours old, it says the place and hours are not available.
+- **Rain and snow:** a place with new snow that day counts only the rain in its snow-free hours, because forecast amounts include melted snow. So its rain can be higher than shown, never lower.
+- **Flash flood chance:** the outlook's own number, "40% or more in places". It is the chance of rain above flash flood guidance within 25 miles of a point, not the chance of a flood at one place. Days that share the highest level are all named.
+- **The alert count names the most serious alert:** "9 alerts · Blizzard Warning". Immediate threats to life first, then warnings, watches and advisories, each in the order NWS uses for its own hazard map (weather.gov/help-map). The list itself keeps its order. When alerts are old or could not be read, no alert is named.
+
+- **Room of its own:** from Ryan's iPhone recording, map labels ran into the words and white cloud hid them. On an upright phone the headline is a band above the map; elsewhere it has a dark backing. While the map still shows the whole county, it is framed again when its height changes.
+- **Checking is not failing:** until the NWS alert check ends, the headline says "Checking storm alerts" and other sources' errors wait. A check that fails still says so.
+
+## An alert opens its own weather (2026-12-29)
+
+Ryan: "when I clicked the alerts buttons I'd expect that the correct weather layer would also launch". Tapping an alert, in the list, a day or the headline, opens the layer that shows it and plays it (`advisoryForecastMode` in `site/lib/command-model.js`).
+
+- **Rain:** flood watches, warnings, advisories and statements. **Radar:** flash flood, severe thunderstorm and tornado warnings, and thunderstorm and tornado watches. **Wind:** wind, dust, red flag and fire weather alerts. **Snow:** blizzard, avalanche and snow alerts, and winter storm alerts whose text mentions snow. **Clouds:** fog advisories (HRRR can miss shallow valley fog).
+- Heat, cold, freeze, ice and air quality alerts have no layer. A message says so. A layer the person chose stays; one opened by the previous alert closes.
+- The alert count in the header opens the list, because it covers several alerts at once.
 
 ## Question cards (2026-12-23)
 
@@ -59,7 +154,7 @@ Ryan's third iPhone recording had no words, so these are read from the screen.
 - Open **Weather details** for issue/model times, source, method and coverage. It uses the same Details pane as selected-place evidence.
 - Open **Map key** for reference layers, gauge status colors, explanations and gauge readings. The list scrolls in the pane, not over the map.
 - Hover for a short map preview; tap/click a gauge or other dated readout for its complete information in Details. Cloud-top inspection uses the same path when enabled. Preview placement is constrained to the map viewport and avoids map controls.
-- **Place**, **Weather** and **Map key** organize one inspector. Closing the pane preserves the location and camera. **Return to map** and the phone's **Attention / Map / Details** controls preserve the selected forecast frame.
+- **Details**, **Weather** and **Map key** organize one inspector. Closing the pane preserves the location and camera. **Return to map** and the phone's **Attention / Map / Details** controls preserve the selected forecast frame.
 
 The interface switches to its compact layout on narrow screens or screens no taller than 520 pixels. Short landscape views use a two-column weather strip and horizontal zoom controls. All standard weather and map action buttons retain 44-pixel targets. Observation/forecast distinctions, fixed publisher colors, missing-data notices and source time qualifications stay intact.
 
@@ -115,3 +210,16 @@ Ryan asked for "cards that kind of read like ... a weather app for each day", wh
 - **An open day is never a dead end:** All days goes back, and the previous and next days have their own buttons. On a phone the open day is one step in the browser's history, so the phone's own Back closes it too, and Back from one of its alerts returns to it.
 - **Check phones at about 395×667, not only 390×844:** a phone browser's own bars take the rest. At that height the map tools sit in a row and the storm headline steps aside while a forecast is open.
 - A place without the whole day's forecast is left out of that day; when none has it, the card says the amount is not available.
+
+## One alert at a time (2026-12-30)
+
+Ryan, after an alert email landed on the crowded county map: "the views and intent and as simple of alerts as possible without cluttering the map, but driving the focus to what we're calling out". Ryan chose this from a mockup.
+
+- **What opens this way**: every NWS alert and every area to watch, from a tap, the list or a link. Other places keep their panel.
+- **The map** (`spotlight` in `site/lib/watch-terrain-map.js`): looks straight down, frames the place in the room its card leaves, darkens everything outside its outline and hides gauges, dams, other areas and weather. Zones that touch are joined first (`command/src/spotlight-shape.ts`), because cutting them out one by one tears the dark part open.
+- **The card** (`site/lib/focus-card.js`, `command/src/focus-view.ts`): name, whose words they are (Our estimate, NWS forecast, NWS warning), when, and what is in the way. On a burn scar the days are the NWS rating for all hazards in the region, and the card says so; our own estimate by day is under More.
+- **Never hidden behind a button**: a missing or approximate outline, a rating that could not be read, rain that could not be checked.
+- **Weather**: an alert's forecast opens from its card, inside the lit outline. The county map's layer waits meanwhile and comes back at the same time.
+- **Ways out**: Whole county, Next, and the browser's own Back. More opens Details; closing it returns to the card. When an alert ends while it is open, Command says so and shows the county.
+- **On a phone** the map and card take the whole screen. The 3D map gets the card but not the dark surroundings.
+- **What changed** since the last look is one orange bar in the headline, a mark on the place's name and old and new numbers on its card: [forecast-changes.md](forecast-changes.md).

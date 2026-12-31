@@ -1,4 +1,4 @@
-/** Reference tools moved from Classic Storm Watch into Command: county sandbag sites, Caltrans river-area cameras and
+/** Reference tools moved from Classic Storm Watch into Command: county sandbag sites and
  * FEMA flood zones. Each stays reference context (group 3, never "needs attention" on its own) and keeps the
  * qualifications Classic showed: sandbag status is not stock, a camera catalog time is not an image time, and a FEMA
  * zone is a planning map, not a flood forecast. Renderer-neutral: features are plain GeoJSON for either map. */
@@ -15,10 +15,11 @@ import { validateQuestions, questionsFor, questionOwner, QUESTION_KINDS, COUNTY 
 import { WAZE_NOTE, WAZE_MAX_AGE, validateWazeSnapshot, wazeReports, wazeTraffic } from './waze-model.js';
 import { fresh } from './source-health-model.js';
 import { CALLS_NOTE, CALL_CATEGORIES, CALL_COLORS, CALL_GREY, CHP_MAX_AGE, CHP_PAGE, FIRE_DASHBOARD, FIRE_MAX_AGE, callRows, validateCallsSnapshot } from './calls-model.js';
-import { CAMERA_FEED, normalizeCameras, cameraAvailability, cameraImageFreshness, cameraMediaUrl } from './camera-model.js';
+import { SENSOR_DASHBOARD, SENSOR_MAP_AGE, SENSOR_NOTE, ageText, levelText, sensorCheckFresh, sensorRows, validateCreekSensors } from './creek-sensor-model.js';
 
-export { CAMERA_FEED, cameraImageFreshness, cameraMediaUrl };
+export { CAMERA_FEED } from './camera-model.js';
 export { createCameraVideo } from './camera-video.js';
+export { cameraConcerns, loadRidgeCameras } from './live-cameras.js';
 
 const when = ms => Number.isFinite(ms) && ms > 0
   ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }).format(ms)
@@ -64,42 +65,6 @@ export function sandbagConcerns(snapshot, now = Date.now()) {
       `Prepared collection ${when(health.checked)}${d.appSubtitle ? ' · county app: ' + d.appSubtitle : ''}.`,
       'Gold points: marked active. Muted points: status unknown. Inactive and address-only sites are listed in search, not drawn here.',
       ...(d.error ? ['Latest collection failed: ' + d.error] : [])] }, ...rows];
-}
-
-// ---------- Caltrans river-area cameras ----------
-export const CAMERA_STALE_MS = 10 * 60000;
-
-/** @param {{cameras:object[], coverageGaps?:string}} watchlist camera-watchlist.json @param {object|null} catalog Caltrans D6 catalog
- * @param {string|null} feedError @param {number} [now] @returns {import("../../command/src/contracts.ts").Concern[]} */
-export function cameraConcerns(watchlist, catalog, feedError = null, now = Date.now()) {
-  if (!Array.isArray(watchlist?.cameras)) throw Error('Camera watchlist has an unexpected format.');
-  const cameras = catalog ? normalizeCameras(catalog, watchlist.cameras, catalog.checkedAt ?? now)
-    : watchlist.cameras.map(s => ({ ...s, checked: null, inService: null, error: feedError || 'Waiting for the Caltrans catalog' }));
-  const common = { kind: 'camera', group: 3, review: false, evidence: [],
-    nextAction: 'Open the still image and read its on-image timestamp. River visibility from this camera is unverified.' };
-  const rows = cameras.map(c => {
-    const a = cameraAvailability(c, feedError, now, CAMERA_STALE_MS), review = !!c.imageReview?.needsReview;
-    const usable = a.usable && !review;
-    return { ...common, id: c.id, name: `${c.name} camera`,
-      change: !a.usable ? a.label : review ? 'Image placeholder at last visual check' : 'Still image and video on demand',
-      time: c.checked, timeLabel: 'Catalog checked (not the image time)',
-      quality: `${c.corridor} · ${c.scopeRole} · ${a.reason || 'river visibility unverified'}`,
-      features: [point(c.id, c.longitude, c.latitude, { name: c.name, kind: 'camera', color: usable ? '#8fd3ff' : '#aab5bf',
-        hoverText: `${c.name} · Caltrans camera\n${a.label}` })],
-      details: [`Publisher county: ${c.county}. ${c.note}`,
-        ...(review ? [`Visual check ${c.imageReview.checked}: publisher image showed “Temporarily Unavailable.” A new file time does not prove recovery.`] : []),
-        c.imageIntervalMs ? `Publisher image interval: ${c.imageIntervalMs / 60000} min.` : 'Publisher image interval not supplied.',
-        `Catalog record changed ${when(c.recordChanged)}. This is not the image time.`],
-      links: [...(c.imageUrl ? [{ label: 'Caltrans still image', url: c.imageUrl }] : []),
-        { label: 'Caltrans camera documentation', url: watchlist.documentationUrl || 'https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm' }],
-      camera: { imageUrl: a.usable ? c.imageUrl : null, videoUrl: a.usable ? c.videoUrl : null, usable, intervalMs: c.imageIntervalMs, gaugeId: c.gaugeId || null } };
-  });
-  const usable = rows.filter(r => r.camera.usable).length;
-  return [{ ...common, id: 'cameras', name: 'Caltrans river-area cameras', time: catalog ? (catalog.checkedAt ?? now) : null,
-    timeLabel: 'Catalog checked', change: catalog ? `${usable} of ${rows.length} cameras usable now` : feedError ? 'Catalog check failed' : 'Checking the Caltrans catalog',
-    quality: feedError ? `Catalog check failed · ${feedError}` : 'Highway cameras near river crossings · fields of view not verified as river views',
-    features: rows.flatMap(r => r.features),
-    details: [watchlist.selection, watchlist.coverageGaps].filter(Boolean), links: [{ label: 'Caltrans District 6 camera catalog', url: CAMERA_FEED }] }, ...rows];
 }
 
 // ---------- FEMA flood zones ----------
@@ -546,4 +511,52 @@ export function callConcerns(snapshot, { error = null, now = Date.now() } = {}) 
       ...(d.sources.fire.possiblyTruncated ? ['The Fresno Fire query hit its record limit; older calls may be missing.'] : []),
       'Colours: blue flooding · green trees & debris · yellow wires & power · red water rescue · orange road closed · slate weather. Grey when a source check is overdue. New CHP calls pulse on the 3D map.',
       CALL_COVERAGE, CALLS_NOTE] }, ...out];
+}
+
+// ---------- County creek and canal level sensors (ToltHawk) ----------
+export const SENSORS_FILE = 'creek-sensors-latest.json';
+const SENSOR_LINKS = [{ label: 'County sensor dashboard (ToltHawk)', url: SENSOR_DASHBOARD }];
+
+/** The County's own water-level sensors as Command records. A current reading at a confirmed County alert level asks for review; old
+ * readings never do. A site silent for a week leaves the map but keeps its record, so it is never mistaken for low water.
+ * @param {object|null} snapshot creek-sensors-latest.json @param {{error?: string|null, now?: number}} [options]
+ * @returns {import("../../command/src/contracts.ts").Concern[]} */
+export function creekSensorConcerns(snapshot, { error = null, now = Date.now() } = {}) {
+  const base = { kind: 'sensor', group: 3, evidence: [], links: SENSOR_LINKS, features: [] };
+  if (!snapshot) return [{ ...base, id: 'creek-sensors', name: 'County creek sensors', review: false, time: null, timeLabel: 'Feed',
+    change: error || 'Sensor readings not collected yet', quality: 'No readings loaded; nothing is assumed about creek levels',
+    nextAction: 'Use the County sensor dashboard.', details: [SENSOR_NOTE] }];
+  const d = validateCreekSensors(snapshot, now), all = sensorRows(d, now), overdue = !sensorCheckFresh(d, now);
+  const sourceState = error || d.error ? 'Last check failed; earlier readings kept' : overdue ? 'Sensor check overdue' : null;
+  const layerUpdated = Date.parse(d.layerUpdated ?? '');
+  const out = all.map(({ site, points, display, mapped }) => {
+    const id = 'sensor:' + site.id, over = display.current && ['action', 'minor'].includes(display.status);
+    const quality = [display.time === null ? 'No reading' : display.current ? 'Automatic reading' : 'Old reading', sourceState].filter(Boolean).join(' · ');
+    return { ...base, id, name: site.name, review: over, ...(over ? { group: 1 } : {}), time: display.time, timeLabel: 'Last reading',
+      change: over ? `${display.mapLabel} · ${display.label}` : display.current ? `${display.mapLabel}${site.shared ? '' : ` · County alert at ${site.levels[0]} ft`}` : display.time === null ? 'Not reporting' : `Not current · last ${display.mapLabel}`,
+      quality,
+      nextAction: over ? 'Check the crossing with road crews or a camera, then compare nearby rain and gauges.'
+        : display.current ? 'Watch the trend against the County alert levels.' : 'Do not use this level. Check the sensor with whoever maintains it.',
+      features: mapped ? [point(id, site.lon, site.lat, { name: site.name, kind: 'gauge', color: display.color, gaugeDisplay: display,
+        gaugeLabel: display.shortName, readout: display.readout, hoverText: display.hoverText })] : [],
+      ...(mapped ? {} : { mapGap: 'No reading in the last 7 days, so it is not drawn on the map.' }),
+      evidence: display.time === null ? [] : [{ label: site.name, value: display.value, units: 'ft', time: display.time,
+        quality: display.current ? 'Observed' : 'Old / unavailable observation', source: SENSOR_DASHBOARD,
+        points: points.map(([time, value]) => ({ time, value })) }],
+      details: [
+        `County alert levels: ${levelText(site)}.${site.shared ? ' Many County sites share these numbers, so they may be defaults. They do not color this gauge until someone confirms them.' : ''}`,
+        SENSOR_NOTE] };
+  });
+  const current = all.filter(r => r.display.current).length, alerting = out.filter(r => r.review).length, mapped = all.filter(r => r.mapped).length;
+  const checked = Date.parse(d.checkedAt ?? ''), newest = Math.max(...all.map(r => r.display.time ?? -Infinity));
+  const stopped = d.via === 'layer' && Number.isFinite(layerUpdated) && now - layerUpdated > SENSOR_MAP_AGE;
+  return [{ ...base, id: 'creek-sensors', name: 'County creek sensors', review: false,
+    change: stopped ? `Waiting for ToltHawk: its map layer last updated ${when(layerUpdated)}`
+      : [`${current} of ${all.length} reporting`, alerting ? `${alerting} at a County alert level` : null, sourceState?.toLowerCase()].filter(Boolean).join(' · '),
+    time: Number.isFinite(checked) ? checked : null, timeLabel: 'Sensors checked', quality: sourceState || (stopped ? 'No current readings' : 'Automatic readings'),
+    nextAction: mapped ? 'Open any sensor for its trend and alert levels.' : 'Use the County sensor dashboard until readings return here.',
+    features: out.flatMap(r => r.features),
+    details: [Number.isFinite(newest) ? `Newest reading ${when(newest)} (${ageText(now - newest)}).` : 'No readings held.',
+      ...(d.apiError ? ['The direct ToltHawk connection failed at the last check, so the public map layer was tried instead.'] : []),
+      ...all.map(r => `${r.site.name}: ${r.display.mapLabel}`), SENSOR_NOTE] }, ...out];
 }

@@ -1,7 +1,9 @@
+/** Every layer from the bottom up. A style copy leaves out layers drawn by our own code, such as a gliding picture. */
+export const layerIds=map=>map.getLayersOrder?.()??map.getStyle().layers.map(l=>l.id);
 /** Keep GOES imagery below both radar slots regardless of arrival order. */
 export function weatherLayerBefore(map,id,reference){
  return id==='watch-goes-clouds'
-  ?map.getStyle().layers.find(l=>/^watch-regional-radar-[01]$/.test(l.id))?.id??reference
+  ?layerIds(map).find(id=>/^watch-regional-radar-(?:[01]|glide)$/.test(id))??reference
   :reference;
 }
 

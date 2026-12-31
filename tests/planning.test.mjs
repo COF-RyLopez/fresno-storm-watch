@@ -13,8 +13,8 @@ const lower=rows=>rows.find(r=>r.area.id==='san-joaquin-lower');
 const cycle={issue:Date.parse('2026-10-17T21:00:00Z'),start:Date.parse('2026-10-18T00:00:00Z'),end:Date.parse('2026-10-21T00:00:00Z'),hours:72,product:'QPF72hr'};
 const feature=qpf=>({attributes:{qpf,units:'Inches',product:'QPF72hr',issue_time:'2026-10-17 21:00:00',start_time:'2026-10-18 00:00:00',end_time:'2026-10-21 00:00:00'}});
 
-test('fixed eight-area inventory uses all eleven gauges and two dam sampling points',()=>{
-  assert.equal(points.length,13);assert.equal(new Set(areas.areas.flatMap(a=>a.gauges)).size,11);
+test('fixed nine-area inventory uses all fourteen gauges and two dam sampling points',()=>{
+  assert.equal(points.length,16);assert.equal(new Set(areas.areas.flatMap(a=>a.gauges)).size,14);
   assert.equal(areas.areas.find(a=>a.id==='kings-lower').gauges.length,0);
   assert.equal(areas.areas.find(a=>a.id==='kings-upper').releases.length,0);
   const bad=structuredClone(areas);bad.areas[0].releases[0].metric='outflow';
@@ -55,7 +55,7 @@ test('current gauge rise remains reviewable when rainfall fails',()=>{
   assert.equal(r.review,true);assert.equal(r.rainfall.maximum,null);assert.equal(r.status,'River change — review');
 });
 test('expired rainfall and stale browser checks invalidate point amounts',()=>{
-  for(const change of [x=>x.rain.cycle.end=now-1,x=>x.rain.checked=now-8*60000,x=>x.rain.cycle.issue=now-25*HOUR]){
+  for(const change of [x=>x.rain.cycle.end=now-1,x=>x.rain.checked=now-23*60000,x=>x.rain.cycle.issue=now-25*HOUR]){
     const x=input('baseline');x.rain.points.MIL.value=1;change(x);assert.equal(lower(evaluateAreas(x,now)).rainfall.maximum,null);
   }
 });
@@ -66,7 +66,7 @@ test('missing newer release record blocks increase while retaining dated last va
   assert.equal(r.increasing,false);assert.equal(r.sample.value,600);assert.match(r.reason,/missing/);
 });
 test('release comparisons reject gaps, identity changes and failed collection',()=>{
-  for(const mutate of [x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).value=null,x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).time-=24*HOUR,x=>x.reservoirs.snapshot.stations[0].metrics.release.sensor=23,x=>x.reservoirs.error='failed',x=>x.reservoirs.checked=now-8*60000]){
+  for(const mutate of [x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).value=null,x=>x.reservoirs.snapshot.stations[0].metrics.release.samples.at(-2).time-=24*HOUR,x=>x.reservoirs.snapshot.stations[0].metrics.release.sensor=23,x=>x.reservoirs.error='failed',x=>x.reservoirs.checked=now-23*60000]){
     const x=input();mutate(x);const r=releaseEvidence({...x.reservoirs,config:CONFIG.environment},{station:'MIL',metric:'release'},now);assert.equal(r.increasing,false);assert.equal(r.delta,null);
   }
 });
@@ -91,6 +91,6 @@ test('point collector bounds concurrency, uses explicit CRS, and isolates one fa
     if(point&&JSON.parse(point).x===points[0].longitude)return {ok:false,status:503};
     return {ok:true,json:async()=>({features:[feature(0.5)]})};
   };
-  const data=await fetchPlanningRain(points,fetcher,()=>now);assert.ok(max<=3);assert.equal(calls.length,14);assert.equal(Object.keys(data.points).length,13);assert.equal(data.points[points[0].id].value,null);
+  const data=await fetchPlanningRain(points,fetcher,()=>now);assert.ok(max<=3);assert.equal(calls.length,17);assert.equal(Object.keys(data.points).length,16);assert.equal(data.points[points[0].id].value,null);
   assert.equal(calls[1].searchParams.get('inSR'),'4326');assert.equal(calls[1].searchParams.get('geometryType'),'esriGeometryPoint');assert.equal(data.cycle.hours,72);
 });

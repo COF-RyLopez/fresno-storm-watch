@@ -78,6 +78,20 @@ class SoilSaturationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             soil.flag_rain(ends, inches, [(0, now)], 60 * HOUR, county)
 
+    def test_each_day_of_a_scar_is_judged_on_its_own_ground_and_never_guessed(self):
+        noon = 12 * HOUR
+        ends = [noon + h * HOUR for h in range(6, 78, 6)]  # three days from 12 UTC
+        points = np.array([(-119.1, 36.95), (-119.14, 36.89)])
+        row, column = soil.grid_index(points[:, 0], points[:, 1])
+        inches = np.zeros((12, *SHAPE), np.float32)
+        inches[0:8] = .25                       # an inch on each of the first two days
+        inches[9, row[1], column[1]] = np.nan   # the third day is incomplete
+        dry, wet = np.zeros(SHAPE, np.int8), np.full(SHAPE, 4, np.int8)
+        half = dry.copy()
+        half[row[0], column[0]] = 3
+        days = soil.scar_days(ends, inches, [(noon, half), (noon + 24 * HOUR, wet)], noon, points)
+        self.assertEqual([(d["start"], d["share"], d["rain"]) for d in days], [("1970-01-01T12:00:00Z", .5, 1.0), ("1970-01-02T12:00:00Z", 1.0, 1.0)])
+
     def test_picture_is_the_right_way_up_and_leaves_unjudged_cells_clear(self):
         classes = np.full(SHAPE, -1, np.int8)
         row, _ = soil.grid_index(-119.6, 36.8)

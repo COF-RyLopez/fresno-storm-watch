@@ -31,6 +31,9 @@
         ><button data-view="work">Work</button
         ><button data-view="briefing">Briefing</button>
       </nav>
+      <div id="eoc-clock" class="eoc-clock" role="group" aria-label="Fresno time, 24-hour" hidden>
+        <span><b data-clock="time"></b> <span data-clock="zone"></span></span><small data-clock="date"></small>
+      </div>
       <span class="exercise-label">Exercise preview</span>
       <button id="phone-nws" class="phone-nws" type="button" data-tone="neutral" aria-controls="attention-shell">NWS · checking</button>
       <details class="account views" id="views-menu">
@@ -49,6 +52,9 @@
           <a href="../zone-population.html">Evacuation-zone population<small>Estimated residents per Sheriff zone. Read-only.</small></a>
           <a href="../reported-locations.html">Reported problem locations<small>District 1 and OES review list, printable.</small></a>
           <a href="../eoc.html">EOC workspace<small>Incident, activation and briefing records. Sign-in required.</small></a>
+          <strong>Help</strong>
+          <a href="../how-to.html">How to use Storm Watch<small>What each part does, in two pages.</small></a>
+          <a href="../how-to.html#print">Print the how-to guide<small>Always the latest version.</small></a>
         </div>
       </details>
       <details class="account">
@@ -116,6 +122,7 @@
             ><select id="concern-filter">
               <option value="all">All types</option>
               <option value="river">Rivers</option>
+              <option value="sensor">Creek sensors</option>
               <option value="road">Roads</option>
               <option value="waze">Waze reports</option>
               <option value="call">Storm calls</option>
@@ -137,14 +144,16 @@
             ><button data-place="river:kings-lower">
               Pine Flat <span>Kings River</span>
             </button>
+            <button id="explore-cities">Cities</button>
             <button id="explore-burn-scars">Burn scars &amp; rainfall</button>
             <button id="explore-flood-zones">FEMA flood zones</button>
             <button id="explore-satellite-water">Satellite-observed water &amp; 2023 replay</button>
             <button id="explore-mill-creek">Mill Creek flood areas (trial)</button>
             <button id="explore-sandbags">Sandbag sites</button>
             <button id="explore-dwr">DWR flood-fight supplies</button>
-            <button id="explore-cameras">River-area cameras</button>
+            <button id="explore-cameras">Live cameras</button>
             <button id="explore-waze">Waze reports</button>
+            <button id="explore-sensors">County creek sensors</button>
             <button id="explore-calls">Storm calls for service</button>
             <button id="explore-forecast">Forecast model differences</button>
             <button id="explore-waterways">Waterway &amp; irrigation connections</button>
@@ -187,6 +196,7 @@
             <calcite-action id="map-key-open" icon="legend" text="Map key" title="Map key and layers" aria-controls="evidence" aria-label="Open map key and layers"></calcite-action>
           </calcite-action-bar>
           </div>
+          <section id="focus-view" class="focus-view" aria-label="Open alert" hidden></section>
           </div>
           <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
           <div class="forecast-dock" id="forecast-dock">
@@ -204,6 +214,8 @@
             <select id="weather" hidden aria-hidden="true" tabindex="-1">
               <option value="off">Off</option>
               <option value="rain">Rain forecast</option>
+              <option value="creeks">Creek forecasts</option>
+              <option value="rivers">Rivers and lakes</option>
               <option value="gust">Gust forecast</option>
               <option value="radar">Observed radar</option>
               <option value="clouds">Forecast clouds</option>
@@ -237,17 +249,17 @@
               <calcite-icon icon="x" scale="s"></calcite-icon>
             </button>
           </div>
-          <div slot="content-top" class="inspector-navigation">
+          <div slot="content-top" id="inspector-navigation" class="inspector-navigation">
           <nav class="inspector-sections" aria-label="Details sections">
-            <button id="inspector-place" aria-pressed="true">Place</button>
+            <button id="inspector-place" aria-pressed="true">Details</button>
             <button id="inspector-weather" aria-pressed="false">Weather</button>
             <button id="inspector-key" aria-pressed="false">Map key</button>
           </nav>
           <button id="inspector-map" class="text-button">Return to map</button>
           </div>
           <div class="inspector-body">
+          <section id="day-inspector" hidden></section>
           <section id="place-inspector">
-            <h2 id="evidence-name">Selected place</h2>
             <div id="evidence-content"></div>
           </section>
           <section id="weather-inspector" hidden>
@@ -297,7 +309,7 @@
                 <div id="gauge-colors"></div>
                 <p>Dashed light outlines: county boundaries. Thin pale outlines: incorporated cities. Tan outlines: recent fire perimeters, not burn severity or debris-flow inundation.</p>
                 <p id="context-note"></p>
-                <p>Each gauge card shows the latest stage (ft) or flow (cfs), an arrow for the observed 3 h trend (up rising, down falling, sideways steady) and a line of the last 24 hours. Blue outline: current reading, but NWS publishes no flood stages for this gauge (true of every Fresno-area gauge today). Green outline: below published flood stages. A solid yellow, orange, red or purple card: at action, minor, moderate or major flood stage, with dashed lines on the 24 h line where those stages fall. Grey dashed card with a clock: the last reading is old. Grey dashed card “No data”: the gauge is not reporting. The 24 h line uses each station's own scale; it is not river capacity or water depth.</p>
+                <p>Each gauge card shows the latest stage (ft) or flow (cfs), an arrow for the observed 3 h trend (up rising, down falling, sideways steady) and a line of the last 24 hours. Blue outline: current reading, but NWS publishes no flood stages for this gauge (true of every Fresno-area gauge today). Green outline: below published flood stages. A solid yellow, orange, red or purple card: at action, minor, moderate or major flood stage, with dashed lines on the 24 h line where those stages fall. Blue dashed card “Forecast high”: a CNRFC forecast point with no gauge readings. Grey dashed card with a clock: the last reading is old. Grey dashed card “No data”: the gauge is not reporting. The 24 h line uses each station's own scale; it is not river capacity or water depth.</p>
               </calcite-block>
               <calcite-block collapsible heading="Station readings">
               <div id="gauge-readings"></div>
@@ -311,7 +323,7 @@
           <section id="reading-inspector" class="panel-content" hidden>
             <h2 id="reading-title" tabindex="-1">Map reading</h2>
             <p id="reading-content"></p>
-            <button id="reading-back">Back to selected place</button>
+            <button id="reading-back">Back to details</button>
           </section>
           </calcite-flow-item>
           </calcite-flow>

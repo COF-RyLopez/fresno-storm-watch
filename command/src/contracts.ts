@@ -30,7 +30,13 @@ export interface Concern {
   revision?: string;
   alertTiming?: { start: number | null; end: number | null };
   alertZones?: string[];
+  /** The NWS event number that stays the same when an alert is sent again. */
+  alertEvent?: { vtec: string[]; issued: number | null; update: boolean };
+  /** The alert's shape was drawn by NWS for this alert, not taken from its forecast zones. */
+  ownOutline?: boolean;
   alertArea?: string;
+  /** The whole NWS message, as sent. */
+  alertText?: string;
   guidance?: {
     publisher: string; issued: number | null;
     what: string; where: string; when: string; impacts: string; source: string; instruction: string;
@@ -38,20 +44,37 @@ export interface Concern {
     corridors: Array<{family:string; number:number; label:string}>;
   };
   watershed?: string;
+  /** CNRFC rain and freezing level over the basin above each creek point. */
+  basins?: Array<{ id: string; name: string; total: string; inches: number; snowLine: number | null; freezing: string; snow: string; snowText: string; heaviest: string | null;
+    days: string[]; issued: number; top: number }>;
+  /** CNRFC model runs beside the main forecast, one row per creek. */
+  ranges?: Array<{ id: string; name: string; forecast: string; high: string; runs: number; cycle: number; end: number;
+    peak: { from: number; to: number } | null; action: string | null; over: boolean; url: string }>;
   private?: boolean;
   mapGap?: string;
   memberIds?: string[];
+  /** The cities list: affected cities first. */
+  cityIds?: string[];
+  /** A city facing something the others do not. */
+  affected?: boolean;
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;
   powerRow?: any;
   networkGeometry?: any;
-  camera?: { imageUrl: string | null; videoUrl: string | null; usable: boolean; intervalMs: number | null; gaugeId: string | null };
+  /** Pictures this entry can show. */
+  cameras?: LiveCamera[];
+  /** On the "cameras" entry: the cameras to open for each creek, river, lake or burn scar. */
+  cameraPlaces?: Record<string, LiveCamera[]>;
   trigger?: { lines: string[]; features?: any[]; relatedIds?: string[]; firstCharts?: string[]; question: string };
   utilityUpdate?: {
     publisher: string; text: string; customers: number | null;
     restoration: { key: string; label: string; passed: boolean; time?: number | null };
     estimateChange?: { type: string; previous: string; current: string; detected: number };
   };
+}
+export interface LiveCamera {
+  id: string; record: string; name: string; publisher: "caltrans" | "alertcalifornia";
+  imageUrl: string | null; videoUrl: string | null; pageUrl: string | null; usable: boolean; status: string; intervalMs: number;
 }
 export interface TrendPoint { time: number; value: number | null; kind?: string }
 export interface TrendSeries { title: string; units: string; observed: TrendPoint[]; health: string; current: boolean; domain: [number, number] }
@@ -75,6 +98,12 @@ export interface FeedState {
   timeline?: any;
   counties?: any[];
   mapContext?: any;
+  /** cityOutlook() and the last city website snapshot, from site/lib/city-model.js. */
+  cities?: any;
+  cityPosts?: any;
+  burnRain?: any;
+  /** The last few days of forecasts (scripts/build-forecast-history.mjs), to tell what changed. */
+  forecastHistory?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

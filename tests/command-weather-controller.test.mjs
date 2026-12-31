@@ -131,6 +131,17 @@ test('navigation cancels an advisory lookup before it can select a product',asyn
   assert.equal(h.owner.snapshot.mode,'off');assert.deepEqual(h.notices,[]);
 });
 
+test('a tapped alert with no weather layer says so and leaves the open layer alone',async t=>{
+  const h=setup(t,async()=>({...snowNow,snowAdvisoryCandidate:()=>false}));
+  await h.owner.select('snow-now');
+  h.setSelection({id:'freeze',kind:'alert',name:'Freeze Warning'});
+  h.owner.syncAdvisory();await flush();
+  assert.deepEqual(h.notices,[]); // restored from the address, not tapped
+  h.owner.requestAutoplay('freeze');h.owner.syncAdvisory(true);await flush();
+  assert.match(h.notices[0],/no weather layer for this Freeze Warning/);
+  assert.equal(h.owner.snapshot.mode,'snow-now');
+});
+
 test('rain uses actual published frames; missing next frame stops playback, retaining the current dated map',async t=>{
   const timers=new Map();let sequence=0;
   const playback=options=>createForecastPlayback({...options,dwell:1,
@@ -153,10 +164,10 @@ test('rain uses actual published frames; missing next frame stops playback, reta
   assert.equal(h.calls.filter(([m,v])=>m==='rain'&&v).at(-1)[1],retained);
   assert.equal(timers.size,0);
   h.state.view='work';h.owner.suspend();
-  assert.equal(h.calls.at(-1)[1],null);
+  assert.equal(h.calls.filter(([m])=>m==='rain').at(-1)[1],null);
   h.state.view='watch';h.owner.resume();
   await flush();
-  assert.equal(h.calls.at(-1)[1],retained);
+  assert.equal(h.calls.filter(([m])=>m==='rain').at(-1)[1],retained);
   assert.equal(play.textContent,'Play');
 });
 
@@ -506,6 +517,38 @@ test('ground saturation opens on marked rain or the day a card names, and clears
   h.nodes.get('weather-controls').children[0].children[0].value='flag';h.nodes.get('weather-controls').children[0].children[0].onchange();await flush();
   assert.equal(last('snowfall'),null);assert.match(h.nodes.get('weather-time').textContent,/not checked/);
   await h.owner.select('off');assert.deepEqual(last('snowPoints'),[]);
+});
+
+test('Creeks draws the records on hand, follows new ones, and leaves with the layer',async t=>{
+  let built=0,snow='rain';
+  const creeks={CREEK_RAIN:[{label:'0–<1',color:'#111111'}],CREEK_VIEW:[0,0,1,1],CREEK_VIEW_PHONE:[0,0,1,1],loadCreekShapes:async()=>({}),
+    creekLayer:()=>({n:++built,creeks:[{basin:{issued:Date.now(),snow}}],snow:[]})};
+  const h=setup(t,async name=>name==='creek-map'?creeks:snowNow);
+  const last=()=>h.calls.filter(([m])=>m==='creeks').at(-1)?.[1];
+  await h.owner.select('creeks');
+  assert.equal(last().n,1);assert.match(h.nodes.get('weather-time').textContent,/^Rain to /);
+  h.owner.syncSources();assert.equal(last().n,2,'new river records redraw it');assert.doesNotMatch(h.nodes.get('weather-time').textContent,/snow/);
+  snow='unknown';h.owner.syncSources();assert.match(h.nodes.get('weather-time').textContent,/ · snow unknown in places$/);
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last(),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,3);
+  await h.owner.select('off');assert.equal(last(),null);
+  h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
+});
+
+test('Rivers draws the readings on hand, follows new ones, and leaves with the layer',async t=>{
+  let built=0;
+  const rivers={RIVER_VIEW:[0,0,1,1],RIVER_VIEW_PHONE:[0,0,1,1],loadRiverLines:async()=>({}),
+    riverLayer:()=>({n:++built,cards:built>2?[]:[{}],lakes:[{name:'Pine Flat Lake',time:Date.now()}]})};
+  const h=setup(t,async name=>name==='river-map'?rivers:snowNow);
+  const last=()=>h.calls.filter(([m])=>m==='rivers').at(-1)?.[1];
+  await h.owner.select('rivers');
+  assert.equal(last().n,1);assert.equal(h.nodes.get('weather-time').textContent,'Latest readings');assert.match(h.nodes.get('weather-issued').textContent,/^Lake readings: Pine Flat /);
+  h.owner.syncSources();assert.equal(last().n,2,'new readings redraw it');
+  h.document.hidden=true;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last(),null);
+  h.document.hidden=false;h.document.dispatchEvent(new Event('visibilitychange'));assert.equal(last().n,2);
+  h.owner.syncSources();assert.match(h.nodes.get('weather-time').textContent,/not available/);
+  await h.owner.select('off');assert.equal(last(),null);
+  h.owner.syncSources();assert.equal(last(),null,'a closed layer is not redrawn');
 });
 
 test('an answer opens the rain at its own period with place numbers, and closing clears both',async t=>{

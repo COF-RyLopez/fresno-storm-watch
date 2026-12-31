@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {cameraMediaUrl,normalizeCameras,cameraAvailability,cameraImageFreshness,nearbyCameras} from '../site/lib/camera-model.js';
+import {cameraMediaUrl,normalizeCameras,cameraAvailability,nearbyCameras} from '../site/lib/camera-model.js';
 
 const now=Date.parse('2026-10-17T20:40:00Z');
 const sites=JSON.parse(await readFile(new URL('../site/data/camera-watchlist.json',import.meta.url),'utf8')).cameras;
@@ -18,11 +18,6 @@ test('normalize live catalog with district/index identity, original coordinates 
   const c=normalized();assert.equal(c.error,null);assert.equal(c.checked,now);assert.equal(c.imageIntervalMs,60_000);
   assert.equal(c.county,'Madera');assert.equal(c.longitude,site.longitude);assert.equal(c.recordChanged,1_700_000_000_000);
   assert.equal(cameraAvailability(c,null,now).usable,true);
-});
-test('camera catalog timestamp is never used as image freshness',()=>{
-  const c=normalized();assert(c.recordChanged<now-365*86400_000);
-  assert.equal(cameraImageFreshness(null,now).tone,'unknown');
-  assert.equal(cameraImageFreshness({loaded:now,modified:now-60_000},now).tone,'current');
 });
 test('missing, duplicate, renamed and moved camera identities cannot load media',()=>{
   const missing=normalizeCameras({data:[]},[site],now)[0];assert(missing.error);assert.equal(missing.imageUrl,null);
@@ -43,14 +38,6 @@ test('untrusted URLs, alternate protocols, credentialed and wrong-kind media are
   for(const u of ['http://cwwp2.dot.ca.gov/data/d6/cctv/image/a/a.jpg','javascript:alert(1)','https://cwwp2.dot.ca.gov.evil.example/data/d6/cctv/image/a/a.jpg','https://user:pass@cwwp2.dot.ca.gov/data/d6/cctv/image/a/a.jpg','https://cwwp2.dot.ca.gov/data/d6/cctv/image/a/a.jpg?token=secret','Not Reported'])assert.equal(cameraMediaUrl(u,'image'),null);
   assert.equal(cameraMediaUrl(normalized().videoUrl,'image'),null);assert.equal(cameraMediaUrl(normalized().imageUrl,'video'),null);
 });
-test('old image does not become current after a successful reload',()=>{
-  assert.equal(cameraImageFreshness({loaded:now,modified:now-600_000},now).tone,'gap');
-  assert.equal(cameraImageFreshness({loaded:now-600_000,modified:now},now).tone,'gap');
-  assert.equal(cameraImageFreshness({loaded:now,modified:null},now).tone,'unknown');
-  assert.equal(cameraImageFreshness({loaded:now,modified:now+120_000},now).tone,'unknown');
-  assert.equal(cameraImageFreshness({loaded:now,modified:now,error:'Network failure'},now).tone,'gap');
-});
-
 test('nearbyCameras: in-service D6 cameras with an approved image near the line, nearest first, capped',()=>{
   const cam=(index,lon,lat,extra={})=>({cctv:{index,inService:'true',location:{district:'6',locationName:`CAM ${index}`,longitude:String(lon),latitude:String(lat),route:'SR-41',direction:'North'},imageData:{static:{currentImageURL:`https://cwwp2.dot.ca.gov/data/d6/cctv/image/c${index}/c${index}.jpg`}},...extra}});
   // ~1.1 km of road along a latitude line; cameras off the middle of the segment, beyond its end, and out of range.

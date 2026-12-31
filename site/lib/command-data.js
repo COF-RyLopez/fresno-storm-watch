@@ -25,9 +25,13 @@ import {
 import { readCareCollection } from "./care-data.js";
 import { nwsGuidance } from "./command-alert-guidance.js";
 import { gaugeDisplay } from "./command-gauge.js";
+import { BASIN_FILE, basinRow, validateBasinRain } from "./basin-rain-model.js";
+import { RANGES_FILE, currentRanges, rangeRow, validateCreekRanges } from "./creek-range-model.js";
 import { contextRecords } from "./command-context.js";
+import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
+import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
-import { CAMERA_FEED, cameraConcerns, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE } from "./command-reference.js";
+import { CAMERA_FEED, cameraConcerns, loadRidgeCameras, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
 import { buildReleaseTrend, gaugeTrendSeries, TREND_REACHES } from "./release-trend-model.js";
@@ -65,7 +69,8 @@ export function careUtilityAreas(geometry, rows) {
   return (rows || []).filter(c => c.kind === "power" && !["restored", "cancelled", "unknown"].includes(c.powerRow?.status)
     && c.powerRow.geometries?.some(g => g.rings && pointInRings([geometry.x, geometry.y], g.rings)));
 }
-export function riverConcerns(bundle, now = Date.now(), checkError = null) {
+export function riverConcerns(bundle, now = Date.now(), checkError = null, rangeSnapshot = null, basinSnapshot = null) {
+  const ranges = currentRanges(rangeSnapshot, now);
   const assessment = pilotAssessment(validatePilot(bundle, now), now, [], checkError),
     input = bundle.input;
   const entries = new Map(input.entries.map(e => [e.id, checkError ? { ...e, error: checkError } : e]));
@@ -122,8 +127,27 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
       source: "https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml",
       points: [],
     });
+    // How high CNRFC's model runs go, beside the main forecast. Context only: it never changes the status or the order.
+    c.ranges = row.gauges.filter(g => ranges.has(g.id)).map(g => rangeRow(
+      { id: g.id, name: g.gauge?.name || input.gauges.stations.find(s => s.id === g.id)?.name || g.id },
+      g.gauge, ranges.get(g.id), g.assessment.forecastUsable, now));
+    // Rain and freezing level over the whole basin above each creek point. Context only, like the ranges.
+    c.basins = row.gauges.map(g => basinRow(basinSnapshot, { id: g.id, name: g.gauge?.name || input.gauges.stations.find(s => s.id === g.id)?.name || g.id }, now)).filter(Boolean);
     for (const g of row.gauges) {
       const a = g.assessment;
+      if (a.forecastOnly) {
+        c.evidence.push({
+          label: `${g.gauge.name} · forecast high`,
+          value: a.forecastUsable ? num(a.peak?.value) : null,
+          units: g.gauge.forecast.units,
+          time: a.peak?.time || null,
+          quality: a.forecastUsable ? "CNRFC forecast; no gauge readings here" : "Forecast unavailable or old",
+          source: g.gauge.sourceUrl,
+          points: a.forecastUsable ? boundedFigure(a.future) : [],
+          issued: g.gauge.forecast.issued,
+        });
+        continue;
+      }
       c.evidence.push({
         label: g.gauge?.name || g.id,
         value: num(a.observed?.value),
@@ -166,7 +190,7 @@ export function riverConcerns(bundle, now = Date.now(), checkError = null) {
     return c;
   });
   const features = assessment.gauges.map((g) => {
-    const display = gaugeDisplay(g.gauge,g.assessment,g.station);
+    const display = gaugeDisplay(g.gauge,g.assessment,g.station,now,ranges.get(g.station.id) || null);
     const feature = point(
       rows.find((r) =>
         assessment.areas
@@ -378,7 +402,10 @@ export function alertConcerns(alerts) {
       timeLabel: a.onset ? "Effective" : "Issued",
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
       alertZones: a.zones ?? [],
+      alertEvent: { vtec: a.parameters?.VTEC ?? [], issued: a.issued, update: !!a.update },
+      ownOutline: !!a.ownOutline,
       alertArea: a.area || "",
+      alertText: a.description || "",
       guidance: nwsGuidance(a),
       quality: a.quality || "Official NWS " + a.category,
       nextAction: advisoryProfile(a.type).nextAction,
@@ -392,7 +419,8 @@ export function alertConcerns(alerts) {
       ],
       links: [{ label: "Official NWS alert", url: a.sourceUrl }],
       revision: a.signature,
-      mapGap: a.geometries.length ? undefined : "NWS alert geometry is unavailable; check the affected places in the official alert.",
+      mapGap: a.wholeZones ? "Whole forecast zones shown, because this alert's own outline has not arrived. The alert may cover only part of them. Zones that do not touch Fresno County are not drawn."
+        : a.geometries.length ? undefined : "No map outline has arrived for this alert, so nearby places are not checked against it. See its affected places.",
       features: a.geometries.map((g, i) => ({
         type: "Feature",
         id: a.key + ":" + i,
@@ -466,12 +494,21 @@ export function createCommandFeeds({
     mapContext,
     cameraWatchlist,
     cameraCatalog = null,
+    cameraErrors = { road: null, ridge: null },
+    ridgeList = null,
     dwrCatalog,
     dwrData = null,
     dwrChecked = null,
     wazeSnapshot = null,
     snowpack = null,
-    callsSnapshot = null;
+    callsSnapshot = null,
+    cityPosts = null,
+    sensorSnapshot = null,
+    rangeSnapshot = null,
+    basinSnapshot = null,
+    burnRain = null,
+    forecastHistory = null,
+    zoneShapes = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
   const countyOutlines = async () => {
@@ -494,7 +531,7 @@ export function createCommandFeeds({
     if (!alive) return;
     const now = Date.now(), checkError = errors["River & reservoir evidence"];
     if (bundle) {
-      assessment = riverConcerns(bundle, now, checkError);
+      assessment = riverConcerns(bundle, now, checkError, rangeSnapshot, basinSnapshot);
       assessment.rows = estimateTracker.apply(assessment.rows, now);
       // Qualify retained evidence after tracking: presentation failures must not
       // become cached utility revisions or overwrite estimate-change history.
@@ -511,11 +548,17 @@ export function createCommandFeeds({
         return snow ? { ...row, evidence: [...row.evidence, snow] } : row;
       });
     }
-    const all = [...assessment.rows, ...Object.values(sources).flat()];
+    const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
+    const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
+      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])], outlines: mapContext?.cities }, now);
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
-      features: assessment.features,
+      // County sensors sit beside the NWS gauges on every map view.
+      features,
+      cities,
+      cityPosts,
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -526,6 +569,8 @@ export function createCommandFeeds({
       timeline,
       counties,
       mapContext,
+      burnRain,
+      forecastHistory,
     });
   }
   async function job(name, fn) {
@@ -585,7 +630,8 @@ export function createCommandFeeds({
       }),
       job("NWS alerts", async () => {
         counties ??= await countyOutlines();
-        const alerts = await fetchFresnoAlerts(counties.find(c => c.properties.GEOID === '06019'), CONFIG, fetchImpl);
+        const alerts = await fetchFresnoAlerts(counties.find(c => c.properties.GEOID === '06019'), CONFIG, fetchImpl, Date.now,
+          async () => (zoneShapes ??= (await read("nws-zones.json")).zones));
         if (alive) sources.alerts = alertConcerns(alerts);
       }),
       job("Watershed timing", async () => {
@@ -607,7 +653,7 @@ export function createCommandFeeds({
         if (alive) sources.sandbags = next;
       }),
       job("Waterway connections", async () => {
-        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(read));
+        const [register, reservoirs, gauges] = await Promise.all(["irrigation-sources.json", "reservoir-watchlist.json", "river-watchlist.json"].map(name => read(name)));
         const next = waterwayConcerns(register, [...reservoirs.stations, ...gauges.stations]);
         if (alive) sources.waterways = next;
       }),
@@ -640,6 +686,13 @@ export function createCommandFeeds({
           throw Error(message);
         }
       }),
+      job("City website posts", async () => {
+        // 404: the collector has not published yet. A failed check keeps the last copy, which carries its own check times.
+        const r = await fetchImpl(new URL("data/" + CITY_POSTS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status !== 404 && !r.ok) throw Error(`City posts HTTP ${r.status}`);
+        const next = r.status === 404 ? null : validateCityPosts(await r.json());
+        if (alive) cityPosts = next;
+      }),
       job("Storm calls for service", async () => {
         try {
           const r = await fetchImpl(new URL("data/" + CALLS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
@@ -655,6 +708,41 @@ export function createCommandFeeds({
         } catch (error) {
           const message = error.name === "TimeoutError" ? "Calls snapshot request timed out" : error.message || "Calls snapshot unavailable";
           if (alive) sources.calls = callConcerns(callsSnapshot, { error: message });
+          throw Error(message);
+        }
+      }),
+      job("CNRFC creek ranges", async () => {
+        const r = await fetchImpl(new URL("data/" + RANGES_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        // 404: the collector has not published yet. A failed check keeps the last good runs, which drop out by age.
+        if (r.status === 404) { rangeSnapshot = null; return; }
+        if (!r.ok) throw Error(`Creek range snapshot HTTP ${r.status}`);
+        const next = validateCreekRanges(await r.json());
+        rangeSnapshot = next;
+        if (next.error) throw Error(next.error);
+      }),
+      job("CNRFC basin rain", async () => {
+        const r = await fetchImpl(new URL("data/" + BASIN_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status === 404) { basinSnapshot = null; return; }
+        if (!r.ok) throw Error(`Basin rain snapshot HTTP ${r.status}`);
+        const next = validateBasinRain(await r.json());
+        basinSnapshot = next;
+        if (next.error) throw Error(next.error);
+      }),
+      job("County creek sensors", async () => {
+        try {
+          const r = await fetchImpl(new URL("data/" + SENSORS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+          // 404: the collector has not published yet. Say so; never "low water".
+          if (r.status === 404) sensorSnapshot = null;
+          else if (!r.ok) throw Error(`Creek sensor snapshot HTTP ${r.status}`);
+          else {
+            const next = await r.json();
+            creekSensorConcerns(next);
+            sensorSnapshot = next;
+          }
+          if (alive) sources.sensors = creekSensorConcerns(sensorSnapshot);
+        } catch (error) {
+          const message = error.name === "TimeoutError" ? "Creek sensor request timed out" : error.message || "Creek sensors unavailable";
+          if (alive) sources.sensors = creekSensorConcerns(sensorSnapshot, { error: message });
           throw Error(message);
         }
       }),
@@ -688,13 +776,22 @@ export function createCommandFeeds({
           const r = await fetchImpl(CAMERA_FEED, { credentials: "omit", cache: "no-store", priority: "low", signal: AbortSignal.timeout(25000) });
           if (!r.ok) throw Error(`Caltrans HTTP ${r.status}`);
           cameraCatalog = { ...(await r.json()), checkedAt: Date.now() };
-          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, null);
+          cameraErrors.road = null;
         } catch (error) {
-          const message = error.name === "TimeoutError" ? "Camera catalog request timed out" : error.message || "Camera catalog unavailable";
-          // Keep the last catalog's places; availability turns to "check failed" and media links are withheld.
-          if (alive) sources.cameras = cameraConcerns(cameraWatchlist, cameraCatalog, message);
-          throw Error(message);
-        }
+          // Keep the last list's places; availability turns to "check failed" and pictures are withheld.
+          cameraErrors.road = error.name === "TimeoutError" ? "Camera list request timed out" : error.message || "Camera list unavailable";
+          throw Error(cameraErrors.road);
+        } finally { publishCameras(); }
+      }),
+      job("ALERTCalifornia cameras", async () => {
+        cameraWatchlist ??= await read("camera-watchlist.json");
+        try {
+          ridgeList = await loadRidgeCameras(cameraWatchlist, fetchImpl);
+          cameraErrors.ridge = null;
+        } catch (error) {
+          cameraErrors.ridge = error.name === "TimeoutError" ? "Camera list request timed out" : error.message || "Camera list unavailable";
+          throw Error(cameraErrors.ridge);
+        } finally { publishCameras(); }
       }),
       job("DWR flood-fight supplies", async () => {
         dwrCatalog ??= await read("dwr-flood-fight.json", "low");
@@ -714,6 +811,21 @@ export function createCommandFeeds({
         const context = await read("command-context.json", "low");
         const rows = contextRecords(context);
         if (alive) { mapContext = context; sources.context = rows; }
+      }),
+      job("Burn scar rain check", async () => {
+        const reference = burnRain?.reference ?? await loadBurnScars(AbortSignal.timeout(25000), fetchImpl);
+        // The limits alone let a warning raise a scar while the forecast is missing.
+        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null, briefing: burnRain?.briefing ?? null };
+        // Without the briefing the scar still shows; its panel says the NWS rating could not be read.
+        const [forecast, briefing] = await Promise.all([read("burn-scars-latest.json", "low"), read("hanford-briefing.json", "low").catch(() => null)]);
+        if (alive) burnRain = { reference, forecast, briefing };
+        if (forecastOverdue(forecast)) throw Error("Scheduled forecast check overdue");
+      }),
+      job("Recent forecasts", async () => {
+        const next = await read("forecast-history.json", "low");
+        if (next?.schemaVersion !== 1) throw Error("Recent forecasts are invalid");
+        if (alive) forecastHistory = next;
+        if (Date.now() - Date.parse(next.generatedAt) > 6 * 3600000) throw Error("Scheduled collection overdue");
       }),
     ]);
     if (!alive) return;
@@ -776,6 +888,9 @@ export function createCommandFeeds({
       }));
       publishCare();
     });
+  }
+  function publishCameras() {
+    if (alive) sources.cameras = cameraConcerns(cameraWatchlist, { catalog: cameraCatalog, catalogError: cameraErrors.road, ridge: ridgeList, ridgeError: cameraErrors.ridge });
   }
   function publishCare() {
       sources.care = care.map((r) => {

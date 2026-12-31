@@ -24,6 +24,7 @@ test('watches come before advisories, and what is in effect before what is inbou
 test('the storm is the span of its official watches and warnings, never fog or an advisory',()=>{
  const s=stormAhead(alerts,now);
  assert.deepEqual([s.title,s.when],['Storm ahead','Tue 10 AM to Sat 4 AM']);assert.deepEqual(s.names,['Winter Storm Watch','High Wind Watch','Flood Watch']);
+ assert.equal(stormAhead(alerts,t('2026-12-29T06:30')).when,'Today 10 AM to Sat 4 AM');
  assert.equal(s.end,t('2027-01-02T04:00'));assert.equal(s.wind,'High Wind Watch from Tue 1 PM');
  assert.equal(stormAhead([fog,snow],now),null);
  assert.equal(stormAhead([alert('Freeze Warning','2026-12-28T00:00','2026-12-28T10:00'),alert('Wind Chill Warning','2026-12-28T00:00','2026-12-28T10:00')],now),null);
@@ -102,14 +103,17 @@ test('a storm found after the first check re-reads only rain, wind and snow, onc
   for(const id of ['rain','wind','snow'])assert.deepEqual(asked.filter(a=>a[0]===id).map(a=>a[1]),[null,9]);
   assert.equal(asked.filter(([id])=>id==='radar').length,1);
   const n=asked.length;ui.storm({end:9,wind:'High Wind Watch'});await new Promise(r=>setTimeout(r,5));assert.equal(asked.length,n,'unchanged storm asks nothing');
-  assert.equal(host.children[1].children.at(-1).textContent,'High Wind Watch');
+  assert.equal(host.children.find(c=>c.dataset.answer==='wind').children.at(-1).textContent,'High Wind Watch');
   ui.destroy();
  });
 });
 test('the map headline names the highest flood day and never hides a day that failed',()=>{
- const day=(d,rank,level)=>({day:d,rank,level});
- assert.equal(floodPeak({missing:0,days:[day('Tue',1,'Slight'),day('Wed',2,'Moderate')]}),'Flash flood risk: moderate Wed');
- assert.equal(floodPeak({missing:2,days:[day('Tue',1,'Slight')]}),'Flash flood risk: slight Tue (2 of 5 days not checked)');
+ const day=(d,rank,level,at=0)=>({day:d,rank,level,start:t('2026-12-29T04:00')+at*24*H,chance:['at least 5%','at least 15%','at least 40%'][rank]});
+ assert.equal(floodPeak({missing:0,days:[day('Tue',1,'Slight'),day('Wed',2,'Moderate')]}),'Flash flood risk Wed: moderate, 40% or more in places');
+ assert.equal(floodPeak({missing:0,days:[day('Wed',2,'Moderate',1),day('Thu',2,'Moderate',2)]}),'Flash flood risk Wed and Thu: moderate, 40% or more in places');
+ assert.match(floodPeak({missing:0,days:[day('Wed',2,'Moderate',1),day('Thu',2,'Moderate',2),day('Fri',2,'Moderate',3)]}),/^Flash flood risk Wed to Fri:/);
+ assert.match(floodPeak({missing:1,days:[day('Tue',2,'Moderate',0),day('Thu',2,'Moderate',2),day('Fri',2,'Moderate',3)]}),/^Flash flood risk Tue, Thu and Fri:.*\(1 of 5 days not checked\)$/);
+ assert.equal(floodPeak({missing:2,days:[day('Tue',1,'Slight')]}),'Flash flood risk Tue: slight, 15% or more in places (2 of 5 days not checked)');
  assert.equal(floodPeak({missing:1,days:[]}),'Flash flood outlook could not be fully checked');
  assert.equal(floodPeak({missing:0,days:[]}),'');assert.equal(floodPeak(null),'');
 });
