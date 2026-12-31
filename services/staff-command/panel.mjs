@@ -182,6 +182,8 @@ async function load() {
       el('p', 'Demo with made-up data. Only Weather Service information is real.', 'staff-sample'),
       part('ICS forms', el('p', 'Fill in a practice briefing, objectives, safety, status or message form. Weather Service alerts are filled in for you.'),
         Object.assign(el('a', 'Open the forms', 'staff-link'), { href: '/staff/forms.html' })),
+      part('Copilot', el('p', 'Your County Copilot cannot see Command. This copies the storm facts, a task and the rules for you to paste in.'),
+        Object.assign(el('a', 'Choose a task', 'staff-link'), { href: '/staff/forms.html#copilot' })),
       roadPlan(data.road),
       part('Who to call', table(['For', 'Who', 'Phone'], data.contacts)),
       part('Pumps and drainage',
