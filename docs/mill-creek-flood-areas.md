@@ -4,7 +4,8 @@ The **Mill Creek flood areas** layer in Command's Map key shows which ground flo
 trial model result: not a forecast, an evacuation map or current flooding. It never shows depths, because those have not been confirmed.
 
 - **Stretch:** about three miles, ending just above the Mill Creek near Piedra gauge (MLPC1). The Kings River is not modeled.
-- **Model:** [TRITON](https://triton.ornl.gov/), a 2D flood model, on a 4 m grid, with each flow held steady until the water settled.
+- **Model:** [TRITON](https://triton.ornl.gov/), a 2D flood model, on a 4 m grid. Each run covers 3 hours: the flow builds over the first
+  hour, then holds steady. Over the last 15 minutes the mapped area grew by half an acre at 4,000 cfs and by less at the larger flows.
 - **Ground:** USGS 1 m elevation (CA_SierraNevada_B22), flown June to September 2022.
 - **Buildings:** Overture footprints, counted when at least half the footprint is inside the area.
 - **File:** `scripts/build-mill-creek-flood-areas.py` wrote `site/data/mill-creek-flood-areas.json` once. It leaves out water shallower
@@ -12,11 +13,11 @@ trial model result: not a forecast, an evacuation map or current flooding. It ne
 
 | Flow (cfs) | Acres | Buildings | For comparison |
 | --- | --- | --- | --- |
-| 4,000 | 196 | 1 | below the 10% yearly flow |
+| 4,000 | 197 | 0 | below the 10% yearly flow |
 | 7,000 | 271 | 7 | 10% yearly flow (7,050) |
-| 12,300 | 358 | 18 | 4% yearly flow (12,100); low estimate for March 10, 2023 |
-| 18,500 | 424 | 33 | between 2% (16,600) and 1%; high estimate for March 10, 2023 |
-| 21,400 | 443 | 39 | 1% yearly flow (21,400) |
+| 12,300 | 360 | 18 | 4% yearly flow (12,100); low estimate for March 10, 2023 |
+| 18,500 | 424 | 34 | between 2% (16,600) and 1%; high estimate for March 10, 2023 |
+| 21,400 | 444 | 39 | 1% yearly flow (21,400) |
 
 Yearly odds are USGS estimates for gauge 11221700, published in 2012.
 
