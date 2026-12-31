@@ -25,6 +25,7 @@ const exportsByModule = {
   "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer", "areaShape", "alertsFor", "orderAreas"],
   "burn-scar-watch": ["burnScarAreas", "officialRisk"],
   "agency-sheet": ["agencySheet", "agencyFile"],
+  "public-map": ["publicMapFacts", "publicMapSheet", "loadRain", "alertsKey"],
   "report-picture": ["drawWeatherMap", "drawBars", "drawLevel", "inchText", "loadReportWeather", "loadSpotRain", "agencyPicture", "levelSeries", "scarHours"],
   "agency-report": ["reportRecipients", "agencyReport", "mailLink", "replyBy", "spotLines"],
   "river-map": ["loadRiverLines", "riverLayer", "riverList", "riverAnswer", "riverGlance"],

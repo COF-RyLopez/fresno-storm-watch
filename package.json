@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@mapbox/vector-tile": "2.0.4",
+    "@pdf-lib/fontkit": "1.1.1",
     "@terraformer/arcgis": "2.2.2",
     "geographiclib-geodesic": "2.2.0",
     "geojson-vt": "4.0.2",
