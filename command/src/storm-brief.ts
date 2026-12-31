@@ -8,7 +8,7 @@ const OUTLOOK = "https://www.wpc.ncep.noaa.gov/qpf/excessive_rainfall_outlook_er
 
 /** WPC's flash flood outlook for the opening strip, and the forecaster's key messages one tap away. Each source fails on
  *  its own and says so. Rules for values and quoting live in site/lib/storm-ahead.js. */
-export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt: ModuleLoader; county: Promise<any>; host: HTMLElement; changed(): void }) {
+export function createStormBrief({ moduleAt, county, host, changed, say }: { moduleAt: ModuleLoader; county: Promise<any>; host: HTMLElement; changed(): void; say(): void }) {
   const make = (tag: string, value = "", className = "") => {
     const n = document.createElement(tag); n.textContent = value; if (className) n.className = className; return n;
   };
@@ -21,7 +21,10 @@ export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt
   dialog.setAttribute("description", "NWS Hanford, in its own words. Covers its whole forecast area, not only Fresno County.");
   const words = make("section", "", "storm-words"), worst = make("section", "", "storm-words"), flood = make("section", "", "storm-words");
   worst.hidden = true;
-  dialog.append(words, worst, flood); host.append(dialog);
+  // On a phone the headline has room for one button, so the county version is offered here.
+  const tell = document.createElement("calcite-button"); tell.textContent = "Say it"; tell.slot = "footer-end";
+  tell.addEventListener("click", () => { dialog.open = false; say(); });
+  dialog.append(tell, words, worst, flood); host.append(dialog);
 
   let wholeAt = 0, lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
 

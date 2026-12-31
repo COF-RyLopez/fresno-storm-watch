@@ -62,6 +62,7 @@ export interface ForecastPlayback {
 export interface Modules {
   "alert-list": typeof import("../../site/lib/alert-list.js");
   "auth": typeof import("../../site/lib/auth.js");
+  "say-it": typeof import("../../site/lib/say-it.js");
   "command-assets": typeof import("../../site/lib/command-assets.js");
   "command-data": typeof import("../../site/lib/command-data.js");
   "command-gust": typeof import("../../site/lib/command-gust.js");
