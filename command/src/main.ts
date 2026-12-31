@@ -18,6 +18,7 @@ import { createCityPanel, type CityRow } from "./city-panel";
 import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { changeWords, createFocusView } from "./focus-view";
+import { createSayIt } from "./say-it";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -188,9 +189,9 @@ let weatherAsked = false;
 let touched = false;
 const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = weatherOpened = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
-const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
+const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); }, say: () => sayCounty() });
 const dayCards = createDayCards({
-  moduleAt, host: $("day-cards"), view: $("day-view"), select: id => select(id),
+  moduleAt, host: $("day-cards"), note: $("day-more"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
   loaded: () => { if (feeds) renderCoverage(); },
   show: (mode, at) => openWeather(mode, { at }),
@@ -337,6 +338,21 @@ function reportSeeing(area: WatchArea, now: number) {
         outline: land, level: own, levelTitle: title, hours: draw.scarHours(seen.burnRain?.forecast, area.key, now) }, now) };
   };
 }
+const sayDialog = createSayIt({ moduleAt, host: document.body, notify });
+const alertsUnread = () => !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"];
+/** The open alert or area, in words for someone who cannot see the map. */
+function sayPlace() {
+  const c = current(), area = c && areaFor(c);
+  if (c) void sayDialog.open({ name: area?.name ?? c.name, contacts: areaContacts, area: area ?? null, form: "phone", alertsMissing: alertsUnread(),
+    facts: (lib, now) => area ? lib.areaFacts(area) : lib.alertFacts(c, now), ask: lib => area ? "" : lib.alertAsk(c) });
+}
+/** The whole county, from the same lines the headline shows. */
+let countyLines = { peak: "", flood: "", until: "" };
+function sayCounty() {
+  void sayDialog.open({ name: "Fresno County", contacts: areaContacts, area: null, form: "briefing", alertsMissing: alertsUnread(), ask: () => "",
+    facts: (lib, now) => lib.countyFacts({ alerts: feeds.concerns, areas, risk: scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, ...countyLines, alertsMissing: alertsUnread(),
+      unread: [...(stormBrief.outlook ? [] : ["flash flood risk"]), ...(feeds.burnRain?.forecast ? [] : ["burn scars"]), ...(feeds.bundle ? [] : ["creeks and lakes"])] }, now) });
+}
 /** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
 function reportButton(area: WatchArea) {
   if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
@@ -344,7 +360,7 @@ function reportButton(area: WatchArea) {
     alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
-const focusView = createFocusView({ host: $("focus-view"), back: () => navigate("watch", null), next: id => select(id), more: () => inspector.show("place"),
+const focusView = createFocusView({ host: $("focus-view"), back: () => navigate("watch", null), next: id => select(id), more: () => inspector.show("place"), say: () => sayPlace(),
   forecast: () => { if (focusWeather) hideForecast(); else showForecast(); }, call: () => { const c = current(), area = c && areaFor(c); return area ? bringInSections(area) : []; },
   resized: () => {} });
 /** Every alert and every area to watch opens this way. Other places keep their panel. */
@@ -841,6 +857,13 @@ function alertCard(alerts: Concern[]) {
   }
   return card;
 }
+const PLACES_CHECK = "Care & evacuation context";
+let placesAsked = false;
+function loadPlaces() {
+  placesAsked = true;
+  $("load-places").textContent = "Refreshing care & evacuation context…";
+  void collector.loadPlaces();
+}
 function renderList() {
   const q = state.value.query.toLowerCase(),
     filter = state.value.filter;
@@ -980,7 +1003,14 @@ function renderList() {
     if (searchLoading)
       target.append(el("p", "Checking reference names…", "empty"));
   }
-  if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
+  // Evacuation zones and care homes load when someone asks for them. Until then, "none" would be untrue.
+  if (!q && (filter === "zone" || filter === "care")) {
+    if (!feeds.checked[PLACES_CHECK] && !feeds.errors[PLACES_CHECK] && !placesAsked) loadPlaces();
+    const what = filter === "zone" ? "evacuation zones" : "care homes", checked = feeds.checked[PLACES_CHECK];
+    if (feeds.errors[PLACES_CHECK]) target.append(el("p", `The ${what} could not be checked. This does not mean there are none.`, "empty"), button("Try again", loadPlaces));
+    else if (!checked) target.append(el("p", `Loading ${what}. Not checked yet.`, "empty"));
+    else if (!rows.length) target.append(el("p", filter === "zone" ? `No zone is marked with an evacuation order or warning. Checked ${date(checked)}. Confirm with the Sheriff.` : `No care home is inside a mapped evacuation or outage area or near a recent road record. Checked ${date(checked)}.`, "empty"));
+  } else if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -1554,16 +1584,20 @@ function renderCoverage() {
   important.toggleAttribute("data-storm", !!storm || floodAhead);
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
+    const risk = scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, amounts = alertList.amountsLine(warnings);
+    const actions = el("div", undefined, "important-actions");
+    actions.append(button("Key messages", () => stormBrief.open()), button("Say it", sayCounty, "say-county"));
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
     // Without an alert, the days the flash flood outlook marks are the storm.
     const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
     const peak = stormPeaks.stormPeak(dayCards.places, { start: span.start, end: span.end, kinds: stormPeaks.peakKinds(storm?.names ?? [], stormTools.floodNotable(outlook)) });
     stormBrief.peak(peak.detail);
+    countyLines = { peak: peak.line, flood, until: storm?.when ?? "" };
     // An outage is never read as "no alert", nor a check still under way as an outage.
     const none = feeds.errors["NWS alerts"] ? "Storm alerts could not be checked" : checking ? "Checking storm alerts" : "No storm watch or warning yet";
     words.title = storm ? storm.names.join(", ") : none;
-    important.append(words, el("span", storm ? storm.when : none), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
-      button("Key messages", () => stormBrief.open()));
+    important.append(words, el("span", storm ? storm.when : none), ...(risk ? [Object.assign(el("small", risk.line, "official"), { title: risk.detail })] : []), ...(amounts ? [el("small", amounts, "official amounts")] : []), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
+      actions);
   } else if (warnings.length) {
     const first = alertList.rankAlerts(warnings)[0], more = new Set(warnings.map((c: Concern) => c.name)).size - 1;
     important.append(el("strong", first.name), el("span", alertList.alertWhen(first) + (more ? ` · ${more} more` : "")),
@@ -2558,10 +2592,7 @@ const collector = data.createCommandFeeds({
 });
 refreshFeeds = () => void collector.refresh();
 $("refresh").onclick = () => void collector.refresh();
-$("load-places").onclick = () => {
-  void collector.loadPlaces();
-  $("load-places").textContent = "Refreshing care & evacuation context…";
-};
+$("load-places").onclick = loadPlaces;
 $("load-assets").onclick = () => {
   if (!privateController.state.username) {
     notify("Sign in with county AGOL to load authorized sites.");

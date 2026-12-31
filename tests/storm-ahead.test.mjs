@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stormAhead,floodDay,floodOutlook,floodLine,floodPeak,floodNotable,keyMessages,loadKeyMessages} from '../site/lib/storm-ahead.js';
+import {stormAhead,floodDay,floodOutlook,floodLine,floodPeak,floodNotable,loadFloodOutlook,keyMessages,loadKeyMessages} from '../site/lib/storm-ahead.js';
 import {rankAlerts,groupAlerts} from '../site/lib/alert-list.js';
 import {rainAnswer,gustAnswer} from '../site/lib/weather-answers.js';
 import {createWeatherAnswers} from '../command/src/weather-answers.ts';
@@ -112,8 +112,16 @@ test('the map headline names the highest flood day and never hides a day that fa
  assert.equal(floodPeak({missing:0,days:[day('Tue',1,'Slight'),day('Wed',2,'Moderate')]}),'Flash flood risk Wed: moderate, 40% or more in places');
  assert.equal(floodPeak({missing:0,days:[day('Wed',2,'Moderate',1),day('Thu',2,'Moderate',2)]}),'Flash flood risk Wed and Thu: moderate, 40% or more in places');
  assert.match(floodPeak({missing:0,days:[day('Wed',2,'Moderate',1),day('Thu',2,'Moderate',2),day('Fri',2,'Moderate',3)]}),/^Flash flood risk Wed to Fri:/);
- assert.match(floodPeak({missing:1,days:[day('Tue',2,'Moderate',0),day('Thu',2,'Moderate',2),day('Fri',2,'Moderate',3)]}),/^Flash flood risk Tue, Thu and Fri:.*\(1 of 5 days not checked\)$/);
- assert.equal(floodPeak({missing:2,days:[day('Tue',1,'Slight')]}),'Flash flood risk Tue: slight, 15% or more in places (2 of 5 days not checked)');
+ assert.match(floodPeak({missing:1,days:[day('Tue',2,'Moderate',0),day('Thu',2,'Moderate',2),day('Fri',2,'Moderate',3)]}),/^Flash flood risk not fully checked \(1 of 5 days missing\)\. Highest read: Tue, Thu, Fri moderate$/);
+ assert.equal(floodPeak({missing:2,days:[day('Tue',1,'Slight')]}),'Flash flood risk not fully checked (2 of 5 days missing). Highest read: Tue slight');
  assert.equal(floodPeak({missing:1,days:[]}),'Flash flood outlook could not be fully checked');
  assert.equal(floodPeak({missing:0,days:[]}),'');assert.equal(floodPeak(null),'');
+});
+
+test('a flash flood day that fails is asked for again, and is counted as missing only after three tries',async()=>{
+ const county={type:'Polygon',coordinates:[[[-120,36],[-119,36],[-119,37],[-120,36]]]},tries={};
+ const run=good=>withGlobals({fetch:async url=>{const layer=/MapServer\/(\d)/.exec(url)[1];tries[layer]=(tries[layer]??0)+1;
+  return layer==='1'&&tries[1]<good?{ok:false,status:503,json:async()=>({})}:{ok:true,json:async()=>({features:[]})};}},()=>loadFloodOutlook(new AbortController().signal,Promise.resolve(county),{wait:0}));
+ assert.equal((await run(3)).missing,0);assert.equal(tries[1],3);assert.equal(tries[0],1);
+ tries[1]=0;assert.equal((await run(9)).missing,1);assert.equal(tries[1],3);
 });

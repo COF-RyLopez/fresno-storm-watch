@@ -4,7 +4,7 @@ import type { Modules } from "./module-contracts.ts";
 type Card = ReturnType<Modules["focus-card"]["focusCard"]>;
 interface FocusViewOptions {
   host: HTMLElement;
-  back(): void; next(id: string): void; more(): void; forecast(): void;
+  back(): void; next(id: string): void; more(): void; say(): void; forecast(): void;
   /** Who to call for the open area, drawn when asked for; empty for an alert. */
   call(): Node[];
   /** The card changed size. */
@@ -41,7 +41,7 @@ export function changeWords(change: CardChange): HTMLElement[] {
 }
 
 /** One alert at a time: the way back, the way on, and one short card. docs/command-weather-layout.md */
-export function createFocusView({ host, back, next, more, forecast, call, resized }: FocusViewOptions) {
+export function createFocusView({ host, back, next, more, say, forecast, call, resized }: FocusViewOptions) {
   let shown: FocusState | null = null, signature = "", calling = false;
   const top = el("div", undefined, "focus-top"), card = el("article", undefined, "focus-card");
   const home = button("Whole county", back, "focus-back"), onward = button("Next", () => shown?.next && next(shown.next.id), "focus-next");
@@ -72,6 +72,7 @@ export function createFocusView({ host, back, next, more, forecast, call, resize
       const b = button(name, act, className); b.dataset.act = id; row.append(b); return b; };
     if (canCall) add(calling ? "Back to the alert" : "Who to call", () => { calling = !calling; draw(); resized(); }, "call", "focus-main").setAttribute("aria-expanded", String(calling));
     if (c.forecast) add(forecastOn ? `Hide ${c.forecast[0].toLowerCase()}${c.forecast.slice(1)}` : c.forecast, forecast, "forecast", "focus-main").setAttribute("aria-pressed", String(forecastOn));
+    add("Say it", say, "say");
     add("More", more, "more");
     card.replaceChildren(...out, row);
     if (hadFocus) card.querySelector<HTMLElement>(`[data-act="${hadFocus}"]`)?.focus({ preventScroll: true });

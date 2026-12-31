@@ -8,8 +8,8 @@ const REFRESH = 15 * 60000;
 
 /** The week as one timeline: a number for each day and a bar for each six hours, for the layer on the map. A tap or drag on
  *  the bars moves the map to that time; a tap on the day lists what to look for. Rules for values live in site/lib/day-cards.js. */
-export function createDayCards({ moduleAt, host, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, panel = () => {}, loaded = () => {}, schedule = setTimeout }: {
-  moduleAt: ModuleLoader; host: HTMLElement; view: HTMLElement; select(id: string): void;
+export function createDayCards({ moduleAt, host, note, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, panel = () => {}, loaded = () => {}, schedule = setTimeout }: {
+  moduleAt: ModuleLoader; host: HTMLElement; note?: HTMLElement; view: HTMLElement; select(id: string): void;
   context(): { alerts: any[]; alertsChecked: boolean; outlook: any; storm?: { start: number; end: number | null } | null };
   /** Move the map to a time; the first forecast is in, with the time of its heaviest rain within the map's reach. */
   seek(mode: WeatherMode, at: number): void; ready?(heaviest: number | null): void;
@@ -44,8 +44,11 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.day, layer = lib.dayBars(days, mode);
     drawn = next; bars = [];
     host.hidden = false; host.dataset.layer = lib.barMode(mode);
+    // Twelve places stand for the county in these numbers, and a warning can call for far more higher up.
+    const most = layer.find((l: { more: string }) => l.more)?.more ?? "";
+    if (note) { note.textContent = most.replace(" while it lasts", " in all").replace(", highest", ""); note.hidden = !most; }
     host.replaceChildren(...days.map((day, i) => {
-      const column = make("div", "", "day-column"), card = press("", () => pick(day), "day-card"), row = make("div", "", "day-bars"), { text, place, bars: blocks } = layer[i];
+      const column = make("div", "", "day-column"), card = press("", () => pick(day), "day-card"), row = make("div", "", "day-bars"), { text, place, more, bars: blocks } = layer[i];
       column.style.flexGrow = String(blocks.length);
       card.dataset.day = day.key; card.dataset.flood = String(day.flood?.rank ?? 0);
       card.setAttribute("aria-pressed", String(day.key === picked));
@@ -53,7 +56,7 @@ export function createDayCards({ moduleAt, host, view, select, context, show, se
       if (unit) number.append(make("span", unit, "day-unit"));
       card.append(make("span", day.label, "day-label"), number);
       const flood = day.flood?.rank ? `Flash flood risk ${day.flood.level.toLowerCase()}. ` : "";
-      card.title = `${day.title}. ${place ? `Most at ${place}: ${text}. ` : "Not available for the whole day. "}${flood}Tap for what to look for.`;
+      card.title = `${day.title}. ${place ? `Most at ${place}: ${text}. ` : "Not available for the whole day. "}${more ? `${more}. ` : ""}${flood}Tap for what to look for.`;
       card.setAttribute("aria-label", card.title);
       row.setAttribute("aria-hidden", "true"); // the same numbers are in the 7-day table; the layer's own slider is the keyboard control
       row.append(...blocks.map((b: Block) => {

@@ -65,7 +65,7 @@ export function riverTrigger(row, reservoirs = []) {
   };
 }
 import { METERS_PER_MILE } from './nearby-search.js';
-import { roadInCurrentView } from './roads.js';
+import { roadInCurrentView, roadIsOld } from './roads.js';
 
 
 /** Approximate shortest horizontal distance in a one-mile Fresno vicinity, using every line part. */
@@ -80,7 +80,7 @@ export function careRoadTriggers(point, roads, now = Date.now()) {
     return Math.min(best, Math.hypot(x+t*dx,y+t*dy));
   }, Infinity);
   return roads.flatMap(({ row, feature, bounds }) => {
-    if (!roadInCurrentView(row, now) || !bounds || !feature ||
+    if (!roadInCurrentView(row, now) || roadIsOld(row, now) || !bounds || !feature ||
       point.x < bounds[0] - .025 || point.x > bounds[2] + .025 ||
       point.y < bounds[1] - .025 || point.y > bounds[3] + .025) return [];
     const {type, coordinates} = feature.geometry;

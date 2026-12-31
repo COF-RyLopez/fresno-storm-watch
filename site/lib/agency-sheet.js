@@ -23,6 +23,7 @@ export function agencySheet({area,to,asks,by='',from='',lines=[],level=null,titl
   now:seen,
   gaps:[...(missing.length?[`Could not be checked: ${missing.join(', ')}.`]:[]),`Why you: ${to.role}.`],
   ahead:[{label:'Area to watch',value:area.name,note:area.headline},
+   ...(area.official?[{label:'Official rating',value:'NWS Hanford',note:area.official}]:[]),
    ...(area.rows??[]).map(r=>({label:'Mudslide check',value:r.value,note:`${r.label.toLowerCase().replace('usgs','USGS')}, ${r.note}`})),
    ...lines.map(l=>{const i=l.indexOf(': ');return {label:'Forecast',value:l.slice(0,i),note:l[i+2].toUpperCase()+l.slice(i+3)};}),
    ...running.map(a=>({label:'NWS alert',value:a.name,note:`${alertWhen(a,now)}${a.note?`. ${a.note}`:''}`})),

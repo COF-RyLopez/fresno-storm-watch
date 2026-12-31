@@ -1,6 +1,6 @@
 /** What the focus view says about the one alert or area that is open: its name, whose words these are, what and when, and one line on what is
  *  in the way. Pure: no map, no page. docs/command-weather-layout.md, "One alert at a time". */
-import {alertGlance,alertWhen,alertWhere,rankAlerts} from './alert-list.js';
+import {alertAmounts,alertGlance,alertWhen,alertWhere,rankAlerts} from './alert-list.js';
 import {advisoryForecastMode} from './command-model.js';
 import {snowAdvisoryCandidate} from './command-snow.js';
 
@@ -26,9 +26,12 @@ export function focusCard(concern,area,now=Date.now()){
   text:[area.card.text,area.who.cities.length?`${area.who.cities.length>1?'Cities':'City'} affected: ${area.who.cities.map(c=>c.name).join(', ')}.`:''].filter(Boolean).join(' ')};
  const glance=alertGlance(concern,now),kind=KIND.exec(concern.name)?.[1].toLowerCase(),when=alertWhen(concern,now);
  const travel=glance?.rows.find(r=>r.label==='Travel');
+ const amounts=alertAmounts(concern),where=[...new Set(amounts.map(a=>a.where).filter(Boolean))];
+ const cells=[...(concern.guidance?.tags??[]).map(t=>({label:t.label,value:t.value[0].toUpperCase()+t.value.slice(1).toLowerCase(),level:/** @type {2} */(2)})),
+  ...amounts.map(a=>({label:a.label,value:a.value,level:/** @type {2|1} */(kind==='warning'?2:1)}))];
  return {name:concern.name,tone:'alert',source:kind?`NWS ${kind}`:'National Weather Service',headline:when,
   text:[glance?.headline??'',travel?`Travel: ${travel.value[0].toLowerCase()}${travel.value.slice(1)}.`:'',concern.mapGap?'':`Where: ${alertWhere(concern)}.`].filter(Boolean).join(' '),
-  strip:concern.guidance?.tags?.length?{note:'From the NWS warning',cells:concern.guidance.tags.map(t=>({label:t.label,value:t.value[0].toUpperCase()+t.value.slice(1).toLowerCase(),level:2}))}:null,
+  strip:cells.length?{note:`From the NWS ${kind??'alert'}${where.length?`. Highest amounts ${where.join(' and ')}`:''}`,cells}:null,
   // An outline that is missing or only approximate is said on the card, with the places in words.
   gap:concern.mapGap?`${concern.features?.length?'Whole forecast zones shown. The alert may cover only part.':concern.mapGap} Where: ${alertWhere(concern)}.`:null,forecast:forecastButton(concern)};
 }

@@ -287,7 +287,10 @@ small {
 .important strong { font-size:28px; line-height:1.15; font-weight:700; letter-spacing:-.01em; color:#ffc978; }
 .important span { font-size:17px; font-weight:600; color:#fff; }
 .important small { font-size:14px; color:#f1e3c6; }
+.important small.official { font-size:15px; font-weight:600; color:#fff; }
 .important button { pointer-events:auto; margin-top:8px; padding:0 14px; background:#121c21d9; border:1px solid #ffffff3d; text-shadow:none; font-weight:600; }
+
+.important-actions { display:flex; gap:8px; }
 .important button:hover { background:#34474e; }
 /* What got worse since the last look: the one solid orange thing on the page, and gone once each place is opened. */
 .important .change-bar { display:flex; align-items:center; gap:10px; justify-self:stretch; min-height:48px; padding:5px 12px; border:0; border-radius:8px; background:#ffb84d; color:#14191c; text-align:left; font-weight:400; }
@@ -635,7 +638,8 @@ summary {
 .maplibregl-ctrl-attrib.maplibregl-compact { background-color:#121c21cc!important; }
 .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { filter:invert(1); }
 .forecast-dock { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:0 16px; padding:6px 16px 10px; background:var(--surface); border-top:1px solid var(--line); }
-.forecast-dock > .day-cards { flex:1 0 100%; }
+.forecast-dock > :is(.day-cards,.day-more) { flex:1 0 100%; }
+.day-more { margin:2px 6px 0; font-size:14px; font-weight:600; color:#ffc978; }
 .weather-dock { flex:1 1 640px; min-width:0; display:grid; grid-template-columns:auto minmax(150px,1fr) auto; grid-template-areas:"controls now legend"; align-items:center; gap:0 14px; font-size:12px; }
 .weather-dock[hidden] { display:none; }
 .weather-now { grid-area:now; display:flex; align-items:center; gap:2px; min-width:0; }
@@ -1240,10 +1244,14 @@ summary {
   .map-panel > .important:not([hidden]) { grid-template-columns:minmax(0,1fr) auto; column-gap:10px; max-width:none; margin:0; padding:8px 12px; border-radius:0; border-bottom:1px solid var(--line); background:var(--surface); }
   .map-panel > .important > :is(strong,span,small) { grid-column:1; }
   .map-panel > .important > small { grid-column:1/-1; line-height:1.35; }
-  .map-panel > .important > button { grid-column:2; grid-row:1/3; align-self:center; margin:0; }
+  .map-panel > .important > :is(button,.important-actions) { grid-column:2; grid-row:1/3; align-self:center; margin:0; }
+  .important-actions button { margin:0; }
+  .important .say-county { display:none; } /* in Key messages here */
+  .map-panel > .important > small.official { grid-row:3; }
+  .map-panel > .important > small.amounts { display:none; } /* one tap away on the alert's card, so the map keeps its room */
   /* The whole width, in place of the rain line, so the map keeps its room. */
-  .map-panel > .important > .change-bar { grid-column:1/-1; grid-row:3; align-self:stretch; margin-top:6px; }
-  .map-panel > .important:has(.change-bar) > small { display:none; }
+  .map-panel > .important > .change-bar { grid-column:1/-1; grid-row:4; align-self:stretch; margin-top:6px; }
+  .map-panel > .important:has(.change-bar) > small:not(.official) { display:none; }
   #attention-shell,#evidence { --calcite-shell-panel-width:100vw; --calcite-shell-panel-max-width:100vw; }
   .map-tools[layout="horizontal"] { height:60px; }
   .map-tools :is(#attention-toggle,.desk-tool),.maplibregl-ctrl-group { display:none; } /* fingers zoom and tilt; the tab below opens the list */
@@ -1288,6 +1296,8 @@ summary {
   .answer-card { flex:0 0 auto; padding:0 11px; font-size:14px; }
   /* Play and time on one line, colours on the next; the bars do the stepping. */
   .weather-dock,.weather-dock:is([data-mode="radar"],[data-mode="clouds"]) { flex:1 1 100%; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"controls now" "legend legend"; gap:0 10px; }
+  /* The line beside it says the same in full; both together squeezed it into a tall column. A screen reader still gets this one. */
+  .weather-dock .forecast-playback-status[data-phase="message"] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .weather-dock:is([data-mode="radar"],[data-mode="clouds"],[data-mode="snow-pack"],[data-mode="ground"],[data-mode="creeks"],[data-mode="rivers"]) { grid-template-columns:minmax(0,1fr); grid-template-areas:"now" "controls" "legend"; }
   .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) #weather-controls > button:not(:first-child) { display:none; }
   .weather-now #weather-time { flex:1; }
@@ -1301,7 +1311,7 @@ summary {
   .day-unit { display:none; } /* the colour bar above names it */
   .day-bars { height:44px; gap:1px; }
   /* An open day takes the place of the layers and the week, so the map keeps its height. */
-  .map-panel:has(> #day-view:not([hidden])) .forecast-dock > :is(.weather-answers,.day-cards) { display:none; }
+  .map-panel:has(> #day-view:not([hidden])) .forecast-dock > :is(.weather-answers,.day-cards,.day-more) { display:none; }
   .map-panel:has(> #day-view:not([hidden])) .forecast-dock:not(:has(.weather-dock:not([hidden]))) { display:none; }
   .day-view { margin:0; padding:8px 12px; border:0; border-top:1px solid var(--line); border-radius:0; background:var(--surface); }
   .day-view h2 { font-size:16px; }
@@ -1340,7 +1350,8 @@ summary {
   .map-caption small { display:none; }
   .important strong { font-size:17px; }
   .important span { font-size:13px; }
-  .important small { display:none; }
+  .important small:not(.official) { display:none; }
+  .important small.official { font-size:12px; }
   .forecast-dock { padding:0 10px 4px; }
   .day-bars { height:26px; }
 }
@@ -1525,6 +1536,14 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .report-picture { display:block; width:100%; height:auto; border-radius:8px; }
 .report-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 
+#say-it { --calcite-dialog-size-x:min(640px,96vw); --calcite-dialog-max-size-x:96vw; }
+#say-it h3 { margin:16px 0 8px; font-size:14px; color:var(--calcite-color-brand, #7fd6c2); }
+.say-parts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 18px; margin:16px 0 0; }
+.say-parts dt { font-size:14px; line-height:1.6; font-weight:600; color:#ffb84d; }
+.say-parts dd { margin:0; font-size:18px; line-height:1.45; color:var(--calcite-color-text-1); user-select:text; }
+#say-it .report-fields { margin-top:18px; }
+@media (max-width:600px) { .say-parts { grid-template-columns:1fr; gap:2px; } .say-parts dd { margin-bottom:10px; font-size:17px; } }
+
 /* One alert at a time (docs/command-weather-layout.md): the map, a way back, a way on, and one card. */
 .focus-view { position:absolute; inset:0; z-index:2; pointer-events:none; }
 .focus-top { position:absolute; top:20px; left:24px; right:24px; display:flex; justify-content:space-between; gap:12px; }
@@ -1551,7 +1570,7 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .focus-actions .focus-main[aria-pressed="true"],.focus-actions .focus-main[aria-expanded="true"] { background:#34474e; color:inherit; }
 .one-alert :is(.map-header,.map-back,.day-view,.maplibregl-ctrl-bottom-left) { display:none!important; }
 /* Also while its Details are open: another layer would be drawn under the dark. */
-.alert-open :is(.important,.day-view,#map-wide),.alert-open:not(.alert-weather) .forecast-dock,.alert-open .forecast-dock > :is(.weather-answers,.day-cards) { display:none!important; }
+.alert-open :is(.important,.day-view,#map-wide),.alert-open:not(.alert-weather) .forecast-dock,.alert-open .forecast-dock > :is(.weather-answers,.day-cards,.day-more) { display:none!important; }
 @media (max-width:700px) and (min-height:521px) {
   /* The map takes the whole screen; the card is a sheet at its foot. */
   .one-alert :is(.command-header,.mobile-panes) { display:none; }

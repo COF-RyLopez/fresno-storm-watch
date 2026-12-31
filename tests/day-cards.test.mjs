@@ -43,6 +43,11 @@ test('what to look for: the numbers first, alerts and the rest behind them, and 
  assert.deepEqual(look.notes,[]);assert.equal(look.more[0],'Fresno: 0.5 in of rain.');
  const windy={...week()[3],alerts:[{...alert,name:'High Wind Warning'}]};
  assert.match(dayLook(windy,{},now).rows[2].note,/wind alert may expect more$/);
+ const blizzard={...week()[3],alerts:[{...alert,name:'Blizzard Warning',guidance:{what:'Total snow accumulations of 7 to 10 feet above 8,000 feet. Winds gusting as high as 70 mph.'}}]};
+ const more=dayLook(blizzard,{},now).rows;
+ assert.match(more[0].note,/\. Blizzard Warning: up to 10 ft while it lasts, highest above 8,000 feet$/);assert.match(more[2].note,/\. Blizzard Warning: up to 70 mph$/);
+ assert.equal(dayBars([blizzard],'gust',now)[0].more,'Blizzard Warning: up to 70 mph');assert.equal(dayBars([blizzard],'rain',now)[0].more,'');
+ assert.equal(dayBars([{...blizzard,gust:{...blizzard.gust,value:80}}],'gust',now)[0].more,'','the table already shows more');
  assert.match(dayLook(week()[1],{alertsChecked:false,outlook:{days:[],missing:2}},now).notes.join(' '),/alerts could not be checked.*could not be fully checked/);
 });
 test('maps are offered only as far as they reach',()=>{
