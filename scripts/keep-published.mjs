@@ -45,6 +45,7 @@ export const FEEDS={
   'basin-rain':{index:'basin-rain-latest.json'},
   'creek-ranges':{index:'creek-ranges-latest.json'},
   'creek-sensors':{index:'creek-sensors-latest.json'},
+  'station-wind':{index:'station-wind-latest.json'},
   'city-posts':{index:'city-posts-latest.json'},
   // Live reports can be withdrawn by their publisher (or by WAZE_PUBLISH), so an old copy is never put back.
   waze:null,calls:null,

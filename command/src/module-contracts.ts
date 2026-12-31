@@ -65,6 +65,7 @@ export interface Modules {
   "say-it": typeof import("../../site/lib/say-it.js");
   "command-assets": typeof import("../../site/lib/command-assets.js");
   "command-data": typeof import("../../site/lib/command-data.js");
+  "station-wind": typeof import("../../site/lib/station-wind.js");
   "command-gust": typeof import("../../site/lib/command-gust.js");
   "command-model": typeof import("../../site/lib/command-model.js");
   "command-rain": typeof import("../../site/lib/command-rain.js");

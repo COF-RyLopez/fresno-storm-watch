@@ -214,7 +214,7 @@ function placeDayView() {
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
-  moduleAt, county, host: $("weather-answers"), snowViews: $("snow-views"),
+  moduleAt, county, host: $("weather-answers"), layerViews: $("layer-views"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");

@@ -292,9 +292,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       const p = f.properties;
       if (p?.bubble) {
         const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
-        bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, 0], record: p, order: 4 })); continue;
+        bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, p.station ? 8 / BUBBLE_PX : 0], record: p, order: 4 })); continue;
       }
-      marker(dot(f.properties?.color || '#9fd2ff', 8, '#eef8ff'), lon, lat, { px: 20, record: f.properties, order: 2 });
+      marker(dot(p?.color || '#9fd2ff', p?.station ? 4 : 8, '#eef8ff'), lon, lat, { px: p?.station ? 12 : 20, record: f.properties, order: 2 });
       if (f.properties?.label) marker(label(f.properties.label, '#eef8ff', 13), lon, lat, { px: 22, anchor: [0.5, -0.3], order: 2 });
     }
   }

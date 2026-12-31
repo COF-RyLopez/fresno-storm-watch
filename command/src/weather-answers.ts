@@ -18,8 +18,12 @@ export const CARDS: readonly Card[] = [
   { id: "snow", name: "Snow", mode: "snow-forecast", question: "Snow coming?", icon: "snow", headline: "Checking…", detail: "NWS forecast", load: "snow" },
   { id: "ground", name: "Ground", mode: "ground", question: "Ground soaked?", icon: "ground", headline: "Checking…", detail: "NOAA model", load: "ground" },
 ];
-export const SNOW_VIEWS: readonly [WeatherMode, string][] = [["snow-forecast", "Forecast"], ["snow-now", "On the ground"], ["snow-pack", "Snowpack"]];
-export const cardFor = (mode: WeatherMode) => CARDS.find(c => c.mode === mode || c.id === "snow" && mode.startsWith("snow-"));
+/** Layers with more than one view of the same thing, switched above the map's controls. */
+export const LAYER_VIEWS: Readonly<Record<string, readonly [WeatherMode, string][]>> = {
+  wind: [["gust", "Forecast"], ["gust-now", "Measured now"]],
+  snow: [["snow-forecast", "Forecast"], ["snow-now", "On the ground"], ["snow-pack", "Snowpack"]],
+};
+export const cardFor = (mode: WeatherMode) => CARDS.find(c => c.mode === mode || LAYER_VIEWS[c.id]?.some(([view]) => view === mode));
 /** Refresh with the forecasts' own publishing rhythm; the answer text carries its own age when a check is late. */
 const REFRESH = 15 * 60000;
 /** What a tap does. An expected time opens there; rain then plays on, wind and snow hold on the moment they answered with.
@@ -33,12 +37,14 @@ export function openOptions(card: Card, answer?: Answer) {
   return {};
 }
 
-export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, openWeek, county, schedule = setTimeout }: {
-  county?: Promise<any>; moduleAt: ModuleLoader; host: HTMLElement; snowViews: HTMLElement;
+export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, openWeek, county, schedule = setTimeout }: {
+  county?: Promise<any>; moduleAt: ModuleLoader; host: HTMLElement; layerViews: HTMLElement;
   open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; openWeek?(): void; schedule?: typeof setTimeout;
 }) {
   const request = new AbortController(), answers = new Map<string, Answer>();
   let storm: StormSpan = { end: null, wind: null };
+  /** The highest gust measured at a station, for the Wind card: a forecast number never stands in for it. */
+  let measured = "";
   let mode: WeatherMode = "off", timer: ReturnType<typeof setTimeout> | undefined, loading = false;
   const text = (tag: string, value: string, className: string) => {
     const n = document.createElement(tag); n.textContent = value; n.className = className; return n;
@@ -61,12 +67,12 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
   week.append(weekIcon, text("b", "7-day table", "answer-name"), text("strong", "Week ahead", "answer-headline"), text("small", "Rain, snow, wind, thunder", "answer-detail"));
   week.onclick = () => openWeek?.();
   host.replaceChildren(...cards.map(c => c.node), ...(openWeek ? [week] : []));
-  const views = SNOW_VIEWS.map(([value, name]) => {
+  const views = Object.entries(LAYER_VIEWS).flatMap(([id, list]) => list.map(([value, name]) => {
     const node = text("button", name, "") as HTMLButtonElement;
     node.type = "button"; node.onclick = () => { if (mode !== value) open(value, {}); };
-    return { value, node };
-  });
-  snowViews.replaceChildren(...views.map(v => v.node));
+    return { id, value, node };
+  }));
+  layerViews.replaceChildren(...views.map(v => v.node));
 
   function show(id: string, answer: Answer) {
     const c = cards.find(x => x.card.id === id)!;
@@ -74,7 +80,7 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
     c.node.dataset.state = answer.state;
     c.headline.textContent = answer.headline; c.detail.textContent = answer.detail;
     // NWS wind alerts can expect more than the forecast grid shows, so the number never stands alone.
-    const extra = id === "wind" ? storm.wind || "" : answer.extra || "";
+    const extra = id === "wind" ? [storm.wind, measured].filter(Boolean).join(". ") : answer.extra || "";
     c.extra.textContent = extra; c.extra.hidden = !extra;
     c.node.title = [`${answer.headline}. ${answer.detail}.`, extra && `${extra}.`, answer.place && `Most at ${answer.place} (NWS Hanford grid).`].filter(Boolean).join(" ");
   }
@@ -88,7 +94,10 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
       read = storm;
       await Promise.all(([
         ["rain", () => source.loadRainAnswer(request.signal, storm.end)],
-        ["wind", () => source.loadGustAnswer(request.signal, storm.end)],
+        ["wind", async () => {
+          measured = await moduleAt("station-wind").then(m => m.loadMeasuredLine(request.signal)).catch(() => "");
+          return source.loadGustAnswer(request.signal, storm.end);
+        }],
         ["radar", async () => source.loadRadarAnswer(request.signal,
           await Promise.race([county, new Promise((_, fail) => setTimeout(() => fail(Error("County outline not loaded")), 25000))]))],
         ["clouds", () => source.loadSkyAnswer(request.signal)],
@@ -130,8 +139,8 @@ export function createWeatherAnswers({ moduleAt, host, snowViews, open, close, o
           host.scrollBy({ left: box.left + box.width / 2 - row.left - row.width / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
         }
       }
-      snowViews.hidden = !value.startsWith("snow-");
-      for (const v of views) v.node.setAttribute("aria-pressed", String(v.value === value));
+      layerViews.hidden = !active || !LAYER_VIEWS[active.id];
+      for (const v of views) { v.node.hidden = v.id !== active?.id; v.node.setAttribute("aria-pressed", String(v.value === value)); }
     },
     destroy() { request.abort(); clearTimeout(timer); },
   };
