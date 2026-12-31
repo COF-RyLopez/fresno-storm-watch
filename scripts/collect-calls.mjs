@@ -39,6 +39,13 @@ export function parseChp(xml){
   });
 }
 
+/** The Fresno center always has a few logs open. CHP sometimes sends the file without them: that is a failed check, never "no calls".
+ * @param {string} xml @returns {object[]} */
+export function fresnoLogs(xml){
+  const logs=parseChp(xml);
+  if(!logs.length)throw new Error('CHP sent no Fresno calls at all; not checked');
+  return logs;
+}
 /** Allowlist, county polygon, then minimise: public log number, type, road location, rounded point. Free-text details never leave. */
 export function filterChp(logs,rings){
   const counts={...emptyCounts(),logs:logs.length},calls=[],seen=new Set();
@@ -95,7 +102,7 @@ export async function collectCalls({county,previous=null,fetchImpl=fetch,now=Dat
   let chp=prior('chp'),fire=prior('fire');
   try{
     const r=await fetchImpl(CHP_FEED,{cache:'no-store',signal:AbortSignal.timeout(TIMEOUT_MS)});
-    const out=filterChp(parseChp((await bounded(r,MAX_BYTES,'CHP log','CHP log too large')).toString('utf8')),rings);
+    const out=filterChp(fresnoLogs((await bounded(r,MAX_BYTES,'CHP log','CHP log too large')).toString('utf8')),rings);
     chp=out.calls;Object.assign(sources.chp,{checkedAt:at,counts:out.counts});
   }catch(error){sources.chp.error=String(error?.message||'CHP log unavailable').slice(0,180);}
   try{
