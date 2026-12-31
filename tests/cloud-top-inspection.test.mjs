@@ -59,3 +59,28 @@ test('Command routes full tapped readings to Details instead of opening a map po
   assert.equal(reading,record);assert.equal(opened,0);view.destroy();
  }finally{restore();}
 });
+
+test('with weather open, open ground and the area over it read the weather; places keep their own words',async()=>{
+ const map=new EventEmitter(),canvas=new EventTarget();canvas.style={};canvas.clientWidth=600;canvas.clientHeight=400;
+ class Node{constructor(){this.style={};this.hidden=true;}setAttribute(){}append(...nodes){this.text=nodes.map(n=>n.textContent??n).join('');}prepend(){}remove(){}set textContent(v){this.text=v;}get textContent(){return this.text;}}
+ const made=[];
+ map.getCanvas=()=>canvas;map.isMoving=()=>false;map.unproject=()=>({lng:-119,lat:37});
+ map.getContainer=()=>({append:n=>made.push(n),getBoundingClientRect:()=>({left:0,top:0,width:600,height:400}),parentElement:{querySelectorAll:()=>[]}});
+ class Popup{remove(){}isOpen(){return false;}}
+ let hover=true,record=null;const selected=[];
+ const restore=stubGlobals({document:{createElement:()=>new Node()},matchMedia:()=>({matches:hover}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){}});
+ try{
+  const view=installCloudTopInspection({map,Popup,recordAt:()=>record,onSelect:r=>selected.push(r),onInspect(){},getSurface:()=>null,getMetadata:()=>null});
+  const tip=made[0],event={point:{x:30,y:30},lngLat:{lng:-119,lat:37}},settle=()=>new Promise(setImmediate);
+  view.weather(async()=>({title:'1–2 in of rain',detail:'Fri',color:'#111111',band:4}));
+  map.emit('mousemove',event);await settle();assert.equal(tip.text,'1–2 in of rain\nFri');assert.equal(tip.hidden,false);
+  map.emit('movestart');assert.equal(tip.hidden,true);map.emit('moveend');await settle();assert.equal(tip.hidden,false,'The reading returns once the map stops.');
+  view.clear();await settle();assert.equal(tip.hidden,false,'A data refresh must not drop the reading.');
+  record={id:'a',name:'Flood Watch',backdrop:true};map.emit('mousemove',event);await settle();
+  assert.equal(tip.text,'1–2 in of rain\nFri\nFlood Watch');map.emit('click',event);assert.equal(selected.length,1);
+  record={name:'Kings gauge',hoverText:'3.1 ft'};map.emit('mousemove',event);await settle();assert.equal(tip.text,'3.1 ft');
+  record=null;hover=false;map.emit('click',event);await settle();map.emit('mouseout',{});assert.equal(tip.hidden,false,'A tap reading outlives the finger.');
+  view.weather(null);assert.equal(tip.hidden,true);map.emit('click',event);await settle();assert.equal(tip.hidden,true);
+  view.destroy();assert.equal(map.listenerCount('moveend'),0);
+ }finally{restore();}
+});

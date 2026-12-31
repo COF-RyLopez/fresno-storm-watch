@@ -254,7 +254,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  }
  const gaugeImages=new Map();
  const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-cards-small','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill','watch-city-names'];
- const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
+ const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0],hit=(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top);return hit&&{...hit.properties,...(['watch-polygons','watch-burn-fill'].includes(hit.layer.id)?{backdrop:true}:{})};};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
  const weatherBefore=addWeatherShelf(map,aboveWater(style.layers));
@@ -384,6 +384,8 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   glides(){return !destroyed&&![...glides.values()].some(g=>g.broken);},
   /** Finish any move in hand, so a pause rests on a published time. */
   settleWeather(){for(const g of glides.values())g.settle();},
+  /** What the open layer shows at a point, for the cursor. */
+  weatherReading(read,onReading){if(!destroyed)inspection.weather(read,onReading);},
   regionalRadar(image,options){return glide('watch-regional-radar',image,{paint:{'raster-opacity':.65},strength:()=>.65},options);},
   context({key,counties,cities,burnScars,floodZones=null,satelliteWater=null,floodAreas=null,powerNetwork=null}){
    if(destroyed||key===contextKey&&counties===countiesRef)return;

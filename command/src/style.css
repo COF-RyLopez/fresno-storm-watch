@@ -479,6 +479,8 @@ small {
   overflow-y: auto;
 }
 .watch-feature-hover .maplibregl-popup-content { white-space: pre-line; font-size: 12px; }
+.watch-map-preview strong { font-size:14px; font-weight:600; }
+.watch-map-preview strong i { display:inline-block; width:11px; height:11px; margin-right:7px; border-radius:2px; box-shadow:0 0 0 1px #ffffff59; }
 .watch-map-preview { position:absolute; z-index:5; pointer-events:none; padding:10px 12px; background:var(--raised); color:#e9eeef; box-shadow:0 4px 14px #0005; border-radius:6px; font:12px/1.45 Inter,Arial,sans-serif; white-space:pre-line; overflow:hidden; overflow-wrap:anywhere; }
 @media (max-width: 700px), (max-height: 520px) {
   /* Long tap readouts use an inset card; an anchored popup can extend beyond a narrow map. */
@@ -838,6 +840,9 @@ summary {
 .key-facility { width:9px!important; height:9px; background:#cfe6ee; transform:rotate(45deg); margin:0 2px!important; }
 .key-gauge { height:12px; width:18px!important; border:2px solid #6cc3e6; border-radius:4px; background:#13232b; }
 #weather-legend .legend-band { white-space:nowrap; }
+/* The colour under the cursor, marked in the key. Nothing here may change its size: the map would resize and drop the reading. */
+#weather-legend .legend-band.under-cursor { color:#fff; }
+#weather-legend .legend-band.under-cursor .legend-swatch { box-shadow:0 0 0 2px #fff; position:relative; }
 #weather-controls button calcite-icon { pointer-events:none; }
 #gauge-colors { display:flex; flex-wrap:wrap; gap:6px 10px; margin:10px 0; }
 #gauge-readings p { white-space:pre-line; }

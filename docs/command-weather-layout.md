@@ -64,6 +64,17 @@ Ryan: radar and other layers "might be clipping what is over the pacific ocean w
 - **Satellite clouds reach from west of Hawaii to the Rockies** (160 to 106 W). They used to stop about 125 miles off San Francisco. They stay off until asked for: Clouds, in Weather details, while radar is open.
 - **Still ends near the coast:** radar itself (the coast's radars do not see far out), and the 3D forecast clouds, which cover central California only.
 
+## The weather under the cursor (2026-12-31)
+
+Ryan asked for a hover on the weather layers, "another way of seeing what's in the legend, but as they cursor over the map".
+
+- **Point at the map** and a small box gives the open layer's value there, its colour, the forecast time and the source. The same colour is outlined in the key. On a phone, a tap on open ground does the same. It works on the standard map, the 3D map and the wide view.
+- **It reads what is drawn** (`site/lib/weather-readout.js`): the painted class for rain, snow, snowpack, ground and radar; the model cell for gusts; the column overhead for clouds. So it cannot disagree with the picture. In the wide view it names GFS where GFS is what shows.
+- **A clear spot is never called dry or zero.** It says that nothing is mapped, and what that can mean (under 0.01 in, no data, no radar coverage).
+- **It belongs to a published time**, like the numbers on places. While a forecast plays, a resting cursor answers again at each time.
+- **Places first.** A gauge, road, camera or named place keeps its own box. An open alert or area covers the ground, so there the weather comes first and its name last; a click still opens it.
+- **Creeks and Rivers** keep the boxes they had. The NWS backup for gusts has values at nine places only, so open ground gives none.
+
 ## Creeks (2026-12-29)
 
 Watersheds colored by the rain headed for them, with their names, creek lines and level cards, second in the layer row. Rules: [creeks-layer.md](creeks-layer.md).

@@ -43,6 +43,7 @@ const button = (text: string, action: () => void, cls?: string) => {
 };
 /** On the strip every frame is within three days, so weekday and hour are unambiguous; Details keeps the full dates. */
 const stripTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric" });
+const scanTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
 /** "Fri 4 AM – 10 AM", "Thu 10 PM – Fri 4 AM". Intl's own range format adds day numbers when the weekday changes. */
 export const stripRange = (start: number, end: number) => {
   const [a, b] = [stripTime.format(start), stripTime.format(end)].map(x => x.replace(",", ""));
@@ -118,6 +119,19 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (!features.length && !placePoints.length) return;
     placePoints = features;
     if (!weatherSuspended) getMap()?.gustPoints(features, {steady: !!forecastPlayer?.playing});
+  };
+  /** What the layer on the map says at a point, for the cursor. Set with each published time, so words match the time shown. */
+  let reading: any = null, readingTurn = 0;
+  const lightKey = (shown: {band?: number} | null) => $("weather-legend").querySelectorAll(".legend-band")
+    .forEach((band, i) => band.classList.toggle("under-cursor", shown?.band === i));
+  const putReading = () => getMap()?.weatherReading?.(weatherSuspended ? null : reading, lightKey);
+  const readAs = (make: ((readers: Modules["weather-readout"]) => any) | null) => {
+    const turn = ++readingTurn;
+    if (!make) { reading = null; putReading(); return; }
+    void moduleAt("weather-readout").then(make).catch(() => null).then(next => {
+      if (destroyed || turn !== readingTurn) return;
+      reading = next; putReading();
+    });
   };
   let checkedAdvisory: string | undefined, advisoryWeatherId: string | undefined, advisoryPlaybackIntent: string | undefined;
   const snowSummaries = new Map<string,string>();
@@ -199,6 +213,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           if (!active()) return;
           info.textContent = "Snow cover · source file " + date(snow.fileTime);
           colors([{ label: "Mapped snow", color: "#eef8ff" }]);
+          readAs(r => r.keyReader(snow, [{ label: "Snow on the ground", color: "#eef8ff" }], { title: (label: string) => label, detail: `Satellite analysis · ${stripTime.format(snow.fileTime).replace(",", "")}`,
+            clear: { title: "No snow mapped here", detail: "Snow-free, or no data" } }));
         } else {
           items.replaceChildren(el("p", "NWS six-hour new snowfall in inches. Point guidance is separate; missing coverage stays unknown."),
             link("NWS Hanford snowfall ranges and probabilities", source.HANFORD_WINTER));
@@ -247,8 +263,9 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
                 info.textContent="New snow · "+timeLabel+(w.grid.snowCells===0 ? " · No accumulation in valid cells" : "");
                 $("weather-issued").textContent=validLabel+" · NWS snowfall issued "+localForecastTime.format(w.grid.issued);
                 colors([{label:"0",color:"#365f75"},...grid!.legend],"inches of new snow in 6 h","Clear outside grid or where data is missing",true);
+                readAs(r=>r.snowReader(image,grid!.legend,timeLabel));
               } else {
-                $("weather-legend").hidden=true;
+                $("weather-legend").hidden=true;readAs(null);
                 info.textContent="Snowfall grid unavailable · point guidance · "+timeLabel;
               }
               renderEvidence();
@@ -260,12 +277,13 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           snowDraw=()=>void player.select(Number(picker.value));
           if(!frames.length){
             info.textContent="No six-hour snowfall forecast available during this advisory";
-            getMap()?.snowfall(null);getMap()?.snowPoints([]);$("weather-legend").hidden=true;
+            getMap()?.snowfall(null);getMap()?.snowPoints([]);$("weather-legend").hidden=true;readAs(null);
           }
         }
       } catch {
         if (!active()) return;
         snowDraw = null;
+        readAs(null);
         snowSummaries.clear();
         getMap()?.snowCover(null);
         getMap()?.snowfall(null);
@@ -329,6 +347,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
         $("weather-issued").textContent = (change ? "Estimated change · " : "Estimated total · ") + when + (stale ? " · NOAA has not posted a newer day" : "") +
           ` · Snow water ${change ? "change" : "total"}: ` + source.snowpackSummary(entry, change ? "change" : "water") + " · NOAA SNODAS, latest day " + localForecastTime.format(snapshot.days.at(-1)!.valid);
         colors(change ? legend.change : legend.water, change ? "Snow depth change · inches" : "Water in the snow · inches", "Clear where there is no snow or no estimate");
+        const spot = change ? `24 hours to ${stripTime.format(entry.valid).replace(",", "")}` : stripTime.format(entry.valid).replace(",", "");
+        readAs(r => r.keyReader(image, change ? legend.change : legend.water, {
+          title: (label: string) => change ? `Snow depth ${label === "Within 1" ? "within 1 in of the day before" : label.replace(/^\S+( to \S+)?/, n => `${n} in`)}` : `${label} in of water in the snow`,
+          detail: `${spot}\nNOAA SNODAS estimate`, clear: { title: "No snow here", detail: `${spot}\nOr no estimate` } }));
       } catch {
         if (active() && turn === drawing) clear("Snowpack map unavailable for this day");
       }
@@ -408,6 +430,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           : `${day!.forecast ? "Model forecast for" : "Estimate for"} ${localForecastTime.format(day!.valid)} · ${Math.round(day!.wetPercent)}% of Fresno County in its wettest quarter`;
         if (rain) colors(legend.flag, "Forecast rain in 24 hours, on wet ground", "Clear: under 1 inch, or ground not in its wettest quarter by then");
         else colors(legend.wetness, "Compared with the same spot on past winter days", "Clear where there is no soil estimate");
+        const spot = rain ? "24 hours, within the next 5 days" : `${day!.forecast ? "Forecast for" : "Estimate for"} ${stripTime.format(day!.valid).replace(",", "")}`;
+        readAs(r => r.keyReader(image, rain ? legend.flag : legend.wetness, rain
+          ? { title: (label: string) => `${label.replace(" or more", "+")} of rain on wet ground`, detail: spot, clear: { title: "Not marked", detail: "Under 1 in of rain, or drier ground" } }
+          : { title: (label: string) => label, detail: `${spot}\nAgainst past winters at this spot`, clear: { title: "No soil estimate here", detail: spot } }));
       } catch {
         if (active() && turn === drawing) clear("Ground saturation map unavailable");
       }
@@ -533,6 +559,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   function suspendWeather() {
     if (weatherSuspended) return;
     weatherSuspended = true;
+    putReading();
     forecastPlayer?.pause();
     weatherViews[weatherMode]?.suspend();
     if (weatherMode === "clouds") cloudView?.suspend();
@@ -552,6 +579,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     )
       return;
     weatherSuspended = false;
+    putReading();
     weatherViews[weatherMode]?.resume();
     if (weatherMode === "rain" && drainRainRefresh?.()) return;
     if (weatherMode === "clouds") cloudView?.resume();
@@ -567,6 +595,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
   }
   function pauseWeather() {
     onProductChange();
+    readAs(null);
     syncRainSources = undefined; drainRainRefresh = undefined;
     if (syncCreeks) getMap()?.creeks?.(null);
     syncCreeks = undefined;
@@ -762,6 +791,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     forecastRequest = request;
     clearTimeout(gustTimer);
     controls.replaceChildren();
+    readAs(null);
     getMap()!.gust(null);
     getMap()!.gustPoints([]);
     $("weather-legend").hidden = true;
@@ -824,6 +854,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             $("weather-issued").textContent=`Valid ${valid} · HRRR model run ${localForecastTime.format(Date.parse(manifest.run))}${value.image.wide ? ` · GFS run ${localForecastTime.format(value.image.wideRun)}` : ''}`;
           }
           colors(source.gustLegend,forecast.provider === 'nws' ? "mph gusts at sample places" : "mph gusts", value.image?.wide ? WIDE_NOTE : "",true);
+          readAs(forecast.provider === "nws" ? null : r => r.gustReader(value.image,source.gustLegend,short));
           });
         },
       });
@@ -869,7 +900,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       requestUpdate();
     };
     const clearRain = () => {
-      lastRain = null; getMap()?.rain(null); $("weather-legend").hidden = true;
+      lastRain = null; readAs(null); getMap()?.rain(null); $("weather-legend").hidden = true;
       info.textContent = "Current rainfall frame unavailable · source may have updated. Choose Rain again to retry.";
     };
     async function update(autoplay = false) {
@@ -949,6 +980,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
             void rain.note?.then((note: string)=>{if(note&&currentRequest()&&lastRain===rain)title(note);});
             $("weather-issued").textContent=`Valid ${localForecastTime.formatRange(rain.cycle.start,rain.cycle.end)} · WPC issued ${localForecastTime.format(rain.cycle.issue)}${rain.wide ? ` · GFS run ${localForecastTime.format(rain.wideRun)}` : ''}`;
             colors(source.rainLegend??rain.legend,`inches in ${rain.cycle.hours} h`,[advisory?'Gauges show current observations.':'', rain.wide ? WIDE_NOTE : ''].filter(Boolean).join(' '),true);
+            readAs(r=>r.rainReader(rain,source.rainLegend,stripRange(rain.cycle.start,rain.cycle.end)));
             items.replaceChildren(el("p","Published rainfall accumulation, shown with the F.R.O.G. amount scale. Clear areas may be below 0.01 inch, outside coverage or missing. Roads, gauges and facilities show current context."),
               el("p",rain.delivery?.method==='prepared' ? "Prepared from WPC · "+date(rain.delivery.preparedAt)+" · source revision checked" : "Direct WPC delivery · prepared data unavailable or superseded"),
               link("WPC forecast source","https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml"));
@@ -986,6 +1018,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
         },
         info: $("weather-time"), items: $("weather-source"), source: link, visible, describe: answers.skyNote,
+        reading: (hour: any) => readAs(hour && (r => r.cloudReader(hour.volume, stripTime.format(hour.valid).replace(",", "")))),
       });
     }
     $("weather-controls").append(cloudView.controls);
@@ -1075,6 +1108,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
           items,
           source: link,
           visible,
+          reading: (scan: any) => readAs(scan && (r => r.radarReader(scan.image, scan.ramp, scan.legend, `Radar ${scanTime.format(scan.time)}`))),
           renderColors: (title: string, bands: any[]) => {
             colors(bands,title);
           },
