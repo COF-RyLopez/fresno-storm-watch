@@ -3,6 +3,7 @@
 // public site never receives. See docs/staff-command.md.
 import { samples } from './samples.mjs';
 import { formsPage, formsScript, formsStyle } from './forms.mjs';
+import { Refused, addEntry, readRecord } from './record.mjs';
 import { bootScript, panelScript, panelStyle } from './panel.mjs';
 
 const SITE = 'https://cof-rylopez.github.io/fresno-storm-watch';
@@ -20,12 +21,33 @@ const guard = headers => {
 const reply = (body, type, status = 200) =>
   new Response(body, { status, headers: guard(new Headers({ 'Content-Type': type, 'Cache-Control': 'private, no-store' })) });
 
-export async function handle(request, ctx, fetcher = fetch) {
+const json = (value, status) => reply(JSON.stringify(value), 'application/json', status);
+
+async function record(request, ctx, db, origin) {
+  const email = (await ctx.access.getIdentity())?.email?.toLowerCase();
+  if (!email) return json({ error: 'Sign-in required.' }, 403);
+  if (!db) return json({ on: false });
+  if (request.method !== 'POST') return json({ on: true, ...await readRecord(db, email) });
+  // Only this site's own page may write, never a form or script on another site.
+  if (request.headers.get('origin') !== origin || request.headers.get('content-type') !== 'application/json') return json({ error: 'Not allowed.' }, 403);
+  const text = await request.text();
+  if (text.length > 8000) return json({ error: 'That is too long.' }, 413);
+  try {
+    return json({ id: await addEntry(db, email, JSON.parse(text)) }, 201);
+  } catch (error) {
+    if (error instanceof Refused) return json({ error: error.message }, 400);
+    if (error instanceof SyntaxError) return json({ error: 'Not readable.' }, 400);
+    throw error;
+  }
+}
+
+export async function handle(request, ctx, fetcher = fetch, env = {}) {
   // First, for every address: no Access check means no page, even if Access is switched off by mistake.
   if (!ctx.access) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
+  const { pathname, search, origin } = new URL(request.url);
+  if (pathname === '/staff/record.json' && ['GET', 'POST'].includes(request.method)) return record(request, ctx, env.RECORD, origin);
   if (!['GET', 'HEAD'].includes(request.method)) return reply('Not allowed.', 'text/plain; charset=utf-8', 405);
 
-  const { pathname, search, origin } = new URL(request.url);
   if (pathname === '/' || pathname === '/index.html' || pathname === '/command/') {
     return new Response(null, { status: 302, headers: guard(new Headers({ Location: origin + COMMAND, 'Cache-Control': 'private, no-store' })) });
   }
@@ -66,4 +88,4 @@ export async function handle(request, ctx, fetcher = fetch) {
     { status: 200, headers: out });
 }
 
-export default { fetch: (request, env, ctx) => handle(request, ctx) };
+export default { fetch: (request, env, ctx) => handle(request, ctx, fetch, env) };

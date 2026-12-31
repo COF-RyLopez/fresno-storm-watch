@@ -4,3 +4,8 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 # Preview addresses would be extra doors to watch.
 preview_urls = false
+
+# The shared practice event record. Tables: npx wrangler d1 migrations apply storm-watch-staff-record --remote
+[[d1_databases]]
+binding = "RECORD"
+database_name = "storm-watch-staff-record"

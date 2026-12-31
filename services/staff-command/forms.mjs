@@ -21,7 +21,7 @@ export const forms = {
   209: { title: 'Incident Status Summary, adapted: main blocks only', by: 'Situation Unit Leader', blocks: [
     ['1. Incident name', 'line', 'name'], ['2. Incident number', 'line', 'number'], ['3. Report version', 'line'], ['4. Incident commander and agency', 'line', 'lead'], ['6. Incident start', 'day', 'start'],
     ['11. For time period: from', 'day', 'from'], ['11. For time period: to', 'day', 'to'], ['16 and 17. State and county', 'line', 'county'],
-    ['25. Areas affected', 'text', 'areas'], ['28. Significant events for the time period', 'text'], ['30. Damage assessment', 'text'],
+    ['25. Areas affected', 'text', 'areas'], ['28. Significant events for the time period', 'text', 'events'], ['30. Damage assessment', 'text'],
     ['35. Weather concerns', 'text', 'situation'], ['36. Projected activity in the next 12, 24, 48 and 72 hours', 'text'],
     ['37. Strategic objectives', 'text', 'objectives'], ['12. Prepared by', 'sign', 'me'], ['14. Approved by', 'sign']] },
   211: { title: 'Check-In List, adapted: main blocks only', by: 'Check-in recorder', blocks: [
@@ -110,7 +110,7 @@ async function weather() {
   if (!alerts.length) return { situation: 'No active alerts. ' + checked, safety: '', areas: '', issued: [] };
   const line = (one, name) => one.event + ' until ' + time(Date.parse(one.ends || one.expires)) + '. ' + (part(one.description, name) || one.headline || '');
   return {
-    issued: alerts.map(one => [Date.parse(one.sent), 'Weather Service', one.event + ' until ' + time(Date.parse(one.ends || one.expires)) + '.', 'National Weather Service']),
+    issued: alerts.map(one => [Date.parse(one.sent), 'Weather Service', one.event + ' until ' + time(Date.parse(one.ends || one.expires)) + '. ' + part(one.description, 'WHERE'), 'National Weather Service']),
     situation: once(alerts.map(one => line(one, 'WHAT'))).join('\\n\\n') + '\\n\\n' + checked,
     safety: once(alerts.map(one => [one.event + ': ' + part(one.description, 'IMPACTS'), (one.instruction || '').replace(/\\s+/g, ' ').trim()].filter(Boolean).join(' '))).join('\\n\\n') + '\\n\\n' + checked,
     areas: once(alerts.map(one => one.event + ': ' + part(one.description, 'WHERE'))).join('\\n\\n') + '\\n\\nThese areas can reach past Fresno County. ' + checked,
@@ -129,6 +129,7 @@ function filled(key) {
   if (key === 'sender') return [shift.person, shift.position].filter(Boolean).join(', ');
   if (key === 'now') return stamp(Date.now());
   if (key === 'checkin') return 'Checked in at ' + (shift.place || 'the EOC') + (shift.position ? ' as ' + shift.position : '') + '.';
+  if (key === 'events') return of('log').sort((a, b) => a.when - b.when).map(one => stamp(one.when) + ' ' + latest(one)).join('\\n');
   if (key === 'county') return 'California, Fresno County';
   if (key === 'map') return 'Attach the map printed from Command.';
   if (!key) return '';
@@ -152,6 +153,36 @@ function start() {
   document.querySelector('main').replaceChildren(sheet);
   sheet.querySelectorAll('textarea').forEach(grow);
 }
+// The shared record. 'on' stays false on a copy with no database, and then rows are typed on the page.
+let saved = { on: false, entries: [] }, savedFailed = false;
+const of = kind => saved.entries.filter(one => one.kind === kind);
+const latest = one => of('fix').findLast(fix => fix.ref === one.id)?.text ?? one.text;
+async function load() {
+  try {
+    const answer = await fetch('/staff/record.json', { signal: AbortSignal.timeout(15000) });
+    if (!answer.ok) throw Error(String(answer.status));
+    saved = { entries: [], ...await answer.json() };
+    savedFailed = false;
+  } catch { savedFailed = true; }
+  if (saved.on) document.querySelector('.warn').textContent = 'Practice only. Use made-up names. The event record is saved and signed-in staff can see it. Forms are not saved, so print them or save them as a PDF.';
+}
+async function save(entry) {
+  try {
+    const answer = await fetch('/staff/record.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry), signal: AbortSignal.timeout(15000) });
+    const { error } = await answer.json();
+    if (!answer.ok) return 'Not saved. ' + (error ?? 'Try again.');
+    await load();
+    return '';
+  } catch { return 'Not saved. Check your connection, or reload the page to sign in again. What you typed is still here.'; }
+}
+// The rows a list starts with: everyone who checked in, or this person's own log.
+function starts(key, columns) {
+  if (saved.on && key === 'person') return of('in').map(one => [one.name, stamp(one.at), '', one.agency, one.position]);
+  if (saved.on && key === 'log') return [...of('in').filter(one => one.mine).map(one => [one.at, 'Checked in at ' + one.place + ' as ' + one.position + '.']),
+    ...of('log').filter(one => one.mine).map(one => [one.when, latest(one)]), ...of('out').filter(one => one.mine).map(one => [one.at, 'Checked out.'])]
+    .sort((a, b) => Math.floor(a[0] / 6e4) - Math.floor(b[0] / 6e4)).map(([at, text]) => [stamp(at), text]);
+  return [columns.map(([, fill]) => filled(fill))];
+}
 const FROM_NWS = ['situation', 'safety', 'areas'];
 function draw(number) {
   shown = number;
@@ -169,13 +200,28 @@ function draw(number) {
     } else if (kind === 'rows') {
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', name);
-      const log = key === 'log', count = index + 'rows', list = el('div');
+      const log = key === 'log', count = index + 'rows', list = el('div'), start = starts(key, columns);
       const line = at => {
         const entry = el('div', null, log ? 'entry log' : 'entry');
-        columns.forEach(([what, fill], column) => field(entry, what, log && column ? 'text' : 'line', at ? '' : filled(fill), index + '.' + at + '.' + column));
+        columns.forEach(([what], column) => field(entry, what, log && column ? 'text' : 'line', start[at]?.[column] ?? '', index + '.' + at + '.' + column));
         list.append(entry);
         return entry;
       };
+      // With the shared record on, these rows come from it and are added there.
+      const shared = key && saved.on;
+      if (shared) {
+        const go = Object.assign(el('button', 'Add on the event record', 'more'), { type: 'button' });
+        go.addEventListener('click', record);
+        const lines = el('div');
+        for (const values of start) {
+          const entry = el('div', null, log ? 'entry log' : 'entry');
+          values.forEach((value, column) => { const one = el('p'); one.append(el('b', columns[column][0]), el('span', value || 'Not given')); entry.append(one); });
+          lines.append(entry);
+        }
+        row.append(el('b', name), start.length ? lines : el('p', 'Nothing on the event record yet.'), go);
+        sheet.append(row);
+        return;
+      }
       typed[number][count] ??= 1;
       for (let at = 0; at < typed[number][count]; at++) line(at);
       const more = Object.assign(el('button', log ? 'Add an entry' : 'Add a person', 'more'), { type: 'button' });
@@ -211,9 +257,7 @@ function draw(number) {
 }
 // The entries on the activity log, one line each, oldest first as typed.
 function activity() {
-  const at = forms[214].blocks.findIndex(([, , key]) => key === 'log'), mine = typed[214] ?? {};
-  return Array.from({ length: mine[at + 'rows'] ?? 1 }, (_, row) => [0, 1].map(column =>
-    (mine[at + '.' + row + '.' + column] ?? (row ? '' : filled(['arrived', 'checkin'][column]))).trim()).filter(Boolean).join(': ')).filter(Boolean).join('\\n');
+  return rowsOf(214, 'log').map(row => row.filter(Boolean).join(': ')).filter(Boolean).join('\\n');
 }
 let task = 'handoff', notes = '';
 function copilot() {
@@ -253,18 +297,72 @@ function copilot() {
   write();
   grow(box);
 }
+let samplesShown = true;
+// What is being typed on the record, kept while the page refreshes itself.
+const draft = { log: {}, item: {} };
+// Turns a date and time as staff write it, in Fresno time, into a moment.
+const moment = text => { const now = Math.floor(Date.now() / 6e4) * 6e4; return when(text) - (when(stamp(now)) - now); };
+function entryBox() {
+  const box = el('section', null, 'add'), mine = of('in').findLast(one => one.mine && !of('out').some(out => out.ref === one.id));
+  const state = el('p', '', 'state');
+  state.setAttribute('role', 'status');
+  const form = (title, action, fields, values, send) => {
+    const made = el('form'), go = Object.assign(el('button', action, 'print'), { type: 'submit' });
+    made.append(el('h3', title));
+    for (const [key, name, kind, start] of fields) {
+      const label = el('label'), input = el(kind === 'text' ? 'textarea' : 'input');
+      label.append(el('span', name), input);
+      input.required = true;
+      input.autocomplete = 'off';
+      input.value = values[key] ?? start ?? '';
+      input.addEventListener('input', () => { values[key] = input.value; });
+      made.append(label);
+    }
+    made.append(go);
+    made.addEventListener('submit', async event => {
+      event.preventDefault();
+      go.disabled = true;
+      // The same id is used if someone tries again, so an entry is never saved twice.
+      values.id ??= crypto.randomUUID();
+      const problem = await save({ id: values.id, ...send(Object.fromEntries(fields.map(([key, , , start]) => [key, values[key] ?? start ?? '']))) });
+      go.disabled = false;
+      if (problem) { state.textContent = problem; return; }
+      if (values !== shift) for (const key of Object.keys(values)) delete values[key]; else delete values.id;
+      if (values === draft.fix) delete draft.fix;
+      record();
+    });
+    return made;
+  };
+  if (!mine) box.append(form('Check in', 'Check in', [['person', 'Your name'], ['position', 'Your position'], ['agency', 'Your home agency'], ['place', 'Where you are']], shift,
+    one => ({ kind: 'in', name: one.person, position: one.position, agency: one.agency, place: one.place })), state);
+  else {
+    const out = Object.assign(el('button', 'Check out'), { type: 'button' });
+    out.addEventListener('click', async () => {
+      out.disabled = true;
+      const problem = await save({ kind: 'out', id: crypto.randomUUID(), ref: mine.id });
+      if (problem) { state.textContent = problem; out.disabled = false; } else record();
+    });
+    const top = el('p', 'You are checked in as ' + mine.name + ', ' + mine.position + '. ');
+    top.append(out);
+    box.append(top, ...(draft.fix ? [form('Correct a log entry', 'Save the correction', [['text', 'What it should say. The first version is kept.', 'text']], draft.fix, one => ({ kind: 'fix', ref: draft.fix.ref, text: one.text }))] : []), form('Add to my log', 'Save to the log', [['when', 'When it happened', 'line', stamp(Date.now())], ['text', 'What happened', 'text']], draft.log, one => ({ kind: 'log', when: moment(one.when), text: one.text })),
+      form('Add an open item', 'Save the item', [['text', 'What needs doing'], ['owner', 'Who owns it'], ['due', 'Due', 'line', stamp(Date.now() + 36e5)]], draft.item, one => ({ kind: 'item', text: one.text, owner: one.owner, due: moment(one.due) })), state);
+  }
+  return box;
+}
 // The practice event record joins the sample entries, this person's own check-in and log, and the real Weather Service alerts.
 const when = text => Date.parse(text);
 const cell = (number, id, start) => (typed[number]?.[id] ?? start ?? '').trim();
 const rowsOf = (number, key) => {
   const at = forms[number].blocks.findIndex(([, kind, fill]) => kind === 'rows' && fill === key), columns = forms[number].blocks[at][3];
-  return Array.from({ length: typed[number]?.[at + 'rows'] ?? 1 }, (_, row) => columns.map(([, fill], column) => cell(number, at + '.' + row + '.' + column, row ? '' : filled(fill))));
+  const start = starts(key, columns);
+  if (saved.on) return start;
+  return Array.from({ length: typed[number]?.[at + 'rows'] ?? 1 }, (_, row) => columns.map((_, column) => cell(number, at + '.' + row + '.' + column, start[row]?.[column])));
 };
 // The boxes on a form that still need a person.
 function blanks(number) {
   return forms[number].blocks.filter(([, kind, key, columns], index) => {
     if (kind === 'sign') return !cell(number, index + 'Signature');
-    if (kind === 'rows') return !cell(number, index + '.0.0', filled(columns[0][1]));
+    if (kind === 'rows') return !(key && saved.on ? starts(key, columns).length : cell(number, index + '.0.0', filled(columns[0][1])));
     return !cell(number, index, filled(key));
   }).map(([name, kind]) => kind === 'sign' ? name + ' (signature)' : name);
 }
@@ -272,27 +370,45 @@ function record() {
   shown = 'record';
   press('record');
   const sheet = el('article'), now = Date.now(), clock = when(stamp(now)), minute = 6e4;
-  const people = [...sample.people.map(([name, position, agency, at]) => [name, position, agency, clock + at * minute]),
-    ...rowsOf(211, 'person').filter(row => row[0]).map(([name, at, , agency, position]) => [name, position, agency, when(at)])];
-  const hours = at => Number.isFinite(at) ? Math.max(0, (clock - at) / 36e5) : null;
-  const log = rowsOf(214, 'log').filter(row => row[1]).map(([at, text]) => [when(at), 'My log', text, shift.person]);
-  const events = [...sample.events.map(([at, ...rest]) => [clock + at * minute, ...rest]), ...log,
-    ...(found?.issued ?? []).map(([at, ...rest]) => [when(stamp(at)), ...rest])].sort((a, b) => (Number.isFinite(b[0]) ? b[0] : clock) - (Number.isFinite(a[0]) ? a[0] : clock));
-  const open = sample.items.filter(one => !one[3]), late = open.filter(one => one[2] < 0);
+  // Sample rows are for looking around. With a shared record they can be hidden.
+  const demo = samplesShown ? sample : { people: [], events: [], items: [] };
+  const local = ms => when(stamp(ms)), left = one => of('out').find(out => out.ref === one.id);
+  const people = [...demo.people.map(([name, position, agency, at]) => [name, position, agency, clock + at * minute]),
+    ...(saved.on ? of('in').map(one => [one.name, one.position, one.agency, local(one.at), left(one) && local(left(one).at)])
+      : rowsOf(211, 'person').filter(row => row[0]).map(([name, at, , agency, position]) => [name, position, agency, when(at)]))];
+  const hours = (at, end = clock) => Number.isFinite(at) ? Math.max(0, (end - at) / 36e5) : null;
+  const closed = item => of('done').find(one => one.ref === item.id);
+  const fixer = one => {
+    const line = el('span', latest(one) + (latest(one) === one.text ? ' ' : ' (corrected) ')), fix = Object.assign(el('button', 'Correct'), { type: 'button' });
+    fix.addEventListener('click', () => { draft.fix = { ref: one.id, text: latest(one) }; record(); document.querySelector('.add textarea')?.focus(); });
+    line.append(fix);
+    return line;
+  };
+  const log = saved.on ? [
+    ...of('in').map(one => [local(one.at), 'Check-in', 'Checked in at ' + one.place + ' as ' + one.position + '.', one.name]),
+    ...of('out').map(one => [local(one.at), 'Check-out', 'Checked out.', one.name]),
+    ...of('log').map(one => [local(one.when), 'Log', one.mine ? fixer(one) : latest(one) + (latest(one) === one.text ? '' : ' (corrected)'), one.name]),
+    ...of('item').map(one => [local(one.at), 'New item', one.text + ' Owner: ' + one.owner + '.', one.name]),
+    ...of('done').map(one => [local(one.at), 'Item closed', of('item').find(item => item.id === one.ref)?.text + (one.text ? ' ' + one.text : ''), one.name]),
+  ] : rowsOf(214, 'log').filter(row => row[1]).map(([at, text]) => [when(at), 'My log', text, shift.person]);
+  const events = [...demo.events.map(([at, ...rest]) => [clock + at * minute, ...rest]), ...log,
+    ...(found?.issued ?? []).map(([at, ...rest]) => [when(stamp(at)), ...rest])].reverse().sort((a, b) => (Number.isFinite(b[0]) ? b[0] : clock) - (Number.isFinite(a[0]) ? a[0] : clock));
+  const open = [...demo.items.filter(one => !one[3]).map(([what, owner, due]) => [what, owner, clock + due * minute]),
+    ...of('item').filter(one => !closed(one)).map(one => [one.text, one.owner, local(one.due), one])].sort((a, b) => a[2] - b[2]), late = open.filter(one => one[2] < clock);
   const boxes = Object.keys(forms).map(number => [number, blanks(number), forms[number].blocks.length]);
-  const total = boxes.reduce((sum, one) => sum + one[2], 0), left = boxes.reduce((sum, one) => sum + one[1].length, 0);
+  const total = boxes.reduce((sum, one) => sum + one[2], 0), empty = boxes.reduce((sum, one) => sum + one[1].length, 0);
   const facts = [
-    ['People checked in', people.length],
-    ['Staff hours so far', people.reduce((sum, one) => sum + (hours(one[3]) ?? 0), 0).toFixed(1)],
+    ['People here now', people.filter(one => !one[4]).length],
+    ['Staff hours so far', people.reduce((sum, one) => sum + (hours(one[3], one[4]) ?? 0), 0).toFixed(1)],
     ['Open items', open.length], ['Overdue items', late.length], ['Entries in the record', events.length],
-    ['Form boxes filled in', total - left + ' of ' + total],
+    ['Form boxes filled in', total - empty + ' of ' + total],
   ];
   const show = at => Number.isFinite(at) ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time not clear';
   const table = (heads, rows) => {
     const made = el('table'), head = el('tr'), body = el('tbody'), top = el('thead');
     head.append(...heads.map(text => Object.assign(el('th', text), { scope: 'col' })));
     top.append(head);
-    body.append(...rows.map(row => { const line = el('tr'); line.append(...row.map((text, at) => { const one = el('td', text); one.dataset.head = heads[at]; return one; })); return line; }));
+    body.append(...rows.map(row => { const line = el('tr'); line.append(...row.map((text, at) => { const one = el('td', text instanceof Node ? null : text); if (text instanceof Node) one.append(text); one.dataset.head = heads[at]; return one; })); return line; }));
     made.append(top, body);
     return made;
   };
@@ -304,6 +420,28 @@ function record() {
     const text = ['PRACTICE. ' + shift.name + ', as of ' + stamp(now), ...facts.map(([name, value]) => name + ': ' + value)].join('\\n');
     try { await navigator.clipboard.writeText(text); state.textContent = 'Copied.'; } catch { state.textContent = 'This browser blocked copying.'; }
   });
+  const closer = item => {
+    const done = Object.assign(el('button', 'Mark done'), { type: 'button' });
+    done.setAttribute('aria-label', 'Mark done: ' + item.text);
+    done.addEventListener('click', async () => {
+      done.disabled = true;
+      const problem = await save({ kind: 'done', id: crypto.randomUUID(), ref: item.id });
+      if (problem) { state.textContent = problem; done.disabled = false; state.scrollIntoView({ block: 'center' }); } else record();
+    });
+    return done;
+  };
+  const hide = Object.assign(el('button', samplesShown ? 'Hide the samples' : 'Show the samples', 'more'), { type: 'button' });
+  hide.addEventListener('click', () => { samplesShown = !samplesShown; record(); });
+  const download = Object.assign(el('button', 'Download the saved record', 'more'), { type: 'button' });
+  download.addEventListener('click', () => {
+    // A leading = + - or @ would run as a formula when the file opens in Excel.
+    const safe = text => '"' + String(text ?? '').replace(/^[=+\\-@\\t\\r]/, "'$&").replace(/"/g, '""') + '"';
+    const lines = [['PRACTICE recorded at', 'Happened at', 'Kind', 'Name', 'Position', 'Agency', 'Text', 'Owner', 'Due', 'Entry', 'Refers to'],
+      ...saved.entries.map(one => [stamp(one.at), stamp(one.when ?? one.at), one.kind, one.name, one.position, one.agency, one.text, one.owner, one.due && stamp(one.due), one.id, one.ref])];
+    const link = Object.assign(el('a'), { href: URL.createObjectURL(new Blob(['\\ufeff' + lines.map(line => line.map(safe).join(',')).join('\\r\\n')], { type: 'text/csv' })), download: 'practice-event-record.csv' });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
   const needs = el('ul');
   for (const [number, names] of boxes) if (names.length) {
     const line = el('li'), go = Object.assign(el('button', 'ICS ' + number), { type: 'button' });
@@ -312,10 +450,13 @@ function record() {
     needs.append(line);
   }
   sheet.append(el('p', 'PRACTICE. Sample people and events. Only Weather Service alerts are real.', 'mark'), el('h2', 'Event record: ' + shift.name),
-    el('p', 'Check-ins, logs and alerts land here on their own. Real events would need approved storage first.', 'by'), stats, copy, state,
+    el('p', saved.on ? 'Everyone signed in sees the same record. Entries can be corrected but not erased.' : 'Check-ins, logs and alerts land here on their own. Real events would need approved storage first.', 'by'),
+    ...(savedFailed ? [el('p', 'The saved record could not be read, so this page may be missing entries. Reload to try again.', 'mark bad')] : []),
+    ...(saved.full ? [el('p', 'The practice record is full, so new entries are refused.', 'mark bad')] : []),
+    ...(saved.on ? [entryBox(sheet)] : []), stats, copy, ...(saved.on ? [download, hide] : []), state,
     el('h3', 'Still needs a person'), needs,
-    el('h3', 'Open items'), table(['What', 'Owner', 'Due'], open.map(([what, owner, due]) => [what, owner, show(clock + due * minute) + (due < 0 ? ' (overdue)' : '')])),
-    el('h3', 'Who is here'), table(['Name', 'Position', 'Agency', 'Since', 'Hours'], people.map(([name, position, agency, at]) => [name, position, agency, show(at), hours(at)?.toFixed(1) ?? 'Not clear'])),
+    el('h3', 'Open items'), table(['What', 'Owner', 'Due', ...(saved.on ? ['Close'] : [])], open.map(([what, owner, due, item]) => [what, owner, show(due) + (due < clock ? ' (overdue)' : ''), ...(saved.on ? [item ? closer(item) : 'Sample'] : [])])),
+    el('h3', 'Who checked in'), table(['Name', 'Position', 'Agency', 'In', 'Out', 'Hours'], people.map(([name, position, agency, at, end]) => [name, position, agency, show(at), end ? show(end) : 'Here now', hours(at, end)?.toFixed(1) ?? 'Not clear'])),
     el('h3', 'Timeline, newest first'), ...(failed ? [el('p', 'Weather Service alerts could not be read, so they are missing here. This does not mean there are none.', 'by')] : []),
     table(['Time', 'Type', 'What happened', 'From'], events.map(([at, ...rest]) => [show(at), ...rest])));
   document.querySelector('main').replaceChildren(sheet);
@@ -348,7 +489,15 @@ addEventListener('beforeprint', again);
 addEventListener('afterprint', again);
 addEventListener('resize', again);
 if (location.hash === '#copilot') copilot(); else if (location.hash === '#record') record(); else start();
-weather().then(got => { found = got; }, () => { failed = true; }).then(() => { if (shown === 'copilot') copilot(); else if (shown === 'record') record(); else if (shown !== 'shift') draw(shown); });
+const show = () => { if (shown === 'copilot') copilot(); else if (shown === 'record') record(); else if (shown !== 'shift') draw(shown); };
+weather().then(got => { found = got; }, () => { failed = true; }).then(show);
+load().then(show);
+// Other people's entries show up on their own, unless someone is typing here.
+setInterval(async () => {
+  if (!saved.on || shown !== 'record' || document.hidden) return;
+  await load();
+  if (shown === 'record' && !document.activeElement?.matches('main input, main textarea, main button')) record();
+}, 30000);
 `;
 
 export const formsStyle = `
@@ -396,6 +545,15 @@ article li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; align-it
   td { display: grid; grid-template-columns: 110px 1fr; padding: 2px 0; border: 0; }
   td::before { content: attr(data-head); font-size: 14px; color: #4a545f; }
 }
+.add { margin: 0 0 16px; padding: 12px; border: 1px solid #6b7580; border-radius: 4px; }
+.add form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; align-items: end; }
+.add h3 { grid-column: 1 / -1; margin: 12px 0 0; }
+.add textarea { min-height: 44px; }
+.add .print { margin: 0; justify-self: start; }
+.entry p { display: grid; margin: 0; }
+.entry p b { font-size: 14px; }
+.more + .more { margin-left: 8px; }
+.bad { color: #a11212; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .picks [aria-pressed="true"] { background: #14181d; color: #fff; }
 .state { min-height: 1.4em; margin: 8px 0; }
@@ -405,7 +563,7 @@ article > label { margin-top: 8px; }
 .print { background: #14181d; color: #fff; }
 @media print {
   body { padding: 0; max-width: none; background: #fff; font-size: 11pt; }
-  header, .print, .more { display: none; }
+  header, .print, .more, .add { display: none; }
   .block.rows { break-inside: auto; }
   .entry { break-inside: avoid; }
   article { margin: 0; padding: 0; }

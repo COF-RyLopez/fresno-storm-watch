@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { handle } from '../services/staff-command/worker.mjs';
 import { forms, formsPage, formsScript, setup, tasks } from '../services/staff-command/forms.mjs';
 import { bootScript, panelScript } from '../services/staff-command/panel.mjs';
@@ -91,8 +92,9 @@ test('practice forms say they are not saved, and a failed weather check never re
   // Everyone and everything in the practice event record is a sample.
   for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items]) assert.match(JSON.stringify(one), /Sample Person/);
   // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
-  assert.equal(formsScript.match(/fetch\(/g).length, 1);
-  assert(!/localStorage|sessionStorage|method:|sendBeacon/.test(formsScript));
+  assert.deepEqual(formsScript.match(/fetch\('[^']*'/g), ["fetch('https://api.weather.gov/alerts/active?zone=CAC019'", "fetch('/staff/record.json'", "fetch('/staff/record.json'"]);
+  assert(!/localStorage|sessionStorage|sendBeacon/.test(formsScript));
+  assert.match(formsScript, /may be missing entries/);
   new Function(formsScript);
 });
 
@@ -102,4 +104,56 @@ test('what goes to Copilot carries its own rules and never leaves by itself', ()
   assert.equal(Object.keys(tasks).length, 4);
   assert.match(tasks.message.ask, /DRAFT/);
   for (const id of Object.keys(forms)) assert.match(tasks.check.ask, new RegExp(`ICS ${id} `));
+});
+
+// A stand-in for the Cloudflare database, using the real table and its rules.
+async function store() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(await readFile(new URL('../services/staff-command/migrations/0001_record.sql', import.meta.url), 'utf8'));
+  const db = { prepare: text => ({ bind: (...values) => ({ all: async () => ({ results: sql.prepare(text).all(...values) }), run: async () => sql.prepare(text).run(...values) }) }) };
+  return { sql, env: { RECORD: db } };
+}
+const person = email => ({ access: { getIdentity: async () => ({ email }) } });
+const add = (env, ctx, entry, headers = {}) => handle(ask('/staff/record.json', { method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: crypto.randomUUID(), ...entry }) }), ctx, never, env);
+const read = async (env, ctx) => (await handle(ask('/staff/record.json'), ctx, never, env)).json();
+const checkIn = { kind: 'in', name: 'Sample Person A', position: 'Planning', agency: 'Sample County', place: 'Sample EOC' };
+
+test('the event record is only for signed-in people on this site', async () => {
+  const { env, sql } = await store();
+  for (const method of ['GET', 'POST']) assert.equal((await handle(ask('/staff/record.json', { method }), {}, never, env)).status, 403);
+  assert.equal((await add(env, { access: { getIdentity: async () => undefined } }, checkIn)).status, 403);
+  assert.equal((await add(env, person('a@example.com'), checkIn, { origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await add(env, person('a@example.com'), checkIn, { 'content-type': 'text/plain' })).status, 403);
+  assert.equal((await handle(ask('/staff/record.json', { method: 'DELETE' }), person('a@example.com'), never, env)).status, 405);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM entries').get().n, 0);
+  assert.deepEqual(await read({}, person('a@example.com')), { on: false });
+});
+
+test('the event record names people from their sign-in, keeps corrections, and never erases', async () => {
+  const { env, sql } = await store(), a = person('A@example.com'), b = person('b@example.com');
+  const log = { kind: 'log', text: 'Water over Sample Road', when: Date.now() - 6e4 };
+  assert.equal((await (await add(env, a, log)).json()).error, 'Check in first.');
+  assert.equal((await add(env, a, { ...checkIn, email: 'b@example.com', at: 1 })).status, 201);
+  assert.equal((await add(env, a, checkIn)).status, 400);
+  assert.equal((await add(env, b, { ...checkIn, name: 'Sample Person B' })).status, 201);
+  const id = crypto.randomUUID();
+  for (const _ of [1, 2]) assert.equal((await add(env, a, { ...log, id })).status, 201);
+  assert.equal((await add(env, b, { ...log, id })).status, 400);
+  assert.equal((await add(env, b, { kind: 'fix', ref: id, text: 'No' })).status, 400);
+  assert.equal((await add(env, a, { kind: 'fix', ref: id, text: 'Water over Sample Lane' })).status, 201);
+  const item = crypto.randomUUID();
+  assert.equal((await add(env, a, { kind: 'item', id: item, text: 'Sandbags', owner: 'Sample Person B', due: Date.now() + 36e5 })).status, 201);
+  assert.equal((await add(env, b, { kind: 'done', ref: item })).status, 201);
+  assert.equal((await add(env, b, { kind: 'done', ref: item })).status, 400);
+  for (const bad of [{ kind: 'constructor' }, { kind: 'log', text: 'x', when: Date.now() + 36e5 }, { kind: 'log', text: 'x'.repeat(1001), when: Date.now() }, { kind: 'log', text: ' ', when: Date.now() }, { ...log, id: 'x' }]) {
+    assert.equal((await add(env, a, bad)).status, 400);
+  }
+  const seen = await read(env, b), text = JSON.stringify(seen);
+  assert.equal(seen.entries.length, 6);
+  assert.deepEqual(seen.entries.map(one => one.name), ['Sample Person A', 'Sample Person B', 'Sample Person A', 'Sample Person A', 'Sample Person A', 'Sample Person B']);
+  assert.deepEqual(seen.entries.map(one => one.mine), [false, true, false, false, false, true]);
+  assert(!/@/.test(text), 'Addresses stay in the database');
+  assert(text.includes('Sample Road') && text.includes('Sample Lane'), 'A correction keeps the first version');
+  assert.throws(() => sql.exec('DELETE FROM entries'), /never removed/);
+  assert.throws(() => sql.exec("UPDATE entries SET body = '{}'"), /never changed/);
 });
