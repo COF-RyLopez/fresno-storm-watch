@@ -16,6 +16,9 @@ sample data only**. The public site is unchanged.
   the first line of the activity log, and the Copilot handoff can take that log as its notes. Cal EOC360 keeps the official activity
   logs, so the 214 here is for practice. Shelters, damage estimates and after action reports are left
   out because Cal EOC360 has them too. Requests to the state belong in its Resource Request System.
+- **Event record** (`/staff/forms.html#record`) shows who is here, a timeline, open items, the numbers a report needs, and which form boxes still
+  need a person. It mixes sample entries, the check-in and log typed on the page, and real Weather Service alerts. It saves nothing. Where
+  real records would be kept is not decided.
 - **Copilot** copies text for staff to paste into County Copilot: a task, rules, the active Weather Service alerts and the person's own notes.
   Copilot has web access turned off, so it cannot open Command. This site has no AI key and sends nothing to any AI. A person checks each draft.
 - Notes are not saved or shared yet. They stay on one screen and clear on reload.

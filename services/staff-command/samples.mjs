@@ -39,6 +39,27 @@ export const samples = {
     forecast: 'https://api.weather.gov/gridpoints/HNX/83,96',
     rows: { rain: '1.5 to 2.5 in', gust: '35 to 45 mph', snow: '5,500 ft' },
   },
+  // Minutes from now, so the practice event always looks like it is under way.
+  record: {
+    people: [
+      ['Sample Person A', 'Operations Section Chief', 'Sample County Roads', -310],
+      ['Sample Person C', 'Logistics Section Chief', 'Sample County Public Works', -290],
+      ['Sample Person D', 'Public Information Officer', 'Sample County OES', -175],
+    ],
+    events: [
+      [-300, 'Road', 'Water over Sample Road. Signs are up.', 'Sample Person A'],
+      [-240, 'Pump', 'Sample Pump 2 is low on fuel.', 'Sample Person C'],
+      [-120, 'Field report', 'Sample Creek is near the top of its bank at Sample Bridge. Photo taken.', 'Sample Person A'],
+      [-95, 'Verified', 'Sample Creek report confirmed by the sample road crew.', 'Sample Person D'],
+      [-40, 'Pump', 'Sample Pump 2 is refueled and running.', 'Sample Person C'],
+    ],
+    // What is being tracked: text, owner, minutes until due, done.
+    items: [
+      ['Check Sample Road again', 'Sample Person A', -25, false],
+      ['Deliver 500 sandbags to Sample Yard', 'Sample Person C', 150, false],
+      ['Refuel Sample Pump 2', 'Sample Person C', -40, true],
+    ],
+  },
   notes: [
     { time: '8:20 AM', who: 'Sample Person A', text: 'Water over Sample Road. Signs are up.', done: false },
     { time: '7:55 AM', who: 'Sample Person C', text: 'Fuel ordered for Sample Pump 2.', done: true },

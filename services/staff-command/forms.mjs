@@ -1,3 +1,5 @@
+import { samples } from './samples.mjs';
+
 // Practice ICS forms. Block names and numbers follow FEMA's NIMS ICS Forms Booklet (FEMA 502-2). The 209 and 211 keep only
 // their main blocks, so they are titled as adapted, which the booklet asks for. Nothing typed here is sent or saved.
 // Each block: [number and name, kind, what fills it, columns]. Kinds: line, text, day, sign, rows. A column is [name, what fills its first row].
@@ -80,6 +82,7 @@ const forms = ${JSON.stringify(forms)};
 const setup = ${JSON.stringify(setup)};
 const tasks = ${JSON.stringify(tasks)};
 const rules = ${JSON.stringify(RULES)};
+const sample = ${JSON.stringify(samples.record)};
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -104,9 +107,10 @@ async function weather() {
     .filter(one => one.status === 'Actual' && one.messageType !== 'Cancel' && Date.parse(one.ends || one.expires) > now)
     .sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3));
   const checked = 'National Weather Service alerts for Fresno County, checked ' + time(now) + '.';
-  if (!alerts.length) return { situation: 'No active alerts. ' + checked, safety: '', areas: '' };
+  if (!alerts.length) return { situation: 'No active alerts. ' + checked, safety: '', areas: '', issued: [] };
   const line = (one, name) => one.event + ' until ' + time(Date.parse(one.ends || one.expires)) + '. ' + (part(one.description, name) || one.headline || '');
   return {
+    issued: alerts.map(one => [Date.parse(one.sent), 'Weather Service', one.event + ' until ' + time(Date.parse(one.ends || one.expires)) + '.', 'National Weather Service']),
     situation: once(alerts.map(one => line(one, 'WHAT'))).join('\\n\\n') + '\\n\\n' + checked,
     safety: once(alerts.map(one => [one.event + ': ' + part(one.description, 'IMPACTS'), (one.instruction || '').replace(/\\s+/g, ' ').trim()].filter(Boolean).join(' '))).join('\\n\\n') + '\\n\\n' + checked,
     areas: once(alerts.map(one => one.event + ': ' + part(one.description, 'WHERE'))).join('\\n\\n') + '\\n\\nThese areas can reach past Fresno County. ' + checked,
@@ -249,6 +253,73 @@ function copilot() {
   write();
   grow(box);
 }
+// The practice event record joins the sample entries, this person's own check-in and log, and the real Weather Service alerts.
+const when = text => Date.parse(text);
+const cell = (number, id, start) => (typed[number]?.[id] ?? start ?? '').trim();
+const rowsOf = (number, key) => {
+  const at = forms[number].blocks.findIndex(([, kind, fill]) => kind === 'rows' && fill === key), columns = forms[number].blocks[at][3];
+  return Array.from({ length: typed[number]?.[at + 'rows'] ?? 1 }, (_, row) => columns.map(([, fill], column) => cell(number, at + '.' + row + '.' + column, row ? '' : filled(fill))));
+};
+// The boxes on a form that still need a person.
+function blanks(number) {
+  return forms[number].blocks.filter(([, kind, key, columns], index) => {
+    if (kind === 'sign') return !cell(number, index + 'Signature');
+    if (kind === 'rows') return !cell(number, index + '.0.0', filled(columns[0][1]));
+    return !cell(number, index, filled(key));
+  }).map(([name, kind]) => kind === 'sign' ? name + ' (signature)' : name);
+}
+function record() {
+  shown = 'record';
+  press('record');
+  const sheet = el('article'), now = Date.now(), clock = when(stamp(now)), minute = 6e4;
+  const people = [...sample.people.map(([name, position, agency, at]) => [name, position, agency, clock + at * minute]),
+    ...rowsOf(211, 'person').filter(row => row[0]).map(([name, at, , agency, position]) => [name, position, agency, when(at)])];
+  const hours = at => Number.isFinite(at) ? Math.max(0, (clock - at) / 36e5) : null;
+  const log = rowsOf(214, 'log').filter(row => row[1]).map(([at, text]) => [when(at), 'My log', text, shift.person]);
+  const events = [...sample.events.map(([at, ...rest]) => [clock + at * minute, ...rest]), ...log,
+    ...(found?.issued ?? []).map(([at, ...rest]) => [when(stamp(at)), ...rest])].sort((a, b) => (Number.isFinite(b[0]) ? b[0] : clock) - (Number.isFinite(a[0]) ? a[0] : clock));
+  const open = sample.items.filter(one => !one[3]), late = open.filter(one => one[2] < 0);
+  const boxes = Object.keys(forms).map(number => [number, blanks(number), forms[number].blocks.length]);
+  const total = boxes.reduce((sum, one) => sum + one[2], 0), left = boxes.reduce((sum, one) => sum + one[1].length, 0);
+  const facts = [
+    ['People checked in', people.length],
+    ['Staff hours so far', people.reduce((sum, one) => sum + (hours(one[3]) ?? 0), 0).toFixed(1)],
+    ['Open items', open.length], ['Overdue items', late.length], ['Entries in the record', events.length],
+    ['Form boxes filled in', total - left + ' of ' + total],
+  ];
+  const show = at => Number.isFinite(at) ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time not clear';
+  const table = (heads, rows) => {
+    const made = el('table'), head = el('tr'), body = el('tbody'), top = el('thead');
+    head.append(...heads.map(text => Object.assign(el('th', text), { scope: 'col' })));
+    top.append(head);
+    body.append(...rows.map(row => { const line = el('tr'); line.append(...row.map((text, at) => { const one = el('td', text); one.dataset.head = heads[at]; return one; })); return line; }));
+    made.append(top, body);
+    return made;
+  };
+  const stats = el('dl');
+  for (const [name, value] of facts) { const one = el('div'); one.append(el('dt', name), el('dd', String(value))); stats.append(one); }
+  const state = el('p', '', 'state'), copy = Object.assign(el('button', 'Copy the numbers for a report', 'more'), { type: 'button' });
+  state.setAttribute('role', 'status');
+  copy.addEventListener('click', async () => {
+    const text = ['PRACTICE. ' + shift.name + ', as of ' + stamp(now), ...facts.map(([name, value]) => name + ': ' + value)].join('\\n');
+    try { await navigator.clipboard.writeText(text); state.textContent = 'Copied.'; } catch { state.textContent = 'This browser blocked copying.'; }
+  });
+  const needs = el('ul');
+  for (const [number, names] of boxes) if (names.length) {
+    const line = el('li'), go = Object.assign(el('button', 'ICS ' + number), { type: 'button' });
+    go.addEventListener('click', () => draw(number));
+    line.append(go, el('span', names.join('; ')));
+    needs.append(line);
+  }
+  sheet.append(el('p', 'PRACTICE. Sample people and events. Only Weather Service alerts are real.', 'mark'), el('h2', 'Event record: ' + shift.name),
+    el('p', 'Check-ins, logs and alerts land here on their own. Real events would need approved storage first.', 'by'), stats, copy, state,
+    el('h3', 'Still needs a person'), needs,
+    el('h3', 'Open items'), table(['What', 'Owner', 'Due'], open.map(([what, owner, due]) => [what, owner, show(clock + due * minute) + (due < 0 ? ' (overdue)' : '')])),
+    el('h3', 'Who is here'), table(['Name', 'Position', 'Agency', 'Since', 'Hours'], people.map(([name, position, agency, at]) => [name, position, agency, show(at), hours(at)?.toFixed(1) ?? 'Not clear'])),
+    el('h3', 'Timeline, newest first'), ...(failed ? [el('p', 'Weather Service alerts could not be read, so they are missing here. This does not mean there are none.', 'by')] : []),
+    table(['Time', 'Type', 'What happened', 'From'], events.map(([at, ...rest]) => [show(at), ...rest])));
+  document.querySelector('main').replaceChildren(sheet);
+}
 const first = Object.assign(el('button'), { type: 'button' });
 first.dataset.form = 'shift';
 first.append(el('b', 'Start here'), el('span', 'Set up the shift'));
@@ -261,6 +332,11 @@ for (const [number, form] of Object.entries(forms)) {
   button.addEventListener('click', () => draw(number));
   document.querySelector('nav').append(button);
 }
+const book = Object.assign(el('button'), { type: 'button' });
+book.dataset.form = 'record';
+book.append(el('b', 'Event record'), el('span', 'People, times, numbers'));
+book.addEventListener('click', record);
+document.querySelector('nav').append(book);
 const helper = Object.assign(el('button'), { type: 'button' });
 helper.dataset.form = 'copilot';
 helper.append(el('b', 'Copilot'), el('span', 'Get help with a draft'));
@@ -271,8 +347,8 @@ const again = () => document.querySelectorAll('textarea').forEach(grow);
 addEventListener('beforeprint', again);
 addEventListener('afterprint', again);
 addEventListener('resize', again);
-if (location.hash === '#copilot') copilot(); else start();
-weather().then(got => { found = got; }, () => { failed = true; }).then(() => { if (shown === 'copilot') copilot(); else if (shown !== 'shift') draw(shown); });
+if (location.hash === '#copilot') copilot(); else if (location.hash === '#record') record(); else start();
+weather().then(got => { found = got; }, () => { failed = true; }).then(() => { if (shown === 'copilot') copilot(); else if (shown === 'record') record(); else if (shown !== 'shift') draw(shown); });
 `;
 
 export const formsStyle = `
@@ -304,6 +380,22 @@ input, textarea { width: 100%; min-height: 44px; padding: 8px; border: 1px solid
 textarea { min-height: 88px; resize: none; overflow: hidden; }
 small { display: block; margin-top: 4px; font-size: 14px; color: #4a545f; }
 small.bad { color: #a11212; font-weight: 600; }
+h3 { margin: 24px 0 8px; font-size: 17px; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 10px; border: 1px solid #b9c3cd; border-radius: 4px; }
+dt { font-size: 14px; color: #4a545f; }
+dd { margin: 0; font-size: 24px; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 8px 8px 0; border-bottom: 1px solid #b9c3cd; text-align: left; vertical-align: top; }
+th { font-size: 14px; color: #4a545f; }
+article ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+article li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; align-items: center; }
+@media screen and (max-width: 600px) {
+  thead { position: absolute; clip-path: inset(50%); }
+  tr { display: block; padding: 8px 0; border-bottom: 1px solid #b9c3cd; }
+  td { display: grid; grid-template-columns: 110px 1fr; padding: 2px 0; border: 0; }
+  td::before { content: attr(data-head); font-size: 14px; color: #4a545f; }
+}
 .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .picks [aria-pressed="true"] { background: #14181d; color: #fff; }
 .state { min-height: 1.4em; margin: 8px 0; }

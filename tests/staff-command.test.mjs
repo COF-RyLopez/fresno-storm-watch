@@ -88,6 +88,8 @@ test('practice forms say they are not saved, and a failed weather check never re
   // Approvals and signatures stay with a person.
   for (const form of Object.values(forms)) for (const [name, kind, key] of form.blocks) if (kind === 'sign' && !/Prepared by/.test(name)) assert.equal(key, undefined, name);
   for (const key of ['name', 'lead', 'person', 'agency', 'place', 'roster']) assert.match(setup.find(one => one[0] === key)[3], /Sample/);
+  // Everyone and everything in the practice event record is a sample.
+  for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items]) assert.match(JSON.stringify(one), /Sample Person/);
   // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
   assert.equal(formsScript.match(/fetch\(/g).length, 1);
   assert(!/localStorage|sessionStorage|method:|sendBeacon/.test(formsScript));
