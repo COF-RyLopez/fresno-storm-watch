@@ -1,4 +1,5 @@
 import type { CardChange } from "../../site/lib/focus-card.js";
+import type { Affected } from "../../site/lib/who-affected.js";
 import type { Modules } from "./module-contracts.ts";
 
 type Card = ReturnType<Modules["focus-card"]["focusCard"]>;
@@ -11,6 +12,8 @@ interface FocusViewOptions {
   resized(): void;
 }
 export interface FocusState { id: string; card: Card; next: { id: string; name: string } | null; canCall: boolean; forecastOn: boolean; contacts: unknown;
+  /** Who is inside it, or null until the counting tool has loaded. */
+  affected: Affected | null;
   /** What changed at this place since it was last opened. */
   change: CardChange | null;
   /** `next` is another place that changed. */
@@ -48,7 +51,7 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
   top.append(home, onward); host.replaceChildren(top, card);
   new ResizeObserver(() => host.style.setProperty("--card-height", `${card.offsetHeight}px`)).observe(card);
   function draw() {
-    const { card: c, canCall, forecastOn, change } = shown!;
+    const { card: c, canCall, forecastOn, change, affected } = shown!;
     const hadFocus = card.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.act : undefined;
     card.dataset.tone = c.tone;
     const who = el("p", undefined, "focus-who"), title = el("h2", c.headline);
@@ -66,6 +69,12 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
         for (const { label, value, level } of c.strip.cells) { const cell = el("div"), v = el("dd", value); if (level !== null) v.dataset.level = String(level); cell.append(el("dt", label), v); strip.append(cell); }
         if (c.strip.cells.length) out.push(strip);
         out.push(el("small", c.strip.note));
+      }
+      if (affected) {
+        const people = el("p", undefined, "focus-people");
+        if (affected.line) people.append(el("strong", `${affected.label}:`), " ", affected.line);
+        for (const [words, kind] of [[affected.quiet, "quiet"], [affected.gaps, "gaps"]]) if (words) people.append(" ", el("span", words, kind));
+        out.push(people);
       }
     }
     const row = el("div", undefined, "focus-actions"), add = (name: string, act: () => void, id: string, className?: string) => {
