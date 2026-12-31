@@ -89,19 +89,25 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
     const settled = overcast + hazy === 0 && skyDrawn !== 0;
     if (Math.abs(overcast + hazy - skyDrawn) >= 0.1 || settled) renderSky(); // redrawing the sky costs a few ms
   }
-  /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
-  function setTime(date) {
-    clock = date;
+  /** Where the light comes from at a time, without changing the scene. */
+  function lightAt(date) {
     const { elevation, azimuth } = sunPosition(date, lonC, latC), e = THREE.MathUtils.degToRad(elevation), a = THREE.MathUtils.degToRad(azimuth);
-    sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
-    sky.material.uniforms.sunPosition.value.copy(sunDir);
-    daylight = THREE.MathUtils.smoothstep(elevation, -6, 12);
-    renderSky();
-    const sunUp = THREE.MathUtils.smoothstep(elevation, 0, 10), day = Math.max(THREE.MathUtils.smoothstep(elevation, -4, 8), nightFloor);
+    const sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)), sunUp = THREE.MathUtils.smoothstep(elevation, 0, 10);
     // With a night floor the key light swings from the sun to a dim, cool light from high in the south-west ("moonlight"),
     // so relief stays readable after dark without pretending it is day.
     const moon = nightFloor > 0 ? 1 - sunUp : 0;
-    keyDir.copy(sunDir).lerp(MOON, moon).normalize(); // the frame loop places the light along it from the target
+    return { elevation, azimuth, sunDir, sunUp, moon, keyDir: sunDir.clone().lerp(MOON, moon).normalize() };
+  }
+  /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
+  function setTime(date) {
+    clock = date;
+    const { elevation, azimuth, moon, sunUp, ...at } = lightAt(date);
+    sunDir.copy(at.sunDir);
+    sky.material.uniforms.sunPosition.value.copy(sunDir);
+    daylight = THREE.MathUtils.smoothstep(elevation, -6, 12);
+    renderSky();
+    const day = Math.max(THREE.MathUtils.smoothstep(elevation, -4, 8), nightFloor);
+    keyDir.copy(at.keyDir); // the frame loop places the light along it from the target
     sun.intensity = 3.2 * Math.max(sunUp, nightFloor * 0.38 * moon); // a strong key light: shaded walls and shadows read, as in Living Boston
     sun.color.setHSL(moon > 0.5 ? 0.6 : 0.09, moon > 0.5 ? 0.25 : 0.6, 0.5 + 0.4 * THREE.MathUtils.smoothstep(elevation, 2, 25));
     hemi.intensity = 0.06 + 0.3 * day;
@@ -195,7 +201,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   view((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 230_000, 40);
 
   const api = {
-    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, setWeather, view, sun, sunDir, keyDir, uniforms,
+    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, lightAt, setWeather, view, sun, sunDir, keyDir, uniforms,
     get time() { return clock; },
     /** Register a per-frame hook (now ms, dt ms); returns an unsubscribe function. */
     onFrame(fn) { hooks.add(fn); return () => hooks.delete(fn); },

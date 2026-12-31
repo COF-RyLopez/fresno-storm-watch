@@ -67,8 +67,10 @@ export function installForecastClouds({session,info,items,source,visible,describ
   session.forecastWind(null);
   info.textContent='Forecast clouds cannot render on this device';
  }
- function load(run,frame){
-  return cache.get(frame.sha256,signal=>loadForecastCloudHour(run,frame,signal,{around:!!session.cloudsAround?.()}));
+ async function load(run,frame){
+  const hour=await cache.get(frame.sha256,signal=>loadForecastCloudHour(run,frame,signal,{around:!!session.cloudsAround?.()}));
+  await session.prepareClouds?.(hour);
+  return hour;
  }
  function warm(index){
   for(const frame of catalog.frames.slice(index+1,index+3))void load(catalog,frame).catch(()=>{});

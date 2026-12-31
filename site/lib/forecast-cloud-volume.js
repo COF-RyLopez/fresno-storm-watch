@@ -53,7 +53,11 @@ const DIM=Float32Array.from(scaled,mass=>144.7*.2*mass**.88),DIM_RAIN=Float32Arr
  * `sun` is the direction to the light (east, north, up); `extent` the grid's width and depth in metres.
  * Returns {light: [towards the sun, open sky] per cell, ground: sunlight left at the model ground per column}, 0..255.
  */
-export function lightClouds(values,terrain,sun,extent,shape=CLOUD_SHAPE,centres=layerCentres()){
+export function lightClouds(...input){return finish(lightSteps(...input));}
+/** Run one of the generators below to its end. */
+export function finish(steps){for(;;){const {done,value}=steps.next();if(done)return value;}}
+/** lightClouds in pieces of a few ms, for callers that must not hold up the page. */
+export function* lightSteps(values,terrain,sun,extent,shape=CLOUD_SHAPE,centres=layerCentres()){
  const [nz,ny,nx]=shape,layer=ny*nx,light=new Uint8Array(nz*layer*2),ground=new Uint8Array(layer).fill(255);
  const rise=Math.max(sun[2],.12),flat=Math.hypot(sun[0],sun[1])||1,slope=Math.sqrt(1-Math.min(rise,1)**2)/rise; // metres across per metre up
  let above=new Float32Array(layer),here=new Float32Array(layer),aboveSky=new Float32Array(layer),sky=new Float32Array(layer);
@@ -66,7 +70,7 @@ export function lightClouds(values,terrain,sun,extent,shape=CLOUD_SHAPE,centres=
    dim[j]=value;if(value)any=true;
   }
   if(!any&&!lit){light.fill(255,start*2,(start+layer)*2);continue;}
-  lit=true;
+  lit=true;yield;
   const east=sun[0]/flat*slope*thick*1000/extent[0]*nx,north=sun[1]/flat*slope*thick*1000/extent[1]*ny;
   const path=thick/rise,ix=Math.floor(east),iy=Math.floor(north),fx=east-ix,fy=north-iy,spread=Math.min(.12*thick,.2);
   for(let y=0,j=0;y<ny;y++){
@@ -232,8 +236,8 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   // About a layer at a time, so shallow fog holds together; across the grid, most of a cell, or coarser with distance
   // and budget. Steps lengthen behind cloud that already hides most of the view.
 #ifdef CLOUD_LIGHT
-  // Far clouds away from the county are read in coarser layers: finer than a pixel or two is wasted work.
-  thick=max(thick,min(0.0006*t*metres,240.0)*(1.0-near));
+  // Far clouds are read in coarser layers, most of all away from the county: finer than a pixel or two is wasted work.
+  thick=max(thick,min(0.0006*t*metres,mix(300.0,130.0,near))*mix(1.0,0.6,near));
 #endif
   float ds=min(0.9*thick/max(climb,1e-6),max(cell/max(across,1e-6),max(leastStep,0.006*t)))*(1.0+1.2*acc.a+LAG*acc.a*acc.a);
   if(!started){t+=ds*jitter;started=true;p=cloudPoint(t);if(t>=exitAt)break;}
@@ -333,23 +337,24 @@ export function cloudNoise(size=32){
 
 /** Tileable billows for the lit clouds: two channels of rounded lumps (1 = middle of a lump, 0 = the gap between), broad and
  *  fine, each mixing two sizes with smooth noise so the lumps do not look regular. */
-export function cloudBillows(size=64){
+export function cloudBillows(size=64){return finish(billowSteps(size));}
+export function* billowSteps(size=64){
  let seed=20261228;
  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
  const wrap=(i,n)=>(i+n)%n;
- function lumps(n){
+ function* lumps(n){
   const seeds=Float32Array.from({length:n**3*3},random),out=new Float32Array(size**3);
-  for(let z=0,i=0;z<size;z++)for(let y=0;y<size;y++)for(let x=0;x<size;x++,i++){
+  for(let z=0,i=0;z<size;z++){yield;for(let y=0;y<size;y++)for(let x=0;x<size;x++,i++){
    const u=x*n/size,v=y*n/size,w=z*n/size,a=u|0,b=v|0,c=w|0;let near=1;
    for(let k=c-1;k<=c+1;k++)for(let j=b-1;j<=b+1;j++)for(let h=a-1;h<=a+1;h++){
     const s=((wrap(k,n)*n+wrap(j,n))*n+wrap(h,n))*3,dx=h+seeds[s]-u,dy=j+seeds[s+1]-v,dz=k+seeds[s+2]-w;
     near=Math.min(near,dx*dx+dy*dy+dz*dz);
    }
    out[i]=1-near; // squared distance: round tops, sharp creases
-  }
+  }}
   return out;
  }
- const wide=lumps(4),middle=lumps(9),small=lumps(16),smooth=cloudNoise(32),half=size/32,out=new Uint8Array(size**3*2);
+ const wide=yield* lumps(4),middle=yield* lumps(9),small=yield* lumps(16),smooth=cloudNoise(32),half=size/32,out=new Uint8Array(size**3*2);
  for(let z=0,i=0;z<size;z++)for(let y=0;y<size;y++)for(let x=0;x<size;x++,i++){
   const s=smooth[(((z/half)|0)*32+((y/half)|0))*32+((x/half)|0)]/255;
   out[i*2]=255*(.5*wide[i]+.25*middle[i]+.25*s);out[i*2+1]=255*(.6*middle[i]+.4*small[i]);

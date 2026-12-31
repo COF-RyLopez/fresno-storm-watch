@@ -838,6 +838,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     cloudTops, radarVolume,
     /** HRRR forecast cloud, rain and snow for one hour. Same signature as the MapLibre adapter (minDbz is unused). */
     cloudsAround: true, // draws the coarser clouds around the county too
+    /** Get a cloud hour ready before it is shown; resolves when done. */
+    prepareClouds(volume) { return destroyed ? Promise.resolve() : forecastCloudLayer.prepare(volume); },
     forecastClouds(volume, _minDbz, onFailure, options) {
       if (destroyed) return;
       const hour = Number.isFinite(volume?.valid) ? volume.valid : null;
