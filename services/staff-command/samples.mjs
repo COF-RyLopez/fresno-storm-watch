@@ -56,9 +56,21 @@ export const samples = {
     // What is being tracked: text, owner, minutes until due, done.
     items: [
       ['Check Sample Road again', 'Sample Person A', -25, false],
-      ['Deliver 500 sandbags to Sample Yard', 'Sample Person C', 150, false],
-      ['Have a plow ready at Sample Road', 'Sample Highway Agency', 90, false],
+      ['Fill sandbags at Sample Yard', 'Sample Person C', 60, false],
       ['Refuel Sample Pump 2', 'Sample Person C', -40, true],
+    ],
+    // What, how many, where, who fills it, minutes until due, state.
+    requests: [
+      ['Sandbags', '500', 'Sample Yard', 'Sample Person C', 150, 'Ordered'],
+      ['Snow plow', '1', 'Sample Road', 'Sample Highway Agency', 90, 'Asked for'],
+    ],
+    // What, where, work group, first estimate in dollars.
+    damage: [['Shoulder washed out, one lane', 'Sample Road', 'C', 45000], ['Sample Pump 2 control box wet', 'Sample Yard', 'D', 6000]],
+    // What, type, work group, who, quantity, unit, price each.
+    costs: [
+      ['Barricades and signs on Sample Road', 'Staff time', 'B', 'Sample Person K', 6, 'hours', 48],
+      ['Dump truck, 12 cubic yards', 'Equipment', 'B', 'Sample Person K', 6, 'hours', 120.74],
+      ['Sandbags', 'Materials', 'B', 'Sample Supply Company', 500, 'bags', 0.6],
     ],
   },
 };

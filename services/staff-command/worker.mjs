@@ -24,7 +24,7 @@ const reply = (body, type, status = 200) =>
 
 const json = (value, status) => reply(JSON.stringify(value), 'application/json', status);
 
-async function record(request, ctx, db, origin, role) {
+async function record(request, ctx, db, origin, role, as) {
   const email = (await ctx.access.getIdentity())?.email?.toLowerCase();
   if (!email) return json({ error: 'Sign-in required.' }, 403);
   if (!db) return json({ on: false });
@@ -32,9 +32,9 @@ async function record(request, ctx, db, origin, role) {
   // Only this site's own page may write, never a form or script on another site.
   if (request.headers.get('origin') !== origin || request.headers.get('content-type') !== 'application/json') return json({ error: 'Not allowed.' }, 403);
   const text = await request.text();
-  if (text.length > 8000) return json({ error: 'That is too long.' }, 413);
+  if (text.length > 30000) return json({ error: 'That is too long.' }, 413);
   try {
-    return json({ id: await addEntry(db, email, JSON.parse(text)) }, 201);
+    return json({ id: await addEntry(db, email, JSON.parse(text), Date.now(), as) }, 201);
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, 400);
     if (error instanceof SyntaxError) return json({ error: 'Not readable.' }, 400);
@@ -47,9 +47,9 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
   if (!ctx.access) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
   const { pathname, search, searchParams, origin } = new URL(request.url);
   // Demo only: the browser says which role to show. An unknown role gets nothing.
-  const role = roleOf(searchParams.get('as') ?? 'director');
+  const as = searchParams.get('as') ?? 'director', role = roleOf(as);
   if (pathname.startsWith('/staff/') && pathname.endsWith('.json') && !role) return json({ error: 'Unknown role.' }, 400);
-  if (pathname === '/staff/record.json' && ['GET', 'POST'].includes(request.method)) return record(request, ctx, env.RECORD, origin, role);
+  if (pathname === '/staff/record.json' && ['GET', 'POST'].includes(request.method)) return record(request, ctx, env.RECORD, origin, role, as);
   if (!['GET', 'HEAD'].includes(request.method)) return reply('Not allowed.', 'text/plain; charset=utf-8', 405);
 
   if (pathname === '/' || pathname === '/index.html' || pathname === '/command/') {

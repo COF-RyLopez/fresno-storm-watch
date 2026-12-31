@@ -91,20 +91,23 @@ test('sample data stays visibly invented', () => {
   for (const words of [samples.road.name, samples.road.checked, samples.road.told, ...samples.road.call.map(String)]) assert.match(words, /Sample/);
 });
 
-test('practice forms say they are not saved, and a failed weather check never reads as no alerts', async () => {
+test('practice forms are marked as practice, and a failed weather check never reads as no alerts', async () => {
   const answer = await handle(ask('/staff/forms.html'), signedIn, never);
   assert.equal(answer.status, 200);
   assert.equal(answer.headers.get('cache-control'), 'private, no-store');
-  assert.match(formsPage, /Nothing here is saved or sent/);
+  assert.match(formsPage, /practice/i);
+  assert.match(formsScript, /PRACTICE. Not an official record/);
   assert.match(formsScript, /do not read it as no alerts/);
   for (const id of [209, 211]) assert.match(forms[id].title, /adapted/);
   // Approvals and signatures stay with a person.
   for (const form of Object.values(forms)) for (const [name, kind, key] of form.blocks) if (kind === 'sign' && !/Prepared by/.test(name)) assert.equal(key, undefined, name);
   for (const key of ['name', 'lead', 'person', 'agency', 'place', 'roster']) assert.match(setup.find(one => one[0] === key)[3], /Sample/);
   // Everyone and everything in the practice event record is a sample.
-  for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items]) assert.match(JSON.stringify(one), /Sample (Person|Highway Agency)/);
-  // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
-  assert.deepEqual(formsScript.match(/fetch\('[^']*'/g), ["fetch('https://api.weather.gov/alerts/active?zone=CAC019'", "fetch('/staff/record.json?as='", "fetch('/staff/data.json?as='", "fetch('/staff/record.json'"]);
+  for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items, ...samples.record.requests, ...samples.record.damage, ...samples.record.costs]) assert.match(JSON.stringify(one), /Sample /);
+  // Only the public Weather Service and this site are contacted, and entries go only to this site's own record.
+  assert.deepEqual([...new Set(formsScript.match(/https:\/\/[^'/]+/g))], ['https://api.weather.gov']);
+  assert.deepEqual(formsScript.match(/fetch\([^,]*/g).filter(one => formsScript.includes(one + ", { method: 'POST'")), ["fetch('/staff/record.json?as=' + as"]);
+  assert.equal(formsScript.match(/method:/g).length, 1);
   assert(!/localStorage|sessionStorage|sendBeacon/.test(formsScript));
   assert.match(formsScript, /may be missing entries/);
   new Function(formsScript);
@@ -126,8 +129,8 @@ async function store() {
   return { sql, env: { RECORD: db } };
 }
 const person = email => ({ access: { getIdentity: async () => ({ email }) } });
-const add = (env, ctx, entry, headers = {}) => handle(ask('/staff/record.json', { method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: crypto.randomUUID(), ...entry }) }), ctx, never, env);
-const read = async (env, ctx) => (await handle(ask('/staff/record.json'), ctx, never, env)).json();
+const add = (env, ctx, entry, headers = {}, as = 'director') => handle(ask('/staff/record.json?as=' + as, { method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: crypto.randomUUID(), ...entry }) }), ctx, never, env);
+const read = async (env, ctx, as = 'director') => (await handle(ask('/staff/record.json?as=' + as), ctx, never, env)).json();
 const checkIn = { kind: 'in', name: 'Sample Person A', position: 'Planning', agency: 'Sample County', place: 'Sample EOC' };
 
 test('the event record is only for signed-in people on this site', async () => {
@@ -143,7 +146,7 @@ test('the event record is only for signed-in people on this site', async () => {
 
 test('the event record names people from their sign-in, keeps corrections, and never erases', async () => {
   const { env, sql } = await store(), a = person('A@example.com'), b = person('b@example.com');
-  const log = { kind: 'log', text: 'Water over Sample Road', when: Date.now() - 6e4 };
+  const log = { kind: 'log', type: 'Road', text: 'Water over Sample Road', when: Date.now() - 6e4 };
   assert.equal((await (await add(env, a, log)).json()).error, 'Check in first.');
   assert.equal((await add(env, a, { ...checkIn, email: 'b@example.com', at: 1 })).status, 201);
   assert.equal((await add(env, a, checkIn)).status, 400);
@@ -157,7 +160,7 @@ test('the event record names people from their sign-in, keeps corrections, and n
   assert.equal((await add(env, a, { kind: 'item', id: item, text: 'Sandbags', owner: 'Sample Person B', due: Date.now() + 36e5 })).status, 201);
   assert.equal((await add(env, b, { kind: 'done', ref: item })).status, 201);
   assert.equal((await add(env, b, { kind: 'done', ref: item })).status, 400);
-  for (const bad of [{ kind: 'constructor' }, { kind: 'log', text: 'x', when: Date.now() + 36e5 }, { kind: 'log', text: 'x'.repeat(1001), when: Date.now() }, { kind: 'log', text: ' ', when: Date.now() }, { ...log, id: 'x' }]) {
+  for (const bad of [{ kind: 'constructor' }, { ...log, when: Date.now() + 36e5 }, { ...log, text: 'x'.repeat(1001) }, { ...log, text: ' ' }, { ...log, type: 'Verified' }, { ...log, id: 'x' }]) {
     assert.equal((await add(env, a, bad)).status, 400);
   }
   const seen = await read(env, b), text = JSON.stringify(seen);
@@ -176,7 +179,7 @@ test('the server leaves out what a role may not see', async () => {
   const data = async as => (await get('/staff/data.json?as=' + as)).json(), entries = async (as, ctx) => (await (await get('/staff/record.json?as=' + as, ctx)).json()).entries;
   await add(env, a, checkIn);
   const theirs = crypto.randomUUID(), ours = crypto.randomUUID(), log = crypto.randomUUID();
-  await add(env, a, { kind: 'log', id: log, text: 'Private log', when: Date.now() });
+  await add(env, a, { kind: 'log', type: 'Decision', id: log, text: 'Private log', when: Date.now() });
   await add(env, a, { kind: 'fix', ref: log, text: 'Private correction' });
   for (const [id, owner] of [[theirs, 'sample highway agency '], [ours, 'Sample Person C']]) await add(env, a, { kind: 'item', id, text: 'Item for ' + owner, owner, due: Date.now() + 36e5 });
   await add(env, a, { kind: 'done', ref: ours, text: 'Private closing' });
@@ -185,7 +188,8 @@ test('the server leaves out what a role may not see', async () => {
   const agency = await data('agency');
   assert.deepEqual(Object.keys(agency).sort(), ['email', 'record', 'road', 'sample']);
   assert(!JSON.stringify(agency).includes('559-555'), 'No phone numbers');
-  assert.deepEqual([agency.record.people, agency.record.events, agency.record.items.map(one => one[1])], [[], [], ['Sample Highway Agency']]);
+  assert.deepEqual([agency.record.people, agency.record.events, agency.record.items.map(one => one[1])], [[], [], []]);
+  assert.deepEqual([agency.record.requests.map(one => one[3]), agency.record.damage, agency.record.costs], [['Sample Highway Agency'], [], []]);
   assert.deepEqual((await entries('agency')).map(one => one.id), [theirs]);
   assert.equal((await entries('agency', a)).length, 6, 'People see what they entered themselves');
   // Staff hours come from check-in times, so those are left out too.
@@ -197,4 +201,47 @@ test('the server leaves out what a role may not see', async () => {
   for (const as of ['nobody', 'constructor', '']) for (const file of ['data', 'record']) assert.equal((await get('/staff/' + file + '.json?as=' + as)).status, 400, as);
   // The page itself carries no sample records, so it cannot give away what the server left out.
   assert(!formsScript.includes(samples.record.events[0][2]) && !panelScript.includes('559-555'));
+});
+
+test('a practice storm: requests, damage, costs, forms and approvals, each limited by role', async () => {
+  const { env, sql } = await store(), director = person('d@example.com'), crew = person('c@example.com'), money = person('m@example.com'), agency = person('g@example.com');
+  const now = Date.now(), id = () => crypto.randomUUID(), refused = async answer => { assert.equal(answer.status, 400); return (await answer.json()).error; };
+  const good = async (ctx, as, entry) => { const got = await add(env, ctx, entry, {}, as); assert.equal(got.status, 201, JSON.stringify(entry)); return (await got.json()).id; };
+  await good(director, 'director', { ...checkIn, name: 'Old Person' });
+  assert.match(await refused(await add(env, crew, { kind: 'start', name: 'x' }, {}, 'operations')), /EOC director/);
+  await good(director, 'director', { kind: 'start', name: 'Sample Storm' });
+  assert.deepEqual((await read(env, crew)).entries.map(one => one.kind), ['start'], 'A new event starts empty');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM entries').get().n, 2, 'The old event stays stored');
+  for (const [ctx, name, agencyName, as] of [[director, 'Sample Person E', 'Sample County OES', 'director'], [crew, 'Sample Person A', 'Sample County Roads', 'operations'], [money, 'Sample Person H', 'Sample County Finance', 'finance'], [agency, 'Sample Person J', 'Sample Highway Agency', 'agency']]) await good(ctx, as, { ...checkIn, name, agency: agencyName });
+
+  const request = { kind: 'request', text: 'Snow plow', amount: '1', place: 'Sample Road', owner: 'Sample Highway Agency', due: now + 36e5 }, plow = await good(crew, 'operations', { ...request, id: id() }), hidden = await good(crew, 'operations', { ...request, id: id(), owner: 'Sample Person C' });
+  assert.match(await refused(await add(env, agency, { kind: 'step', ref: plow, state: 'Approved' }, {}, 'agency')), /cannot approve/);
+  assert.match(await refused(await add(env, agency, { kind: 'step', ref: hidden, state: 'Arrived' }, {}, 'agency')), /not found/, 'Nobody can change what their role cannot see');
+  await good(director, 'director', { kind: 'step', ref: plow, state: 'Approved' });
+  await good(agency, 'agency', { kind: 'step', ref: plow, state: 'Arrived', text: 'On site' });
+
+  const cost = { kind: 'cost', type: 'Equipment', work: 'B', text: 'Dump truck', who: 'Sample Person K', quantity: 6, unit: 'hours', rate: 120.74, when: now };
+  const wrong = await good(money, 'finance', { ...cost, id: id() });
+  await good(money, 'finance', { ...cost, id: id(), quantity: 5 });
+  assert.match(await refused(await add(env, crew, { kind: 'void', ref: wrong, text: 'No' }, {}, 'director')), /Only the person/);
+  await good(money, 'finance', { kind: 'void', ref: wrong, text: 'Typed twice' });
+  assert.match(await refused(await add(env, agency, cost, {}, 'agency')), /cannot add/);
+  for (const bad of [{ rate: -1 }, { rate: '5' }, { quantity: null }, { work: 'Q' }, { type: 'Gift' }]) await refused(await add(env, money, { ...cost, ...bad }, {}, 'finance'));
+  await good(crew, 'operations', { kind: 'damage', text: 'Shoulder gone', place: 'Sample Road', work: 'C', amount: 45000 });
+  await good(crew, 'operations', { kind: 'damage', text: 'Not priced yet', place: 'Sample Lane', work: 'C' });
+
+  const first = await good(crew, 'planning', { kind: 'form', number: '202', boxes: { 0: 'Old words' } }), plan = await good(crew, 'planning', { kind: 'form', number: '202', boxes: { 0: 'New words' } });
+  assert.match(await refused(await add(env, crew, { kind: 'sign', ref: plan }, {}, 'planning')), /EOC director/);
+  await good(director, 'director', { kind: 'sign', ref: plan });
+  const seen = (await read(env, director)).entries;
+  assert.deepEqual([seen.find(one => one.id === first).boxes, seen.find(one => one.id === plan).boxes], [undefined, { 0: 'New words' }]);
+  assert.match(await refused(await add(env, crew, { kind: 'form', number: '999', boxes: { 0: 'x' } })), /Pick one/);
+
+  const log = await good(crew, 'operations', { kind: 'log', type: 'Road', text: 'Water over Sample Road', when: now });
+  assert.equal((await read(env, person('p@example.com'), 'information')).entries.some(one => one.id === log), false, 'Public information waits for a check');
+  assert.match(await refused(await add(env, agency, { kind: 'check', ref: log, text: 'x' }, {}, 'agency')), /Only/);
+  await good(director, 'planning', { kind: 'check', ref: log, text: 'Crew on site' });
+  assert(JSON.stringify(await read(env, person('p@example.com'), 'information')).includes('Water over Sample Road'));
+  const outsider = JSON.stringify(await read(env, person('z@example.com'), 'agency'));
+  for (const word of ['Dump truck', 'Shoulder gone', 'New words', 'Water over', 'Sample Person C']) assert(!outsider.includes(word), word);
 });
