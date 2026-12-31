@@ -1798,6 +1798,19 @@ function updateMap() {
     else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
   }
 }
+// A phone on a weak signal often drops the first requests, so a map that did not start is asked for again.
+const MAP_RETRY = [3000, 15000];
+let mapTries = 0, mapRetry: number | undefined;
+async function retryMap() {
+  clearTimeout(mapRetry);
+  if (map || mapLoading) return;
+  $("map-failure").replaceChildren(el("span", "Loading the map."));
+  $("command-map").replaceChildren();
+  await ensureMap();
+  // The weather that was asked for gave up when there was no map to draw on.
+  const mode = weather.snapshot.mode;
+  if (map && mode !== "off") void weather.select(mode);
+}
 async function ensureMap() {
   if (map) return;
   if (mapLoading) return mapLoading;
@@ -1851,6 +1864,8 @@ async function ensureMap() {
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
+      clearTimeout(mapRetry);
+      $("map-failure").hidden = true;
       showTilt();
       const note = fallbackNote(rendererChoice.reason);
       if (note) mapNotice(note);
@@ -1866,9 +1881,15 @@ async function ensureMap() {
       new ResizeObserver(keepHome).observe($("command-map"));
       updateMap();
     } catch (e: any) {
+      console.warn("Map failed to start", e);
+      const again = mapTries < MAP_RETRY.length;
       $("map-failure").hidden = false;
-      $("map-failure").textContent =
-        "Map unavailable. Use Attention and Details to inspect conditions and continue working.";
+      $("map-failure").replaceChildren(
+        el("span", again ? "The map did not load. Trying again." : "Map unavailable. Use Attention and Details to inspect conditions and continue working."),
+        button("Try the map again", () => { mapTries = 0; void retryMap(); }),
+      );
+      clearTimeout(mapRetry);
+      if (again) mapRetry = window.setTimeout(() => void retryMap(), MAP_RETRY[mapTries++]);
     } finally {
       mapLoading = undefined;
     }
