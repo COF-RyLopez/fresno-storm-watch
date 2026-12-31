@@ -10,7 +10,8 @@ glance?" The Creeks button, next to Rain, draws the same CNRFC records on the fl
 - **Creek lines** down to the gauge, so it is clear where the water goes.
 - **White** on ground where snow is possible: above the lowest freezing level in the wet hours, less 1,000 ft ([basin-rain.md](basin-rain.md)).
 - **Level cards** at each gauge, in feet: now, the forecast high, and "could reach", the level about 1 in 10 model runs pass
-  ([creek-ranges.md](creek-ranges.md)). A card turns orange when the forecast or the reading passes a published stage, red at flood stage.
+  ([creek-ranges.md](creek-ranges.md)). When the forecast or the reading passes a published stage, the card takes the NWS
+  color for it: yellow action, orange minor, red moderate, purple major ([nws-colors.md](nws-colors.md)).
 
 Ryan first read blue level cards as rain gauges, so level cards are never a rain color and always carry the creek's name.
 

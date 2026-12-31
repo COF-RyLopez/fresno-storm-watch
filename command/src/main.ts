@@ -17,7 +17,7 @@ import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
 import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
-import { changeWords, createFocusView } from "./focus-view";
+import { alertSwatch, changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
 import { createReportView } from "./report-view";
 import { litCircle, litShape } from "./spotlight-shape";
@@ -1341,7 +1341,7 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  inspector.name(glance?.title ?? c.name);
+  inspector.name(glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
   const out = $("evidence-content");
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
@@ -1734,7 +1734,7 @@ function updateMap() {
     return row;
   }));
   if (!$("gauge-colors").childElementCount) {
-    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#f2d56f"],["Minor flood, or a higher County alert level","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
+    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#ffff00"],["Minor flood, or a higher County alert level","#ff9900"],["Moderate flood","#ff0000"],["Major flood","#cc33ff"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
       const item=el("span",undefined,"legend-band"),swatch=el("i",undefined,"legend-swatch");swatch.style.backgroundColor=color;
       item.append(swatch,document.createTextNode(label));$("gauge-colors").append(item);
     }

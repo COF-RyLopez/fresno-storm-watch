@@ -2,6 +2,7 @@
  * Shared by scripts/collect-creek-sensors.mjs. Only sites the County already shows publicly on ToltHawk's dashboard are listed;
  * the account can see others, and the collector never asks for or logs them. */
 import {fresh} from './source-health-model.js';
+import {FLOOD_COLORS} from './river-model.js';
 
 export const SENSOR_SOURCE='Fresno County ToltHawk water-level sensors';
 export const SENSOR_NOTE='Automatic water-level readings, not field confirmation. Levels are feet above each sensor\'s own reference, so two sites cannot be compared. Alert levels are the ones set on the County\'s ToltHawk dashboard; they are not NWS flood stages.';
@@ -60,7 +61,7 @@ export function sensorDisplay(site,points,now=Date.now()){
  const thresholds=site.shared?[]:site.levels.map((v,i)=>({level:i?'minor':'action',value:v,units:'ft'}));
  const over=current?site.levels.findLastIndex((v,i)=>!site.shared&&value>=v):-1;
  const status=value===null?'unavailable':!current?'stale':over>=0?thresholds[over].level:site.shared?'unknown':'below';
- const color={below:'#68bea5',action:'#f2d56f',minor:'#f0a25a',unknown:'#6cc3e6'}[status]??'#aab5bf';
+ const color={below:'#68bea5',action:FLOOD_COLORS.action,minor:FLOOD_COLORS.minor,unknown:'#6cc3e6'}[status]??'#aab5bf';
  const label=value===null?'Reading unavailable':!current?'Reading old / not current':over>=0?`At or above County alert ${levelName(site,over)} (${site.levels[over]} ft)`
   :site.shared?'Alert levels not confirmed':`Below County alert ${levelName(site,0)} (${site.levels[0]} ft)`;
  let trend=null;

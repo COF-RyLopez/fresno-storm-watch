@@ -21,8 +21,8 @@ test('every CNRFC creek has a watershed that holds its own name, and a creek lin
  for(const id of ['LGCC1','WARC1']){const {label}=shapes.features.find(f=>f.properties.creek===id&&f.properties.kind==='watershed').properties;
   assert(!lower.geometry.coordinates.some(p=>inside(label,p[0])),id);}
 });
-test('a level turns orange when the forecast or the reading passes a published stage, and stays quiet without one',()=>{
- assert.deepEqual(creekLevel(display(),now),{current:2.6,forecast:8.3,reach:11.3,stage:5,state:'action'});
+test('a level is marked when the forecast or the reading passes a published stage, and stays quiet without one',()=>{
+ assert.deepEqual(creekLevel(display(),now),{current:2.6,forecast:8.3,reach:11.3,stage:5,passed:'action',state:'action'});
  assert.equal(creekLevel(display({forecast:{value:4}}),now).state,'quiet');
  assert.equal(creekLevel(display({forecast:null,value:5}),now).state,'action','a creek already there');
  assert.equal(creekLevel(display({thresholds:[]}),now).state,'quiet');assert.match(levelText('Mill Creek',creekLevel(display({thresholds:[]}),now)),/No published action stage/);
@@ -31,7 +31,7 @@ test('a level turns orange when the forecast or the reading passes a published s
 test('an old reading, an old model run or a flow in cfs never becomes a level',()=>{
  assert.equal(creekLevel(display({current:false}),now).current,null);
  assert.equal(creekLevel(display({range:{cycle:now-40*3600000,stage:{tenth:11.3}}}),now).reach,null);
- assert.deepEqual(creekLevel(display({units:'cfs'}),now),{current:null,forecast:null,reach:null,stage:null,state:'quiet'});
+ assert.deepEqual(creekLevel(display({units:'cfs'}),now),{current:null,forecast:null,reach:null,stage:null,passed:null,state:'quiet'});
  assert.equal(creekLevel(display({forecast:{value:11.3}}),now).reach,null,'the forecast already covers it');
  assert.equal(creekLevel(undefined,now).current,null);
 });
