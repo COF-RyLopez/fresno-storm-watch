@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { handle } from '../services/staff-command/worker.mjs';
+import { bootScript, panelScript } from '../services/staff-command/panel.mjs';
 import { samples } from '../services/staff-command/samples.mjs';
 
 const base = 'https://staff.example';
@@ -46,14 +47,32 @@ test('the Command page gets the Staff panel and the real page has the places it 
   const answer = await handle(ask('/command/index.html', { headers: { 'if-none-match': 'e' } }), signedIn, site);
   const page = await answer.text();
   assert.equal(page.split('/staff/panel.js').length, 2);
+  // The file-request fix must run before any of the page's own scripts.
+  assert(page.indexOf('/staff/boot.js') > 0 && page.indexOf('/staff/boot.js') === page.indexOf('<script src=') + '<script src="'.length);
   assert.equal(answer.headers.get('etag'), null);
-  for (const place of ['id="views-menu"', 'class="mobile-panes"']) assert(html.includes(place), place);
+  for (const place of ['id="views-menu"', 'class="mobile-panes"', 'class="map-viewport"', 'data-pane="map"']) assert(html.includes(place), place);
   assert(!html.includes('/staff/'), 'The public page must not mention the staff panel');
+  const other = await (await handle(ask('/how-to.html'), signedIn, site)).text();
+  assert(other.includes('/staff/boot.js') && !other.includes('/staff/panel.js'));
+  const map = await readFile(new URL('../site/lib/watch-terrain-map.js', import.meta.url), 'utf8');
+  assert(map.includes("vendor/maplibre-6.15.0/maplibre-gl.mjs") && panelScript.includes("/vendor/maplibre-6.15.0/maplibre-gl.mjs"), 'The panel must load the same map library as Command');
+});
+
+test("only this site's own files carry the sign-in", async () => {
+  const sent = [];
+  const window = { fetch: async (url, init) => { sent.push([String(url), init?.credentials]); } };
+  new Function('window', 'location', bootScript)(window, new URL(base + '/command/index.html'));
+  await window.fetch('../data/a.json', { credentials: 'omit' });
+  await window.fetch('https://api.weather.gov/alerts', { credentials: 'omit' });
+  await window.fetch('https://api.weather.gov/alerts');
+  assert.deepEqual(sent.map(one => one[1]), ['same-origin', 'omit', undefined]);
 });
 
 test('sample data stays visibly invented', () => {
   const text = JSON.stringify(samples);
   for (const phone of text.match(/\d{3}-\d{3}-\d{4}/g)) assert.match(phone, /^559-555-01\d\d$/);
   assert(!/@/.test(text));
-  for (const section of samples.sections) assert.match(JSON.stringify(section.rows ?? section.text), /Sample/);
+  for (const list of [samples.contacts, samples.pumps, samples.sensors, samples.notes]) for (const one of list) assert.match(JSON.stringify(one), /Sample/);
+  assert.match(samples.briefing.title, /Sample/);
+  for (const words of [samples.road.name, samples.road.checked, samples.road.told, ...samples.road.call.map(String)]) assert.match(words, /Sample/);
 });

@@ -6,6 +6,11 @@ sample data only**. The public site is unchanged.
 - Cloudflare Access does the sign-in and keeps the list of allowed addresses. The list lives only in Cloudflare, never in this repository.
 - The Worker checks again: if Access did not check a request, every address answers "Sign-in required", even if Access is switched off by mistake.
 - Signed-in staff see the live public Command, passed through, plus a **Staff** button. The sign-in cookie is never sent to the public site.
+- The panel is a demo with six closed sections: a road plan, who to call, pumps and drainage, private creek sensors, a partner briefing, and
+  shared notes. Everything is invented except the briefing column marked "real", which is the public NWS forecast.
+- Notes are not saved or shared yet. They stay on one screen and clear on reload.
+- `boot.js` runs first on every page. Command requests its own files without cookies, which here would send them to the sign-in page and
+  leave the map blank; it makes requests to this address carry the sign-in and leaves other sites' requests alone.
 - Not working on the staff address yet: the 3D views (hidden there) and County ArcGIS sign-in. Both are registered for the public address only.
 
 ## Setting it up
