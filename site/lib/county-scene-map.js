@@ -840,6 +840,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     forecastClouds(volume, _minDbz, onFailure, options) { if (!destroyed) forecastCloudLayer.set(volume, onFailure, options); },
     /** HRRR 10 m wind for the shown cloud forecast hour, as trails (the gust forecast's wind is kept underneath). */
     forecastWind(field) { if (!destroyed) setWind(field, 'forecast'); },
+    windFlow(field) { if (!destroyed) setWind(field, 'gust'); },
     // Raw KHNX sample points are not ported: the reflectivity volume above shows the same scan. Nothing calls this in Command.
     radar: noop,
     destroy() {

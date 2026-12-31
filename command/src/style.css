@@ -859,6 +859,7 @@ summary {
   border-radius: 2px;
   margin-right: 4px;
 }
+.legend-swatch.line { height:2px; vertical-align:middle; }
 .legend-band {
   display: inline-block;
   margin: 7px 9px 0 0;

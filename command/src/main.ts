@@ -1842,6 +1842,7 @@ async function ensureMap() {
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
+      $("map-failure").hidden = true; // an earlier try may have failed
       showTilt();
       const note = fallbackNote(rendererChoice.reason);
       if (note) mapNotice(note);

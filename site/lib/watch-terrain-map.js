@@ -269,6 +269,12 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   if(field&&!windTrails)windTrails=createWatchWindTrails(map);
   windTrails?.set(field,options);
  }
+ /** Forecast wind moving under the measured numbers, which stay clear of the lines. */
+ function windFlow(field){
+  forecastWind(field,{dense:true,avoid:()=>map.queryRenderedFeatures({layers:['command-weather-bubbles']}).filter(f=>f.properties.size).map(f=>{
+   const {x,y}=map.project(f.geometry.coordinates);return {x,y,r:f.properties.size/2+3};
+  })});
+ }
  const inspection=installCloudTopInspection({map,Popup:ml.Popup,recordAt,onSelect,onInspect,getSurface:()=>cloudTopLayer,getMetadata:()=>cloudMetadata});
  function radar(samples,minDbz,options){
   if(!samples?.length){
@@ -380,7 +386,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
  focus(bounds,animate=true,padding,{flat=false}={}){if(destroyed)return;map.resize();fit(bounds,animate,padding,flat);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
-  watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
+  watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,windFlow,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
   /** True while pictures can glide from one time to the next. */
   glides(){return !destroyed&&![...glides.values()].some(g=>g.broken);},

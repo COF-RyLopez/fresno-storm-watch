@@ -19,6 +19,8 @@ Ryan asked (2026-12-31) for the numbers to be easier to understand on the map. T
 - 58 mph is where NWS calls wind damaging. Hanford wind advisories in late 2026 called for gusts of 45 to 55 mph. An older Hanford criteria sheet starts advisories at 35, so these are not NWS categories. The 25 mph line is our choice.
 - Only the highest station is named. The line under the map says the whole picture first: "Gusty at 6 of 110 stations, light at the rest."
 - The forecast keeps its own colors. Discs are only for measured wind.
+- **Moving lines** under the discs show which way the wind blows (Ryan, 2026-12-31). They are the HRRR forecast wind for the hour in the key, not measured, and sped up so the direction shows. Most stations report no direction with their latest gust (92 of 113 that morning), so the stations cannot draw them. The lines stay clear of the discs, stop while the map moves, and become still arrows for anyone who has asked their device for less motion. Without a current forecast there are no lines.
+- A gauge with a needle was tried and dropped: at map size the number shrinks, and the needle reads as a wind direction.
 
 ## Rules
 
