@@ -58,7 +58,7 @@ export interface Concern {
   /** A city facing something the others do not. */
   affected?: boolean;
   /** A Waze report that no public record matches (site/lib/unheard-model.js). */
-  report?: { ask: string; left: boolean; members: string[]; headline: string; rows: Array<{ label: string; value: string; note?: string; hot?: boolean }>;
+  report?: { kind: string; ask: string; left: boolean; members: string[]; headline: string; rows: Array<{ label: string; value: string; note?: string; hot?: boolean }>;
     say: { what: string; where: string; when: string; source: string }; sayAsk: string };
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;

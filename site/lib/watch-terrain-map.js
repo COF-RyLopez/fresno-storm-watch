@@ -11,6 +11,7 @@ import {gaugeIcon,quietGauge} from './command-gauge.js';
 import {creekCard,cardOffset,CARD_SCALE} from './creek-map.js';
 import {areaCard} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
+import {reportIcon} from './report-icon.js';
 import {weatherBubble} from './weather-bubble.js';
 import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
 import {createWeatherGlide} from './weather-glide.js';
@@ -53,12 +54,10 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'watch-road-blocks',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road']],layout:{'icon-image':'road-block','icon-size':.75,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#15191a','icon-halo-width':1.5}});
  map.addLayer({id:'watch-facilities',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'facility']],layout:{'icon-image':'facility','icon-size':.6,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#e8f6fb','icon-halo-width':1}});
  const fonts=style.layers.find(l=>l.type==='symbol'&&l.layout?.['text-font']?.includes('Ubuntu Regular'))?.layout['text-font'];
- // Unconfirmed public reports: a dashed ring, so it never looks like a measured or official point.
- const ring=document.createElement('canvas');ring.width=ring.height=56;const pen=ring.getContext('2d');
- pen.beginPath();pen.arc(28,28,21,0,Math.PI*2);pen.fillStyle='#1a262bcc';pen.fill();pen.lineWidth=5;pen.strokeStyle='#b9c8ff';pen.setLineDash([9.5,7]);pen.stroke();
- map.addImage('report-ring',pen.getImageData(0,0,56,56),{pixelRatio:2});
+ // Unconfirmed public reports: the picture says what happened, the dashed edge and "?" that nobody has confirmed it.
+ for(const kind of ['Flooding','Road closed']){const icon=reportIcon(kind);map.addImage('report-'+kind,icon.getContext('2d').getImageData(0,0,icon.width,icon.height),{pixelRatio:2});}
  map.addLayer({id:'watch-reports',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'report']],
-  layout:{'icon-image':'report-ring','icon-allow-overlap':true,'icon-size':['case',['==',['get','selected'],true],1.25,1],'text-field':['case',['==',['get','selected'],true],'',['get','label']],'text-size':12,'text-anchor':'left','text-offset':[1.4,0],'text-optional':true,...(fonts?{'text-font':fonts}:{})},
+  layout:{'icon-image':['concat','report-',['get','report']],'icon-allow-overlap':true,'icon-size':['interpolate',['linear'],['zoom'],7,.8,10,1.05],'text-field':['step',['zoom'],'',10,['case',['==',['get','selected'],true],'',['get','label']]],'text-size':12,'text-anchor':'left','text-offset':[1.9,0],'text-optional':true,...(fonts?{'text-font':fonts}:{})},
   paint:{'text-color':'#dfe6ff','text-halo-color':'#172126','text-halo-width':2}});
  for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones','watch-satellite-water','watch-flood-areas','watch-power-network'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{

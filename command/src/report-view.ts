@@ -1,4 +1,5 @@
 import type { Concern, FeedState } from "./contracts";
+import type { ModuleLoader } from "./module-contracts";
 
 const el = (tag: string, text?: string, className?: string) => {
   const n = document.createElement(tag);
@@ -12,10 +13,17 @@ const clock = (t: number) => new Intl.DateTimeFormat("en-US", { timeZone: "Ameri
 
 /** "Reported, not confirmed" (docs/unheard-reports.md): Waze reports that no public record matches, in Needs attention and in Details.
  *  What someone marks stays in this browser: the site is public, so it cannot share what the EOC knows. */
-export function createReportView({ feeds, select, ask, changed }: {
-  feeds: () => FeedState; select: (id: string) => void; ask: (c: Concern) => void; changed: () => void;
+export function createReportView({ moduleAt, feeds, select, ask, changed }: {
+  moduleAt: ModuleLoader;  feeds: () => FeedState; select: (id: string) => void; ask: (c: Concern) => void; changed: () => void;
 }) {
   const opened = new Set<string>();
+  let icon: ((kind: string) => HTMLCanvasElement) | undefined;
+  // The words stand on their own if the pictures cannot load.
+  void moduleAt("report-icon").then(m => {
+    icon = m.reportIcon;
+    for (const key of document.querySelectorAll<HTMLElement>("[data-report]")) key.replaceChildren(icon(key.dataset.report!));
+    if (rows().length) changed();
+  }, () => {});
   let marks: Record<string, Mark> = {};
   try { marks = JSON.parse(localStorage.getItem(KEY) || "{}") ?? {}; } catch { /* nothing kept, or storage is off */ }
   marks = Object.fromEntries(Object.entries(marks).filter(([, m]) => Date.now() - m?.at < DAY * 2));
@@ -35,6 +43,7 @@ export function createReportView({ feeds, select, ask, changed }: {
   function row(c: Concern, selected: string | null) {
     const b = button("", () => select(c.id), "concern public-report"), m = markOf(c);
     b.setAttribute("aria-pressed", String(c.id === selected));
+    if (icon) b.append(icon(c.report!.kind));
     b.append(el("strong", c.name), el("span", c.change, "reason"),
       el("span", m ? m.as === "known" ? "Marked: EOC knows" : "Marked: not real" : `Ask: ${c.report!.ask}`, "when"));
     return b;

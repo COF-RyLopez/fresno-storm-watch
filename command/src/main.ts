@@ -347,7 +347,7 @@ function sayPlace() {
   if (c) void sayDialog.open({ name: area?.name ?? c.name, contacts: areaContacts, area: area ?? null, form: "phone", alertsMissing: alertsUnread(),
     facts: (lib, now) => lib.withPeople(area ? lib.areaFacts(area) : lib.alertFacts(c, now), affectedBy(c)), ask: lib => area ? "" : lib.alertAsk(c) });
 }
-const reportView = createReportView({ feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
+const reportView = createReportView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
   ask: c => void sayDialog.open({ name: c.name, contacts: areaContacts, area: null, form: "phone", alertsMissing: false, facts: () => c.report!.say, ask: () => c.report!.sayAsk }) });
 /** The whole county, from the same lines the headline shows. */
 let countyLines = { peak: "", flood: "", until: "" };
