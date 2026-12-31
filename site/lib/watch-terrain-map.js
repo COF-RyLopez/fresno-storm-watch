@@ -272,13 +272,14 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.getSource('command-area-fills').setData({type:'FeatureCollection',features:fills});
   areaCards=cards;areaIds=cards.map(f=>f.properties.key);placeAreas();showGauges();placeCreeks();
  }
- let weatherNumbers=false;
+ let weatherNumbers=false,stationDiscs=false;
  /** Which gauges keep their card: all of them, only those with news while weather is open, and never one Creeks, Rivers or an area card draws. */
  function showGauges(){
   const layered=[...creekIds,...riverIds,...lakeIds],drawn=[...layered,...areaIds],other=drawn.length?[['!',['in',['get','gaugeId'],['literal',drawn]]]]:[];
   map.setFilter('watch-gauges',['all',['has','gaugeIcon'],...(weatherNumbers?[['!',['has','gaugeQuiet']]]:[]),...other]);
   map.setFilter('watch-gauges-quiet',['all',['has','gaugeQuiet'],...other]);
-  map.setFilter('command-area-cards',['!',['in',['get','key'],['literal',layered]]]);
+  // Measured wind is the subject of its view, so area names step aside for it. Their outlines stay.
+  map.setFilter('command-area-cards',stationDiscs?['boolean',false]:['!',['in',['get','key'],['literal',layered]]]);
  }
  /** Weather and gauge cards compete for the same ground: gauges without news become dots, and a
   *  selected alert keeps only its outline, while a weather question the person asked is open. */
@@ -452,6 +453,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
    *  time to the next. Otherwise the highest number wins where two would overlap. */
   gustPoints(features,{steady=false}={}){
+   const discs=features.some(f=>f.properties?.station);if(discs!==stationDiscs){stationDiscs=discs;showGauges();}
    const held=steady?new Set(map.queryRenderedFeatures({layers:['command-weather-bubbles']}).map(f=>f.properties.place)):null;
    map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
