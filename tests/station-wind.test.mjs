@@ -46,13 +46,20 @@ test('the highest gust leaves doubtful sensors out and judges each reading by it
  assert.equal(measuredLine(file(rows),now),'Highest measured: 33 mph at A, 8 AM');
  assert.equal(measuredLine(file(rows),now+5*H),'','old readings are not "now"');assert.equal(windSummary(file(rows),now+30*H).day,null);
 });
-test('the map: every live station has a dot, only a recent gust gets a number, and doubt is on the number',()=>{
- const rows=[row('A'),row('NoGust',{gust:null,high:null}),row('Bad',{gust:[now-H,120],doubt:'speed'}),row('Iced',{gust:[now-H,0],doubt:'still'}),row('Gone',{wind:[now-9*H,5],gust:null})];
+test('the map: every live station has a dot, only a gust of 25 mph or more gets a number, and only the highest is named',()=>{
+ const rows=[row('A'),row('B',{lon:-119.4,gust:[now-H,24.6]}),row('C',{lon:-119.3,gust:[now-H,58]}),row('Ridge',{gust:[now-H,90],doubt:'near'}),row('NoGust',{gust:null,high:null}),row('Bad',{gust:[now-H,120],doubt:'speed'}),row('Iced',{gust:[now-H,0],doubt:'still'}),row('Gone',{wind:[now-9*H,5],gust:null})];
  const f=stationFeatures(file(rows),()=>({mph:22.4,when:'10 AM'}),now),labels=f.filter(x=>x.properties.bubble).map(x=>x.properties.label);
- assert.deepEqual(labels,['20','120?','?']);assert.equal(f.filter(x=>!x.properties.bubble).length,4);
+ assert.deepEqual(labels,['25','58','90?','?','?']);assert.equal(f.filter(x=>!x.properties.bubble).length,7);
+ assert.deepEqual(f.filter(x=>x.properties.place).map(x=>x.properties.place),['Highest: C']);
  const words=id=>f.find(x=>x.properties.id===`station-dot:${id}`).properties.readout;
- assert.match(words('A'),/^A · gust 20 mph\nMeasured 8:50 AM · PG&E station · 6,000 ft\nHighest in 24 hours: 30 mph, 4 AM\nForecast here for 10 AM: 22 mph \(HRRR model\)$/);
+ assert.match(words('A'),/^A · gust 20 mph, light\nMeasured 8:50 AM · PG&E station · 6,000 ft\nHighest in 24 hours: 30 mph, 4 AM\nForecast here for 10 AM: 22 mph \(HRRR model\)$/);
+ assert.match(words('B'),/gust 25 mph, gusty/);assert.match(words('C'),/gust 58 mph, damaging/);
  assert.match(words('NoGust'),/wind 10 mph, no gust reported/);assert.match(words('Bad'),/Doubtful: /);
+});
+test('one line says what the whole map shows, worst first, without doubtful sensors',()=>{
+ const say=(...gusts)=>windSummary(file([...gusts.map((g,i)=>row('S'+i,{gust:[now-H,g]})),row('Bad',{gust:[now-H,120],doubt:'speed'}),row('Iced',{gust:[now-H,0],doubt:'still'})]),now).picture;
+ assert.equal(say(3,24),'Light wind at all 2 stations');assert.equal(say(3,30),'Gusty at 1 of 2 stations, light at the rest');
+ assert.equal(say(3,30,46,60),'Damaging at 1 of 4 stations, strong at 1, gusty at 1, light at the rest');assert.equal(say(50),'Strong at 1 of 1 stations');assert.equal(say(),'');
 });
 test('names read like places',()=>{
  for(const [raw,name] of [['SCE Point Rd','Point Rd'],['PANOCHE ROAD','Panoche Road'],['HUNTINGTON LAKE NEAR BIG CREEK 2NE  (HNT)','Huntington Lake'],['DW1297 Clovis','Clovis'],['Haas Power House EMS','Haas Power House'],['Fresno, Fresno Air Terminal','Fresno Air Terminal'],['','Weather station']])assert.equal(stationName(raw),name);

@@ -10,11 +10,21 @@ Ryan asked (2026-12-31) for wind measured on the ground, because the Wind layer 
 - Each run reads every station's last 24 hours. A station that fails keeps its last reading with its own time. If more than half fail, the last published file stays.
 - NWS checks each reading first, which can take about 20 minutes.
 
+## Reading it at a glance
+
+Ryan asked (2026-12-31) for the numbers to be easier to understand on the map. The first version put a number and a place name on every station, and nearly all of them said the wind was light.
+
+- **Light** (under 25 mph) is a small quiet dot, so a calm county looks calm.
+- **Gusty** (25 or more), **Strong** (45 or more) and **Damaging** (58 or more) are discs with the number and "mph" inside, larger and warmer in color with each step. The key uses the same words.
+- 58 mph is where NWS calls wind damaging. Hanford wind advisories in late 2026 called for gusts of 45 to 55 mph. An older Hanford criteria sheet starts advisories at 35, so these are not NWS categories. The 25 mph line is our choice.
+- Only the highest station is named. The line under the map says the whole picture first: "Gusty at 6 of 110 stations, light at the rest."
+- The forecast keeps its own colors. Discs are only for measured wind.
+
 ## Rules
 
 - **Now** means the last 2 hours: several mountain stations report once an hour. Every reading shows its own time.
-- **No gust reported is not calm.** Such a station is a gray dot, and its card says so.
-- **Doubtful sensors** get a question mark and a reason. They are never named as the highest, but their numbers stay visible, because a real gust on a ridge can look odd. NWS's own checks let these through:
+- **No gust reported is not calm.** Such a station is an empty ring, and its card says so.
+- **Doubtful sensors** get a question mark and a reason. They are never named as the highest, and are left out of the counts. One that is only far above its neighbors keeps its number, because a real gust on a ridge can look odd. A faulty or stuck one shows only the question mark, with the number on its card. NWS's own checks let these through:
   - under a quarter of its gusts came with a wind speed (Upper Bull at 147 mph and Upper Providence at 111 on 2026-12-31);
   - 60 mph or more, and over 2.5 times the middle one of at least three stations within 12 miles and 1,500 feet of its height;
   - no movement for 6 hours: calm, iced or blocked (Mount Tom, 8,982 feet, on 2026-12-31). Its earlier 24-hour high still counts.

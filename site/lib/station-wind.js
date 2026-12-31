@@ -1,7 +1,7 @@
 /** Wind measured at weather stations in Fresno County, from the free NWS observation feed (data/station-wind-latest.json).
  *  Rules (docs/measured-wind.md): a station that reports no gust is never read as calm; each reading is judged by its own time;
  *  a doubtful sensor is marked, still shows its numbers, and is never named as the highest. */
-import {GUST_STOPS,HOUR} from './hrrr-model.js';
+import {HOUR} from './hrrr-model.js';
 import {shortTime} from './weather-answers.js';
 
 export const STATION_SOURCE='https://www.weather.gov/documentation/services-web-api';
@@ -12,7 +12,16 @@ export const DOUBTS=Object.freeze({
  near:'Far above nearby stations at a similar height. It could be real on an exposed ridge',
  still:'No movement at all for 6 hours or more: calm, or the sensor is iced or blocked',
 });
-const GREY='#8b9aa1',DOUBT='#c9a27a';
+/** What a gust means, in one word each. 58 mph is where NWS calls wind damaging; its recent Hanford wind advisories call for
+ *  gusts of 45 to 55. The 25 mph line is ours. */
+export const STRENGTHS=Object.freeze([
+ {from:0,word:'Light',color:'#7f97a3',label:'Light',size:0},
+ {from:25,word:'Gusty',color:'#7cc0ea',label:'Gusty 25+',size:34},
+ {from:45,word:'Strong',color:'#ffd166',label:'Strong 45+',size:40},
+ {from:58,word:'Damaging',color:'#ff7a59',label:'Damaging 58+ mph',size:46},
+]);
+const strength=mph=>STRENGTHS.findLast(s=>Math.round(mph)>=s.from);
+const GREY='#8b9aa1',DOUBT='#c9a27a',HOLLOW='#172126';
 
 /** @param {any[]} readings one station's last 24 hours, oldest first: {time, speed, gust, dir} in mph @returns {'speed'|'still'|null} */
 export function sensorDoubt(readings){
@@ -51,34 +60,46 @@ export async function loadStationWind(signal){
 
 const recent=(p,now,max)=>p&&p[0]<=now+120000&&now-p[0]<=max?p:null;
 const isNow=(p,now)=>recent(p,now,NOW_MAX);
+/** The whole map in one line, worst first: "Gusty at 6 of 110 stations, light at the rest". @param {string[]} words */
+function picture(words){
+ const n=words.length,count=word=>words.filter(w=>w===word).length,found=STRENGTHS.slice(1).reverse().filter(s=>count(s.word));
+ if(!n)return '';
+ if(!found.length)return `Light wind at all ${n} stations`;
+ const [first,...others]=found,parts=[`${first.word} at ${count(first.word)} of ${n} stations`,...others.map(s=>`${s.word.toLowerCase()} at ${count(s.word)}`)];
+ return parts.join(', ')+(count('Light')?', light at the rest':'');
+}
 /** Highest gust now and over 24 hours, doubtful sensors left out. A stuck sensor's earlier high still counts: it was moving then. */
 export function windSummary(snapshot,now=Date.now()){
  const top=(rows,of)=>rows.reduce((a,r)=>of(r)&&(!a||of(r)[1]>of(a)[1])?r:a,null);
  const usable=snapshot.rows.filter(r=>r.doubt!=='speed'&&r.doubt!=='near');
  const live=snapshot.rows.filter(r=>isNow(r.gust,now)||isNow(r.wind,now));
  const best=top(usable,r=>r.doubt==='still'?null:isNow(r.gust,now)),day=top(usable,r=>recent(r.high,now,DAY));
- return {now:best&&{name:best.name,lon:best.lon,lat:best.lat,time:best.gust[0],mph:Math.round(best.gust[1])},day:day&&{name:day.name,time:day.high[0],mph:Math.round(day.high[1])},
+ const sound=usable.filter(r=>r.doubt!=='still'&&isNow(r.gust,now)).map(r=>strength(r.gust[1]).word);
+ return {picture:picture(sound),now:best&&{name:best.name,lon:best.lon,lat:best.lat,time:best.gust[0],mph:Math.round(best.gust[1])},day:day&&{name:day.name,time:day.high[0],mph:Math.round(day.high[1])},
   stations:live.length,gusts:live.filter(r=>isNow(r.gust,now)).length,doubtful:live.filter(r=>r.doubt)};
 }
 /** For the Wind button: "Highest measured: 33 mph at Helms-Gregg, 7:40 AM". Empty when no station has a gust from the last two hours. */
 export const measuredLine=(snapshot,now=Date.now())=>{const top=windSummary(snapshot,now).now;return top?`Highest measured: ${top.mph} mph at ${top.name}, ${shortTime(top.time,now)}`:'';};
 export const loadMeasuredLine=async signal=>measuredLine(await loadStationWind(signal));
 
-/** A dot for every station, and a number for each with a recent gust. Where numbers would overlap the highest stays, so the dots
- *  show what is under it. @param {any} snapshot @param {(lon:number,lat:number)=>{mph:number,when:string}|null} [forecast] */
+/** Light wind is a small quiet dot, so a calm county looks calm. Only gusts of 25 mph or more get a disc with the number, larger
+ *  as they get stronger, and only the highest is named. Where discs would overlap the highest stays and the others keep their dot. @param {any} snapshot @param {(lon:number,lat:number)=>{mph:number,when:string}|null} [forecast] */
 export function stationFeatures(snapshot,forecast=()=>null,now=Date.now()){
+ const top=windSummary(snapshot,now).now;
  return snapshot.rows.flatMap(r=>{
   const gust=isNow(r.gust,now),wind=isNow(r.wind,now),high=recent(r.high,now,DAY);
   if(!gust&&!wind)return [];
-  const mph=gust&&Math.round(gust[1]),model=forecast(r.lon,r.lat),color=r.doubt?DOUBT:gust?GUST_STOPS.findLast(([low])=>gust[1]>=low)[1]:GREY;
-  const readout=[`${r.name} · ${gust?`gust ${mph} mph`:`wind ${Math.round(wind[1])} mph, no gust reported`}`,
+  const mph=gust&&Math.round(gust[1]),model=forecast(r.lon,r.lat),level=gust&&!r.doubt?strength(gust[1]):null,color=r.doubt?DOUBT:level?.color??GREY;
+  const readout=[`${r.name} · ${gust?`gust ${mph} mph${level?`, ${level.word.toLowerCase()}`:''}`:`wind ${Math.round(wind[1])} mph, no gust reported`}`,
    ...(r.doubt?[`Doubtful: ${DOUBTS[r.doubt]}`]:[]),
    `Measured ${shortTime((gust??wind)[0],now)} · ${r.by} · ${Math.round(r.ft).toLocaleString('en-US')} ft`,
    high?`Highest in 24 hours: ${Math.round(high[1])} mph, ${shortTime(high[0],now)}`:'This station has reported no gusts in 24 hours',
    model?`Forecast here for ${model.when}: ${Math.round(model.mph)} mph (HRRR model)`:'Forecast for this spot not available'].join('\n');
   const make=(id,extra)=>({type:'Feature',geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{id:`${id}:${r.id}`,kind:'gust',station:true,name:r.name,readout,color,value:r.doubt?-1:mph??-1,...extra}});
-  // A stuck sensor's zero is not a measurement, so it gets the mark without a number.
-  const label=r.doubt==='still'?'?':gust?`${mph}${r.doubt?'?':''}`:'';
-  return [make('station-dot',{label:''}),...(label?[make('station',{bubble:true,unit:'mph',label,place:r.name})]:[])];
+  // A faulty or stuck sensor's number means nothing, so only its card has it. One that is just far above its neighbors could be real.
+  const label=r.doubt?(r.doubt==='near'&&gust?`${mph}?`:'?'):level?.size?String(mph):'';
+  const highest=!!level&&top?.lon===r.lon&&top.lat===r.lat;
+  return [make('station-dot',{label:'',...(level?{dot:level.size?6:4,rim:HOLLOW}:{dot:4,color:HOLLOW,rim:color})}),
+   ...(label?[make('station',{bubble:true,unit:r.doubt?'':'mph',label,size:r.doubt?(label==='?'?20:34):level.size,place:highest?`Highest: ${r.name}`:''})]:[])];
  });
 }

@@ -881,8 +881,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     forecastRequest = request;
     const active = () => epoch === weatherEpoch && !request.signal.aborted;
     $("weather-source").replaceChildren(
-      el("p", "Each number is the latest gust at one weather station, up to 2 hours old. Tap one for its time, its 24-hour high and the forecast there. A gray dot is a station with no recent gust report, which does not mean calm."),
-      el("p", "A question mark is a sensor to doubt: its readings do not fit together, it is far above its neighbors, or it has stopped moving. It is never named as the highest. Few stations stand above 8,000 feet, where the strongest wind is often forecast."),
+      el("p", "A small dot is a station with light wind. A disc with a number is a gust of 25 mph or more, larger and warmer in color as it gets stronger. Every gust is the station's latest, up to 2 hours old. Tap any dot for its number, time, 24-hour high and the forecast there."),
+      el("p", "45 mph is about where NWS Hanford issues wind advisories, and 58 mph is where NWS calls wind damaging. An empty ring is a station with no recent gust report, which does not mean calm. A question mark is a sensor to doubt: its readings do not fit together, it is far above its neighbors, or it has stopped moving. It is never named as the highest. Few stations stand above 8,000 feet, where the strongest wind is often forecast."),
       link("NWS station observations", source.STATION_SOURCE));
     // The model hour nearest to now, for "Forecast here" on each station. The stations do not wait for it.
     let forecast: ((lon: number, lat: number) => {mph: number; when: string} | null) | undefined;
@@ -902,14 +902,14 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       gustDraw = () => { if (!weatherSuspended && active()) getMap()?.gustPoints(features); };
       gustDraw();
       const at = (x: {name: string; time: number; mph: number}) => `${x.mph} mph at ${x.name}, ${stripTime.format(x.time).replace(",", "")}`;
-      info.textContent = top.now ? `Highest gust ${top.now.mph} mph, ${top.now.name}, ${scanTime.format(top.now.time).replace(":00", "")}` : top.stations ? "No gusts reported in the last 2 hours" : "No station readings in the last 2 hours";
+      info.textContent = top.now ? `${top.picture}. Highest ${top.now.mph} mph, ${top.now.name}, ${scanTime.format(top.now.time).replace(":00", "")}` : top.stations ? "No gusts reported in the last 2 hours" : "No station readings in the last 2 hours";
       $("weather-issued").textContent = [top.day && `Highest in 24 hours: ${at(top.day)}`, `${top.gusts} of ${top.stations} stations reporting gusts`,
         top.doubtful.length && `Doubtful: ${top.doubtful.map((r: any) => r.name).join(", ")}`, `Checked ${localForecastTime.format(Date.parse(snapshot.generatedAt))}`].filter(Boolean).join(" · ");
       // The highest is often off the screen or under other numbers, so one tap goes to it.
       const best = top.now;
       if (best) $("weather-controls").replaceChildren(button("Show it", () => { pane("map"); getMap()?.focus([best.lon - .12, best.lat - .09, best.lon + .12, best.lat + .09], true); }));
       else $("weather-controls").replaceChildren();
-      if (features.length) colors(gusts.gustLegend, "mph gusts, measured", "Gray: no recent gust report. ? marks a doubtful sensor", true);
+      if (features.length) colors(source.STRENGTHS, "", "Empty ring: no recent gust report. ? marks a doubtful sensor");
       else $("weather-legend").hidden = true;
     };
     const update = async () => {

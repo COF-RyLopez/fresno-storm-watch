@@ -291,10 +291,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     for (const f of gustPts) for (const [lon, lat] of points(f.geometry)) {
       const p = f.properties;
       if (p?.bubble) {
-        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
-        bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, p.station ? 8 / BUBBLE_PX : 0], record: p, order: 4 })); continue;
+        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}:${p.size ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
+        bubbles.push(marker(t, lon, lat, { px: p.station ? t.image.height / 2 : BUBBLE_PX, anchor: [0.5, p.station ? 0.5 : 0], record: p, order: 4 })); continue;
       }
-      marker(dot(p?.color || '#9fd2ff', p?.station ? 4 : 8, '#eef8ff'), lon, lat, { px: p?.station ? 12 : 20, record: f.properties, order: 2 });
+      marker(dot(p?.color || '#9fd2ff', p?.dot ?? 8, p?.rim ?? '#eef8ff'), lon, lat, { px: (p?.dot ?? 8) * 2 + 4, record: f.properties, order: 2 });
       if (f.properties?.label) marker(label(f.properties.label, '#eef8ff', 13), lon, lat, { px: 22, anchor: [0.5, -0.3], order: 2 });
     }
   }
@@ -323,9 +323,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     const W = host.clientWidth || 1, H = host.clientHeight || 1, kept = [];
     for (const m of far ? shown : [...shown].sort((a, b) => (b.record?.value ?? 0) - (a.record?.value ?? 0))) {
       screen.copy(m.sprite.position).project(camera);
-      const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect;
-      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < (far ? 16 : 42));
-      if (m.sprite.visible) kept.push({ x, y, w });
+      const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect, h = far ? 16 : m.record?.station ? m.px : 42;
+      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < (k.h + h) / 2);
+      if (m.sprite.visible) kept.push({ x, y, w, h });
     }
   });
 
@@ -487,12 +487,15 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   host.append(credit);
 
   // ---------- weather rasters: Mercator PNG + four corners, drawn into the drape ----------
+  const rasterTurn = new Map(); // a picture still decoding when its layer was cleared or replaced must not appear afterwards
   async function setRaster(id, image, opacity, nearest = false) {
     if (destroyed) return false;
+    const turn = (rasterTurn.get(id) ?? 0) + 1;
+    rasterTurn.set(id, turn);
     if (!image?.blob) { rasters.get(id)?.bitmap.close?.(); rasters.delete(id); drape.invalidate(); return true; }
     try {
       const bitmap = await createImageBitmap(image.blob);
-      if (destroyed) { bitmap.close(); return false; }
+      if (destroyed || rasterTurn.get(id) !== turn) { bitmap.close(); return false; }
       rasters.get(id)?.bitmap.close?.();
       rasters.set(id, { bitmap, coordinates: image.coordinates, opacity, nearest });
       drape.invalidate();
