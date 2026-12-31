@@ -47,6 +47,42 @@ function opening(text){
  if(parts.length<2)parts.push(text.slice(from).trim());
  return parts[0].length<45&&!/\d/.test(parts[0])?parts.slice(0,2).join(' ').trim():parts[0];
 }
+const INCHES=12;
+/** The biggest snow depth and strongest gust in an NWS alert's WHAT, with the height NWS ties each to. A number is taken only where the
+ *  sentence says plainly what it is; anything else is left out here and stays in the NWS text.
+ *  @returns {{label:'Snow'|'Gusts',value:string,where:string|null,number:number}[]} */
+export function alertAmounts(concern){
+ const text=concern.guidance?.what||'',out=[],above=rest=>{const m=/^[^.;\d]{0,24}\babove ([\d,]{4,6}) feet/i.exec(rest);return m?`above ${m[1]} feet`:null;};
+ let snow=null,gust=null;
+ // "Over 100 mph" and "6 feet or more" are not "up to".
+ const most=(sentence,m)=>/\b(?:over|exceeding|excess of|greater than|more than)\s+$/i.test(sentence.slice(0,m.index))?'Over':/^\s+or (?:more|greater|higher)\b/i.test(sentence.slice(m.index+m[0].length))?'At least':'Up to';
+ for(const sentence of text.split(/(?<=[.;])\s+(?=[A-Z])/)){
+  // "6,000 feet" is a height, not a depth: heights have a comma and depths do not reach three figures.
+  if(/\bsnow\b/i.test(sentence)&&/accumulat|\binches\b|\bfeet of\b/i.test(sentence))for(const m of sentence.matchAll(/(?<![\d,.])(?:(\d{1,2}(?:\.\d)?) (?:to|and) )?(\d{1,2}(?:\.\d)?) (feet|foot|inch(?:es)?)\b/gi)){
+   if(/^ of (?:rain|water|liquid)/i.test(sentence.slice(m.index+m[0].length)))continue;
+   const inches=Number(m[2])*(/^f/i.test(m[3])?INCHES:1);
+   if(!snow||inches>snow.number)snow={label:'Snow',value:`${most(sentence,m)} ${m[2]} ${/^f/i.test(m[3])?'ft':'in'}`,where:above(sentence.slice(m.index+m[0].length)),number:inches};
+  }
+  const from=sentence.search(/\bgust/i);
+  if(from>=0)for(const m of sentence.matchAll(/(?<!\d)(\d{2,3}) mph\b/gi)){
+   if(m.index<from)continue;
+   const mph=Number(m[1]);
+   if(!gust||mph>gust.number)gust={label:'Gusts',value:`${most(sentence,m)} ${mph} mph`,where:above(sentence.slice(m.index+m[0].length)),number:mph};
+  }
+ }
+ if(snow)out.push(snow);if(gust)out.push(gust);
+ return out;
+}
+/** The amounts as one short line for the opening screen, from the most serious alert in effect or coming that gives any. '' when none does. */
+export function amountsLine(concerns,now=Date.now()){
+ for(const c of rankAlerts(concerns.filter(c=>c.kind==='alert'&&!(c.alertTiming?.end<=now)),now)){
+  const a=alertAmounts(c);
+  if(!a.length)continue;
+  const where=[...new Set(a.map(x=>x.where))];
+  return `${c.name}: ${a.map(x=>x.label==='Snow'?`${x.value.toLowerCase()} of snow`:`gusts ${x.value.toLowerCase()}`).join(', ')}${where.length===1&&where[0]?` ${where[0]}`:''}`;
+ }
+ return '';
+}
 /** The few facts that open an alert's Details; the full NWS text waits behind them. Every value is NWS's own wording or a
  *  time or place from the alert. Null when there is no guidance to open with.
  *  @returns {{title:string,headline:string,rows:{label:string,value:string,note:string|null}[]}|null} */
@@ -58,6 +94,7 @@ export function alertGlance(concern,now=Date.now()){
  return {title:concern.name,headline:opening(g.what||concern.name),rows:[
   // A warning's damage threat is the most urgent thing in it.
   ...(g.tags||[]).map(t=>row(t.label,upper(t.value.toLowerCase()))),
+  ...alertAmounts(concern).map(a=>row(a.label,a.value,a.where&&upper(a.where))),
   until?row('In effect',when.startsWith('Now')?`Until ${until[1]}`:upper(until[1])):row('When',when),
   row('Where',places[0]||'Area not supplied',more>0?`and ${more} more area${more===1?'':'s'}`:null),
   ...(travel?[row('Travel',upper(travel[1]))]:[]),

@@ -56,3 +56,10 @@ test('zones that share an edge are lit as one, with everything else dark',()=>{
  assert.equal(litShape([ring],null).mask.coordinates.length,2,'a hole in the alert is dark too');
  assert.equal(litShape([],null),null);assert.equal(litCircle([-119,37]).mask.coordinates[0].length,2);
 });
+
+test('an alert card shows the snow and wind amounts as large as the words around them',()=>{
+ const what='Total snow accumulations of 2 to 4 feet above 6,000 feet and 7 to 10 feet above 8,000 feet. Winds gusting as high as 70 mph, mainly above 8,000 feet.';
+ const strip=focusCard(alert('Blizzard Warning',{guidance:{what}}),undefined,now).strip;
+ assert.deepEqual(strip,{note:'From the NWS warning. Highest amounts above 8,000 feet',cells:[{label:'Snow',value:'Up to 10 ft',level:2},{label:'Gusts',value:'Up to 70 mph',level:2}]});
+ assert.equal(focusCard(alert('Flood Watch'),undefined,now).strip,null);
+});

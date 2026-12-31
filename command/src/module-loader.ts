@@ -2,7 +2,7 @@ import type { Modules, ModuleLoader } from "./module-contracts.ts";
 
 type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never}[keyof T];
 const exportsByModule = {
-  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance"],
+  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance", "amountsLine"],
   "auth": ["setupAuth"],
   "command-assets": ["createCommandAssets"],
   "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],
@@ -22,7 +22,7 @@ const exportsByModule = {
   "city-sheet": ["citySheet", "sheetFile", "loadMeasuredRain"],
   "creek-map": ["loadCreekShapes", "creekLayer", "creekList", "creekAnswer"],
   "watch-areas": ["loadWaterContacts", "watchAreas", "whoToCall", "areaLayer", "areaShape", "alertsFor", "orderAreas"],
-  "burn-scar-watch": ["burnScarAreas"],
+  "burn-scar-watch": ["burnScarAreas", "officialRisk"],
   "agency-sheet": ["agencySheet", "agencyFile"],
   "report-picture": ["drawWeatherMap", "drawBars", "drawLevel", "inchText", "loadReportWeather", "loadSpotRain", "agencyPicture", "levelSeries", "scarHours"],
   "agency-report": ["reportRecipients", "agencyReport", "mailLink", "replyBy", "spotLines"],

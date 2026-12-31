@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupAlerts,alertWhen,alertWhere,FRESNO_ZONES,alertGlance} from '../site/lib/alert-list.js';
+import {groupAlerts,alertWhen,alertWhere,FRESNO_ZONES,alertGlance,alertAmounts,amountsLine} from '../site/lib/alert-list.js';
 import {gustAnswer,gustHorizon} from '../site/lib/weather-answers.js';
 
 const H=3600000,now=Date.parse('2026-12-23T15:00:00Z'); // Wed 7 AM Pacific
@@ -62,7 +62,23 @@ test('an alert opens with its key facts in NWS words',()=>{
  const later={...c,alertTiming:{start:now+3600000,end:null},alertZones:[],alertArea:'Fresno, CA',guidance:{what:'Heavy snow expected. Total snow accumulations up to 12 inches. More later.',impacts:'',tags:[{label:'Flash-flood damage threat',value:'CONSIDERABLE'}]}};
  const glance=alertGlance(later,now);
  assert.equal(glance.headline,'Heavy snow expected. Total snow accumulations up to 12 inches.','a first sentence that says little brings the next');
- assert.deepEqual(glance.rows.map(r=>[r.label,r.value]),[['Flash-flood damage threat','Considerable'],['When','From 10 PM, no end time given'],['Where','Fresno, CA']]);
+ assert.deepEqual(glance.rows.map(r=>[r.label,r.value]),[['Flash-flood damage threat','Considerable'],['Snow','Up to 12 in'],['When','From 10 PM, no end time given'],['Where','Fresno, CA']]);
  assert.equal(alertGlance({...later,guidance:{what:'Winds along U.S. Highway 395 up to 60 mph expected through Friday',impacts:'',tags:[]}},now).headline,'Winds along U.S. Highway 395 up to 60 mph expected through Friday');
  assert.equal(alertGlance({kind:'river'},now),null);
+});
+
+test('snow and wind amounts are the largest NWS gives, with their height, and nothing it did not say',()=>{
+ const says=what=>alertAmounts({guidance:{what}}).map(a=>[a.label,a.value,a.where]);
+ // NWS Hanford's own words, 2026-12-31.
+ const blizzard='Heavy snow and gusty winds expected above 6,000 feet. Total snow accumulations of 2 to 4 feet above 6,000 feet, 4 to 7 feet above 7,000 feet, and 7 to 10 feet above 8,000 feet. Winds gusting as high as 70 mph, mainly above 8,000 feet.';
+ assert.deepEqual(says(blizzard),[['Snow','Up to 10 ft','above 8,000 feet'],['Gusts','Up to 70 mph','above 8,000 feet']]);
+ // Neighboring offices the same morning.
+ assert.deepEqual(says('Total snow accumulations of 6 to 12 inches between 5000 and 7000 feet; 18 to 36 inches between 7000 and 8000 feet. Winds could gust as high as 55 mph.'),[['Snow','Up to 36 in',null],['Gusts','Up to 55 mph',null]]);
+ assert.deepEqual(says('Winds gusting 45 to 55 mph with ridge top gusts over 100 mph. Wave heights of 3 to 5 feet on Lake Tahoe.'),[['Gusts','Over 100 mph',null]]);
+ assert.deepEqual(says('South winds 20 to 30 mph with gusts up to 55 mph expected.'),[['Gusts','Up to 55 mph',null]]);
+ for(const quiet of ['Heavy snow expected above 6,000 feet, up to 4 feet.','Flooding caused by excessive rainfall. 2 to 4 inches of rain below the snow level.','South winds 20 to 30 mph.',''])assert.deepEqual(says(quiet),[]);
+ assert.deepEqual(alertAmounts({}),[]);
+ const now=Date.parse('2026-12-31T15:00:00Z'),a=(name,what,end=now+1)=>({kind:'alert',name,guidance:{what},alertTiming:{end}});
+ assert.equal(amountsLine([a('Wind Advisory','Gusts up to 45 mph.'),a('Blizzard Warning',blizzard)],now),'Blizzard Warning: up to 10 ft of snow, gusts up to 70 mph above 8,000 feet');
+ assert.equal(amountsLine([a('Blizzard Warning',blizzard,now-1),a('Flood Watch','Flooding.')],now),'');
 });

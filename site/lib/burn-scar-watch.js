@@ -74,6 +74,24 @@ export function nwsDays(briefing,place,now,count=DAYS_AHEAD){
   const words=datesAhead(now,count).map(date=>{const word=risk[place][risk.days.indexOf(date)];return word in NWS_RANK?word:null;});
   return words[0]?{issued,words}:null;
 }
+const SEVERITY=['None','Minor','Moderate','Major','Extreme'],REGION={sierra:'Sierra',valley:'Valley'};
+/** The NWS rating for the opening screen: the worst of the next three days, when it is Major or Extreme anywhere here. Null otherwise, which
+ *  also covers a rating that is old or was not read, so its absence is never said to mean low risk.
+ *  @param {any} briefing hanford-briefing.json @returns {{line:string,detail:string}|null} */
+export function officialRisk(briefing,now=Date.now()){
+  const found=Object.keys(REGION).flatMap(place=>{const days=nwsDays(briefing,place,now,DAYS_THAT_SHOW);return days?[{place,...days}]:[];});
+  const rank=w=>SEVERITY.indexOf(w),worst=Math.max(-1,...found.flatMap(f=>f.words.map(rank)));
+  if(worst<3)return null;
+  const day=datesAhead(now,DAYS_AHEAD).findIndex((_,i)=>found.some(f=>rank(f.words[i])===worst)),name=day?dayName(datesAhead(now,DAYS_AHEAD)[day]):'today';
+  const parts=found.filter(f=>rank(f.words[day])>=2).sort((a,b)=>rank(b.words[day])-rank(a.words[day])).map(f=>`${REGION[f.place]} ${f.words[day]}`);
+  return {line:`NWS risk ${name}: ${parts.join(', ')}`,detail:`NWS Hanford rating for all storm hazards, issued ${format({weekday:'short',hour:'numeric',minute:'2-digit'},found[0].issued)}`};
+}
+/** The same rating as one sentence for a report about one scar. */
+function officialWords(nws,place,dates){
+  if(!nws)return 'The NWS risk rating could not be read. Check weather.gov/hnx.';
+  const days=nws.words.flatMap((w,i)=>w&&SEVERITY.indexOf(w)>=2?[`${dayName(dates[i])} ${w}`]:[]);
+  return `NWS Hanford rating for ${place}, all hazards: ${days.length?spoken(days):'nothing above Minor'} (issued ${format({weekday:'short',hour:'numeric',minute:'2-digit'},nws.issued)}).`;
+}
 /** One plain sentence where the two disagree, and which to follow. '' when they agree. */
 export function difference(ours,nws,dates){
   if(!nws)return '';
@@ -153,7 +171,7 @@ export function burnScarAreas({reference,forecast,briefing=null,alerts=[],contex
       text:[rain?'':'Forecast rain over this scar could not be checked.',red||(warning?'':'Rain is forecast on soaked ground.'),place?.below].filter(Boolean).join(' '),
       strip:{note:nws?`NWS rating for all hazards in ${NWS_PLACE[place.nws]}`:'The NWS rating could not be read. Check weather.gov/hnx.',
         cells:nws?nws.words.map((w,i)=>({label:dayName(dates[i]),value:w??'Not given',level:w?NWS_RANK[w]:null})):[]}};
-    areas.push({card,label:scar.name.replace(/ burn scar$/i,''),landmarks:place?.landmarks??[],id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
+    areas.push({official:officialWords(nws,NWS_PLACE[place?.nws]??'this area',dates),card,label:scar.name.replace(/ burn scar$/i,''),landmarks:place?.landmarks??[],id:scarRecordId(scar,context),key:scar.id,name:scar.name,state:warning?'flood':'action',reason,
       short:warning?warning.name:enough?`Mudslide risk${when}`:`Raised risk ${wetDays}`,
       headline:[`${reason}.`,enough?`${reached.length} of ${total} drainages reach the USGS limit.`:'',(warning||enough)&&raised.length?`Raised ${wetDays} too: rain on soaked ground.`:''].filter(Boolean).join(' '),
       time:warning?now:Math.max(risk?.start??(enough||ours[0]===1?now:Date.parse(`${raised[0]}T12:00:00Z`)),now),point:middle(scar,reached),outline:scar.outline,
