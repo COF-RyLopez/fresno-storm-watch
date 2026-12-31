@@ -164,10 +164,10 @@ test('rain uses actual published frames; missing next frame stops playback, reta
   assert.equal(h.calls.filter(([m,v])=>m==='rain'&&v).at(-1)[1],retained);
   assert.equal(timers.size,0);
   h.state.view='work';h.owner.suspend();
-  assert.equal(h.calls.at(-1)[1],null);
+  assert.equal(h.calls.filter(([m])=>m==='rain').at(-1)[1],null);
   h.state.view='watch';h.owner.resume();
   await flush();
-  assert.equal(h.calls.at(-1)[1],retained);
+  assert.equal(h.calls.filter(([m])=>m==='rain').at(-1)[1],retained);
   assert.equal(play.textContent,'Play');
 });
 

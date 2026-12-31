@@ -41,6 +41,7 @@ const exportsByModule = {
   "storm-ahead": ["stormAhead", "loadFloodOutlook", "floodLine", "floodPeak", "floodNotable", "loadKeyMessages"],
   "storm-peak": ["stormPeak", "peakKinds"],
   "weather-field": ["rainSurface","snowSurface"],
+  "weather-readout": ["rainReader","gustReader","snowReader","keyReader","radarReader","cloudReader"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
   "watch-regional-radar-ui": ["installRegionalRadar"],

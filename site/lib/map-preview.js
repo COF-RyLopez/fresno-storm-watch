@@ -19,11 +19,18 @@ export function createMapPreview(map){
  const container=map.getContainer(),element=document.createElement('div');
  element.className='watch-map-preview';element.hidden=true;element.setAttribute('role','tooltip');container.append(element);
  return {
-  show(text,point){
+  /** `color` puts the matching colour of the map's key beside the first line. */
+  show(text,point,color){
    const bounds=container.getBoundingClientRect();
    element.style.maxWidth=Math.max(0,Math.min(280,bounds.width-16))+'px';
    element.style.maxHeight=Math.max(0,Math.min(130,bounds.height-16))+'px';
-   element.textContent=previewText(text);element.hidden=false;
+   const [first,...rest]=previewText(text).split('\n');
+   element.textContent=color===undefined?[first,...rest].join('\n'):'';element.hidden=false;
+   if(color!==undefined){
+    const title=document.createElement('strong');title.textContent=first;
+    if(color){const swatch=document.createElement('i');swatch.style.backgroundColor=color;title.prepend(swatch);}
+    element.append(title,rest.map(line=>'\n'+line).join(''));
+   }
    const obstacles=[...container.parentElement.querySelectorAll('.map-tools,.map-caption,.maplibregl-control-container .maplibregl-ctrl')]
      .map(node=>node.getBoundingClientRect()).filter(r=>r.width&&r.height)
      .map(r=>({left:r.left-bounds.left-6,top:r.top-bounds.top-6,right:r.right-bounds.left+6,bottom:r.bottom-bounds.top+6}));

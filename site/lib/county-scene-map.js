@@ -17,6 +17,7 @@ import { CONFIG } from '../config.js';
 import { gaugeIcon, quietGauge } from './command-gauge.js';
 import { BUBBLE_PX, weatherBubble } from './weather-bubble.js';
 import { createMapPreview } from './map-preview.js';
+import { createWeatherHover } from './weather-readout.js';
 import { cloudTopHeightBand } from './cloud-top-style.js';
 import { cloudTopReadout } from './cloud-top-inspection.js';
 import { sampleForecastWind } from './watch-wind-trails.js';
@@ -365,7 +366,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   // The last fit is re-applied when the map changes size (panels open/close, phone rotation, a hidden map gaining a
   // size), until the person moves the camera themselves.
   let lastFit = null, userMoved = false, size = '';
-  controls.addEventListener('start', () => { tween = null; preview.remove(); userMoved = true; });
+  controls.addEventListener('start', () => { tween = null; hidePreview(); userMoved = true; });
   county.onFrame(() => {
     const now = `${host.clientWidth}x${host.clientHeight}`;
     if (now === size) return;
@@ -395,6 +396,15 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     ndc.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     return { x: event.clientX - r.left, y: event.clientY - r.top };
+  }
+  const weather = createWeatherHover(preview);
+  const hidePreview = () => { weather.hide(); preview.remove(); };
+  /** The weather reading on the ground under the last screen ray. False when no weather layer is open there. */
+  function showWeather(at, also = '') {
+    const ground = weather.on && raycaster.intersectObject(county.terrain.group, true)[0];
+    if (!ground) return false;
+    void weather.show(at, ...frame.unproject(ground.point.x, ground.point.z), also);
+    return true;
   }
   const PRIORITY = { gauge: 0, gust: 1, road: 3, facility: 3 };
   function recordAt(event, lines = false) {
@@ -435,31 +445,41 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     if (best) return best.p;
     const inside = (poly) => { let c = false; for (const ring of poly) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c; } return c; };
     const polys = records.features.filter(f => rings(f.geometry).some(inside)).map(f => f.properties || {});
-    return polys.sort((a, b) => (PRIORITY[a.kind] ?? 5) - (PRIORITY[b.kind] ?? 5))[0] ?? null;
+    const area = polys.sort((a, b) => (PRIORITY[a.kind] ?? 5) - (PRIORITY[b.kind] ?? 5))[0];
+    return area ? { ...area, backdrop: true } : null;
   }
-  let down = null, hoverFrame = 0;
+  let down = null, hoverFrame = 0, over = null;
   const canvas = renderer.domElement;
   canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   canvas.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-    preview.remove();
+    hidePreview();
     const record = recordAt(e, true);
-    if (!record) { const text = cloudAt(); if (text) onInspect?.({ name: 'GOES cloud top', readout: text }); return; }
+    if (!record) {
+      const text = cloudAt();
+      if (text) onInspect?.({ name: 'GOES cloud top', readout: text });
+      else showWeather(screenRay(e)); // a finger has no cursor
+      return;
+    }
     if (record.readout) onInspect ? onInspect(record) : null;
     else onSelect(record);
   });
-  canvas.addEventListener('pointermove', e => {
+  const hover = e => {
     if (!matchMedia('(hover: hover)').matches || e.buttons) return;
+    over = e; // where the cursor rests: a layer that finishes loading later still answers there
     cancelAnimationFrame(hoverFrame);
     hoverFrame = requestAnimationFrame(() => {
       const record = recordAt(e), at = screenRay(e);
       const text = record?.name ? null : cloudAt();
+      if (!text && (!record?.name || record.backdrop) && showWeather(at, record?.name)) { canvas.style.cursor = record?.name ? 'pointer' : ''; return; }
+      weather.hide();
       if (record?.name) { canvas.style.cursor = 'pointer'; preview.show(record.readout || record.hoverText || record.name, at); }
       else if (text) { canvas.style.cursor = 'pointer'; preview.show(text, at); }
       else { canvas.style.cursor = ''; preview.remove(); }
     });
-  });
-  canvas.addEventListener('pointerleave', () => { preview.remove(); canvas.style.cursor = ''; });
+  };
+  canvas.addEventListener('pointermove', hover);
+  canvas.addEventListener('pointerleave', () => { over = null; cancelAnimationFrame(hoverFrame); hidePreview(); canvas.style.cursor = ''; });
 
   // ---------- attribution ----------
   const credit = Object.assign(document.createElement('div'), { className: 'county3d-credit', textContent: CREDIT[mode] });
@@ -809,6 +829,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     gust(image) { setWind(image?.wind ? { ...image.wind, wide: image.wideWind ?? null } : null, 'gust'); return setPair('gust', image, 0.42, true); },
     snowCover(image) { return setRaster('snow-cover', image, 0.6, true); },
     snowfall(image) { return setPair('snowfall', image, 0.65, true); },
+    weatherReading(read, onReading) { if (destroyed) return; weather.set(read, onReading); if (read && over) hover(over); },
     regionalRadar(image) { return setRaster('regional-radar', image, 0.65); },
     cloud(image) { setRaster('goes', image, 0.55); },
     cloudTops, radarVolume,
