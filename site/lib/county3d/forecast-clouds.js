@@ -97,9 +97,13 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
         vec4 cloud = 0.25 * (texture2D(uCloud, uv + texel * vec2(0.75, 0.25)) + texture2D(uCloud, uv + texel * vec2(-0.25, 0.75))
           + texture2D(uCloud, uv + texel * vec2(-0.75, -0.25)) + texture2D(uCloud, uv + texel * vec2(0.25, -0.75)));
         if (cloud.a <= 0.002) discard;
-        float dist = unpackRGBAToDepth(texture2D(uDistance, uv));
-        if (dist <= 0.0) for (int i = 0; i < 4; i++) dist = max(dist, unpackRGBAToDepth(texture2D(uDistance, uv + texel * vec2(i < 2 ? 1.0 : -1.0, i % 2 == 0 ? 1.0 : -1.0))));
-        if (dist <= 0.0) discard;
+        // The nearest of the neighbours: the dither moves the first sample about, and a ridge would show through as dots.
+        float dist = 2.0;
+        for (int i = 0; i < 9; i++) {
+          float there = unpackRGBAToDepth(texture2D(uDistance, uv + texel * vec2(float(i % 3 - 1), float(i / 3 - 1))));
+          if (there > 0.0) dist = min(dist, there);
+        }
+        if (dist > 1.0) discard;
         vec4 clip = projectionMatrix * viewMatrix * vec4(cameraPosition + normalize(vWorld - cameraPosition) * dist * RANGE, 1.0);
         #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
           gl_FragDepth = log2(1.0 + clip.w) * logDepthBufFC * 0.5;
@@ -167,6 +171,17 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
     const box = yield* area(volume, sun);
     return { volume, ...look, box, wide: volume.wide ? yield* area(volume.wide, sun) : null };
   }
+  let warmed = null;
+  /** Compile both shaders and draw once, one pixel wide, before the first hour is shown: the first frame would stall on it. */
+  function warmUp() {
+    return warmed ??= (async () => {
+      const target = renderer.getRenderTarget(), into = () => renderer.setRenderTarget(march), back = () => renderer.setRenderTarget(target);
+      into(); const marching = renderer.compileAsync(marchScene, county.camera); back();
+      await Promise.all([marching, renderer.compileAsync(box3d, county.camera, scene)]);
+      if (disposed || shown) return;
+      into(); renderer.render(marchScene, county.camera); back();
+    })().catch(() => {}); // a shader that fails is reported when an hour is shown
+  }
   const ready = new Map(); // volume → its hour, built ahead of being shown
   let queue = Promise.resolve(), disposed = false;
   /** Build an hour ahead of time in short turns, so showing it does not stop the page. Resolves when done; never rejects. */
@@ -174,6 +189,7 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
     return queue = queue.then(async () => {
       if (disposed || !volume || volume === shown?.volume || ready.has(volume)) return;
       try {
+        await warmUp();
         const steps = build(volume);
         for (;;) {
           const until = performance.now() + 6;

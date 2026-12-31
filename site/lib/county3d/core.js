@@ -47,7 +47,8 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
         gl_FragColor = vec4(mix(uGrey * (1.0 - 0.3 * sqrt(up)), uHaze, band / max(alpha, 1e-3)), alpha); // darker overhead than at the horizon
       }`
   }));
-  overcastSky.renderOrder = 1; skyScene.add(overcastSky);
+  overcastSky.renderOrder = 1; // always drawn, fully clear without clouds, so its shader is ready before the first storm
+  skyScene.add(overcastSky);
   const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCamera = new THREE.CubeCamera(1, 2e4, cube);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -72,7 +73,6 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   function renderSky() {
     const { uAmount, uGrey, uHazy, uHaze } = overcastSky.material.uniforms;
     skyDrawn = overcast + hazy; uHazy.value = hazy; uHaze.value.copy(beforeToneMapping(scene.fog.color)); uAmount.value = 0.92 * overcast; uGrey.value.setRGB(0.012 + 0.44 * daylight, 0.015 + 0.49 * daylight, 0.022 + 0.55 * daylight);
-    overcastSky.visible = skyDrawn > 0;
     cubeCamera.update(renderer, skyScene);
     scene.background = cube.texture;
     envRT?.dispose();
