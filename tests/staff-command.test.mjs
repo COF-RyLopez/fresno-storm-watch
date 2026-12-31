@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { handle } from '../services/staff-command/worker.mjs';
+import { samples } from '../services/staff-command/samples.mjs';
+
+const base = 'https://staff.example';
+const signedIn = { access: { aud: 'a', getIdentity: async () => ({ email: 'staff@example.com' }) } };
+const ask = (path, init) => new Request(base + path, init);
+const never = async () => { throw Error('must not reach the public site'); };
+
+test('nothing opens without the Access check, on any path', async () => {
+  for (const path of ['/', '/command/index.html', '/config.js', '/staff/data.json', '/staff/panel.js', '/staff/nope', '/%2e%2e/staff/data.json']) {
+    // A forged header or cookie is not a sign-in.
+    const forged = { headers: { 'cf-access-jwt-assertion': 'forged', cookie: 'CF_Authorization=forged' } };
+    const answer = await handle(ask(path, forged), {}, never);
+    assert.equal(answer.status, 403, path);
+    assert.equal(await answer.text(), 'Sign-in required.');
+  }
+});
+
+test('staff data needs an email identity and is never stored by a browser', async () => {
+  const answer = await handle(ask('/staff/data.json'), signedIn, never);
+  assert.equal(answer.headers.get('cache-control'), 'private, no-store');
+  const data = await answer.json();
+  assert.equal(data.email, 'staff@example.com');
+  assert.equal(data.sample, true);
+  const nobody = { access: { aud: 'a', getIdentity: async () => undefined } };
+  assert.equal((await handle(ask('/staff/data.json'), nobody, never)).status, 403);
+  assert.equal((await handle(ask('/staff/data.json', { method: 'POST' }), signedIn, never)).status, 405);
+});
+
+test('the sign-in cookie and token never go to the public site', async () => {
+  let sent;
+  const site = async (url, init) => { sent = { url, init }; return new Response('x', { headers: { etag: 'e', 'access-control-allow-origin': '*' } }); };
+  const answer = await handle(ask('/data/a.json?v=1', { headers: { cookie: 'CF_Authorization=t', 'cf-access-jwt-assertion': 't', range: 'bytes=0-1' } }), signedIn, site);
+  assert.equal(sent.url, 'https://cof-rylopez.github.io/fresno-storm-watch/data/a.json?v=1');
+  assert.deepEqual([...sent.init.headers.keys()], ['range']);
+  assert.equal(answer.headers.get('access-control-allow-origin'), null);
+  assert.equal(answer.headers.get('etag'), 'e');
+});
+
+test('the Command page gets the Staff panel and the real page has the places it attaches to', async () => {
+  const html = await readFile(new URL('../command/index.html', import.meta.url), 'utf8');
+  const site = async () => new Response(html, { headers: { 'content-type': 'text/html', etag: 'e' } });
+  const answer = await handle(ask('/command/index.html', { headers: { 'if-none-match': 'e' } }), signedIn, site);
+  const page = await answer.text();
+  assert.equal(page.split('/staff/panel.js').length, 2);
+  assert.equal(answer.headers.get('etag'), null);
+  for (const place of ['id="views-menu"', 'class="mobile-panes"']) assert(html.includes(place), place);
+  assert(!html.includes('/staff/'), 'The public page must not mention the staff panel');
+});
+
+test('sample data stays visibly invented', () => {
+  const text = JSON.stringify(samples);
+  for (const phone of text.match(/\d{3}-\d{3}-\d{4}/g)) assert.match(phone, /^559-555-01\d\d$/);
+  assert(!/@/.test(text));
+  for (const section of samples.sections) assert.match(JSON.stringify(section.rows ?? section.text), /Sample/);
+});

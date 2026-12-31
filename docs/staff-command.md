@@ -1,0 +1,34 @@
+# Staff copy of Command (trial)
+
+A Cloudflare Worker (`services/staff-command`) that shows Command only to people who sign in with an emailed code. It holds **invented
+sample data only**. The public site is unchanged.
+
+- Cloudflare Access does the sign-in and keeps the list of allowed addresses. The list lives only in Cloudflare, never in this repository.
+- The Worker checks again: if Access did not check a request, every address answers "Sign-in required", even if Access is switched off by mistake.
+- Signed-in staff see the live public Command, passed through, plus a **Staff** button. The sign-in cookie is never sent to the public site.
+- Not working on the staff address yet: the 3D views (hidden there) and County ArcGIS sign-in. Both are registered for the public address only.
+
+## Setting it up
+
+1. In Cloudflare, open **Zero Trust**, choose a team name and the Free plan. Cloudflare asks for a payment method even on Free (up to 50 users).
+2. In `services/staff-command`: `npx wrangler deploy`. Until step 4 it refuses everyone.
+3. In Zero Trust, add **One-time PIN** as a login method. It is not on by default.
+4. In **Workers & Pages > storm-watch-staff > Access**, protect the Worker (production and previews), with one Allow rule that lists each
+   person's email address. Do not allow "everyone" or a whole email domain. Offer only One-time PIN, with a one-day session.
+
+**Add or remove a person:** edit that list. When removing someone, also revoke their session in Zero Trust, or it lasts until it expires.
+
+**Check after any change:** in a private window the address must show the sign-in page, and an address that is not on the list must never
+receive a code (Cloudflare shows the same screen either way).
+
+**To stop it:** `npx wrangler delete`. If only the Access rule is removed, the Worker refuses everyone.
+
+## Before any real data goes in
+
+Never put real data in this repository, even for the staff copy: the code is public. It would go in private storage that only the Worker reads.
+Needed first:
+
+- County IT: is a Cloudflare account outside the County acceptable, who owns it, and can staff use County accounts instead of emailed codes?
+- Each data owner: approval for where it is stored and who sees it. The marked OES briefings need OES's approval.
+- A named person who adds and removes staff, and how long sign-in records must be kept. The Free plan keeps standard activity logs for up to 24 hours.
+- Anything about people's medical needs should stay out until the County's privacy and legal reviewers approve.
