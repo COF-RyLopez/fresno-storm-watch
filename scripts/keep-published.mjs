@@ -21,7 +21,7 @@ export const FEEDS={
   'power-network':{index:'power-network.json'},
   wind:{index:'wind-latest.json'},
   hrrr:{index:'hrrr/latest.json',files:frames},
-  'hrrr-clouds':{index:'hrrr-clouds/latest.json',files:frames},
+  'hrrr-clouds':{index:'hrrr-clouds/latest.json',files:doc=>[...frames(doc),...doc.frames.flatMap(f=>f.wide?[{file:f.wide.file,sha256:f.wide.sha256}]:[])]},
   'gfs-wide':{index:'gfs-wide/latest.json',files:frames},
   mrms:{index:'mrms/latest.json',files:doc=>[...frames(doc),{file:doc.total}]},
   'planning-questions':{index:'planning/questions.json'},

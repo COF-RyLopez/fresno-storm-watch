@@ -60,6 +60,15 @@ export function createWeekAhead({ moduleAt, county, host }: { moduleAt: ModuleLo
     a.href = href; a.target = "_blank"; a.rel = "noopener";
     list.append(...lines.map(l => make("li", l))); box.append(make("h3", title), list, a); return box;
   };
+  /** Days 8 to 14 come from another source and load on their own, so they keep their box while the rest redraws. */
+  const later = make("section");
+  async function drawLater(signal: AbortSignal, outline: Promise<any>) {
+    const two = await moduleAt("week-two"), outlook = await two.loadWeekTwo(signal, outline).catch(() => null);
+    if (signal.aborted) return;
+    const box = block("Hazards, days 8 to 14", two.weekTwoLines(outlook), two.WEEK_TWO_PAGE, "CPC hazards outlook");
+    if (outlook?.posted) box.insertBefore(make("p", `Posted ${when(outlook.posted)}`, "week-note"), box.lastChild);
+    later.replaceChildren(...box.childNodes);
+  }
   function drawOutlooks(o: Awaited<ReturnType<Source["loadOutlooks"]>>) {
     const missing = "Not available right now.";
     const byDay = (rows: any[] | null, none: string) => !rows ? [missing] : rows.every(r => !r) ? [none]
@@ -68,7 +77,8 @@ export function createWeekAhead({ moduleAt, county, host }: { moduleAt: ModuleLo
     outlooks.replaceChildren(
       block("Winter storm severity, next 3 days", byDay(o.winter, "No area marked in the county."), "https://www.wpc.ncep.noaa.gov/wwd/wssi/wssi.php", "Winter Storm Severity Index"),
       block("Chance of 4 inches of snow or more", byDay(o.snow, "No area marked in the county."), "https://www.wpc.ncep.noaa.gov/wwd/winter_wx.shtml", "WPC winter weather forecasts"),
-      block("Hazards, days 3 to 14", !o.hazards ? [missing] : o.hazards.length ? o.hazards.map((h: any) => `${h.label}: ${h.dates}`) : ["No hazard area touches the county."], "https://www.cpc.ncep.noaa.gov/products/predictions/threats/threats.php", "NWS hazards outlook"),
+      block("Hazards, days 3 to 7", !o.hazards ? [missing] : o.hazards.length ? o.hazards.map((h: any) => `${h.label}: ${h.dates}`) : ["No hazard area touches the county."], "https://www.wpc.ncep.noaa.gov/threats/threats.php", "WPC hazards outlook"),
+      later,
       block("Wetter or drier than normal", [...pair("6 to 10", o.days6), ...pair("8 to 14", o.days8)], "https://www.cpc.ncep.noaa.gov/products/predictions/610day/", "CPC outlooks"),
     );
   }
@@ -94,6 +104,8 @@ export function createWeekAhead({ moduleAt, county, host }: { moduleAt: ModuleLo
           const link = make("a", "NWS Hanford's latest public briefing (PDF)") as HTMLAnchorElement; link.href = BRIEFING; link.target = "_blank"; link.rel = "noopener";
           source.replaceChildren(make("span", `${issued.length ? `Forecast issued ${when(Math.min(...issued))}, checked` : "Checked"} ${when(checked)}. `), link);
         }),
+        // Caught here: this outlook failing must not stop the table.
+        drawLater(mine.signal, outline).catch(() => {}),
         lib.loadOutlooks(mine.signal, outline).then(value => { if (!mine.signal.aborted) drawOutlooks(value); }),
       ]);
     } catch { if (!mine.signal.aborted && !week) peak.textContent = "The forecast could not be loaded. Close this and try again."; } finally {

@@ -6,10 +6,10 @@ import * as THREE from '../../vendor/three-0.187.0/three.module.js';
 
 /**
  * @param {{frame: ReturnType<import('./frame.js').createFrame>, paint: (ctx: CanvasRenderingContext2D, level: object) => void,
- *   countySize?: number, detailSize?: number, glow?: number, margin?: number}} options  margin: degrees of context around the county
+ *   countySize?: number, detailSize?: number, glow?: number, margin?: number, shade?: ReturnType<typeof import('./cloud-shade.js').createCloudShade>}} options  margin: degrees of context around the county
  *   paint(ctx, level): level = {project(lon, lat) -> [px, py], pxPerMetre, linePx(screenPx) -> canvas px, rect}
  */
-export function createDrape({ frame, paint, countySize = 4096, detailSize = 4096, glow = 0.55, margin = 3, wide = null, wideSize = 2048 }) {
+export function createDrape({ frame, paint, countySize = 4096, detailSize = 4096, glow = 0.55, margin = 3, wide = null, wideSize = 2048, shade = null }) {
   const { k } = frame;
   const [w, s, e, n] = frame.bounds.map((v, i) => v + (i < 2 ? -margin : margin)); // regional alerts reach past the county
   const [x0, z0] = frame.project(w, n), [x1, z1] = frame.project(e, s);
@@ -41,7 +41,7 @@ export function createDrape({ frame, paint, countySize = 4096, detailSize = 4096
 
   /** Patch a terrain material to sample the drape. */
   function decorate(material) {
-    material.customProgramCacheKey = () => 'county-drape-2';
+    material.customProgramCacheKey = () => shade ? 'county-drape-2-shade' : 'county-drape-2';
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vDrapeXZ;')
@@ -57,11 +57,13 @@ export function createDrape({ frame, paint, countySize = 4096, detailSize = 4096
           vec3 beyond = texture2D(uBackdrop, (vDrapeXZ - uBackdropRect.xy) / uBackdropRect.zw).rgb;
           diffuseColor.rgb = mix(beyond, diffuseColor.rgb, insideBy((vDrapeXZ - uGroundRect.xy) / uGroundRect.zw, 0.16));
         }
+        ${shade?.wet ?? ''}
         // the county canvas hands over to the wide one before its edge, so weather has no border there
         vec4 around = mix(drapeAt(uDrape2, uDrapeRect2), drapeAt(uDrape0, uDrapeRect0), insideBy((vDrapeXZ - uDrapeRect0.xy) / uDrapeRect0.zw, 0.08));
         vec4 drape = mix(around, drapeAt(uDrape1, uDrapeRect1), inDetail);
         diffuseColor.rgb = mix(diffuseColor.rgb, drape.rgb, drape.a);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += drape.rgb * drape.a * uDrapeGlow;');
+      shade?.patch(shader, 'vDrapeXZ', false);
     };
   }
 

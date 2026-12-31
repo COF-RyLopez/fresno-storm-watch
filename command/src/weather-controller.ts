@@ -485,6 +485,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if (!active()) return;
     $("weather-source").replaceChildren(
       el("p", "Each shape is the land that drains to that creek's gauge, and its color is CNRFC's average rain over it for the next 3 days. White marks ground high enough for snow. Lower Los Gatos is drawn below the two creeks that feed it."),
+      el("p", "\"31 of 44 runs hit 5 ft\" means that many of CNRFC's model runs reach the creek's action stage in the next 5 days. It shows when at least 1 in 10 do, and it does not change the card's color."),
       el("p", "Cards show the creek level in feet: now, then the forecast high. About 1 in 10 CNRFC model runs go above the \"could reach\" level. These are unofficial forecast points. A card takes the color NWS uses when the reading or forecast passes a published stage: yellow for action, orange for minor flood, red for moderate and purple for major. Most of these creeks have none, so a gray card does not mean safe."),
       link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
     let shapes: any;
@@ -1014,6 +1015,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       cloudView = mod.installForecastClouds({
         // The map can be rebuilt (3D failure falls back to MapLibre), so look it up on every call.
         session: {
+          cloudsAround: () => { const map = getMap(); return !!map && 'cloudsAround' in map; }, // the 3D map
+          prepareClouds: (volume: any) => { const map = getMap(); return map && 'prepareClouds' in map ? (map as any).prepareClouds(volume) : undefined; },
           forecastClouds: (volume: any, onFailure?: () => void, options?: any) => getMap()?.forecastClouds(volume, undefined, onFailure, options),
           forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
         },

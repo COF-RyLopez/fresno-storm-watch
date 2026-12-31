@@ -13,6 +13,10 @@ glance?" The Creeks button, next to Rain, draws the same CNRFC records on the fl
   ([creek-ranges.md](creek-ranges.md)). When the forecast or the reading passes a published stage, the card takes the NWS
   color for it: yellow action, orange minor, red moderate, purple major ([nws-colors.md](nws-colors.md)).
 
+- **"31 of 44 runs hit 5 ft"** takes the place of "could reach" when at least 1 in 10 model runs reach the published stage and the creek is
+  not there yet. On a phone it is the one extra line. The card keeps its color: the runs are not the forecast. (2026-12-31: the main forecast
+  was 4.2 ft while about 70% of the runs passed the stage, and only Details said so.)
+
 Ryan first read blue level cards as rain gauges, so level cards are never a rain color and always carry the creek's name.
 
 ## Rules
@@ -21,7 +25,10 @@ Ryan first read blue level cards as rain gauges, so level cards are never a rain
 - Only Los Gatos Creek near Coalinga has a published stage (5 ft action). A gray card means no stage was passed or none is published. It
   does not mean safe, and the layer's information text says so.
 - An old reading, an expired forecast or a missing one leaves its number out. A watershed with no rain forecast is gray.
-- Where cards would overlap, the creek past its stage keeps its card and the others become dots. Zooming in shows them.
+- Cards step aside, they do not hide each other. Each time the map comes to rest, `placeCards()` in `site/lib/creek-map.js` gives every card a free
+  side of its gauge, above or below, and `placeLabel()` moves a burn scar's label off a gauge. The creek past its stage chooses first, then one
+  whose runs reach it. A card with no room is a dot, and zooming in shows it.
+- On a wide screen the view starts farther west, so the headline panel does not cover Panoche Creek.
 - A tap on a watershed, line or card opens that creek in Details. The ordinary gauge cards of these creeks hide while the layer is on.
 - Not drawn on the 3D map. The strip there says to switch to the standard map.
 
