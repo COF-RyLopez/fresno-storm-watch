@@ -2,6 +2,7 @@
  *  the tables in Details. Shapes are fixed (scripts/build-creek-watersheds.py). docs/creeks-layer.md says how to read it. */
 import {RANGE_MAX_AGE} from './creek-range-model.js';
 import {RAIN_BANDS} from './rain-presentation.js';
+import {FLOOD_COLORS} from './river-model.js';
 
 /** All six watersheds, with room for the cards beside their gauges. The headline panel covers the upper left of the map, so the view
  *  reaches past the county to the west and Panoche Creek's gauge stands clear of it. */
@@ -14,7 +15,10 @@ const POINTER={MLPC1:.12,LTDC1:.88,LGCC1:.12,WARC1:.88,LGAC1:.12,PNEC1:.12};
 /** Three-day totals need wider steps than the six-hour rain map; the colours are the same, dark blue to pale yellow. */
 export const CREEK_RAIN=Object.freeze([[0,'0–<1'],[1,'1–<2'],[2,'2–<3'],[3,'3–<4'],[4,'4–<6'],[6,'6+']]
  .map(([value,label],i)=>Object.freeze({value,label,color:RAIN_BANDS[i].color})));
-export const CREEK_COLORS=Object.freeze({quiet:'#c9d3d8',action:'#ffb454',flood:'#ff7d6e',stage:'#ff5d4d',unknown:'#4a5a62'});
+/** `action` and `flood` are Command's own two steps, for areas to watch and lakes. A creek or river card takes NWS's color for the stage
+ *  it passes instead (`stageColor`): there orange means minor flood, so it must not stand for the action stage. */
+export const CREEK_COLORS=Object.freeze({quiet:'#c9d3d8',action:'#ffb454',flood:'#ff7d6e',unknown:'#4a5a62'});
+export const stageColor=level=>FLOOD_COLORS[level.passed]??CREEK_COLORS.quiet;
 const NAMES={MLPC1:'Mill Creek',LTDC1:'Little Dry Creek',LGCC1:'Los Gatos Creek',WARC1:'Warthan Creek',LGAC1:'Lower Los Gatos Creek',PNEC1:'Panoche Creek'};
 const FLOOD=new Set(['minor','moderate','major']);
 const known=Number.isFinite;
@@ -42,6 +46,8 @@ export function creekLevel(display,now=Date.now()){
   // The main forecast can sit above that level; then the card gives the forecast alone.
   reach:tenth!==null&&(forecast===null||tenth>forecast+.05)?tenth:null,
   stage:stages[0]?.value??null,
+  // The highest published stage the reading or the forecast is at or above.
+  passed:passed.at(-1)?.level??null,
   chance:creekChance(range,current,stages[0]?.value,now),
   state:passed.some(t=>FLOOD.has(t.level))?'flood':passed.length?'action':'quiet'};
 }
@@ -85,7 +91,7 @@ export function creekLayer(shapes,concerns,gauges,now=Date.now()){
   if(high)snow.push({type:'Feature',geometry:high,properties:{creek:id}});
   labels.push({type:'Feature',geometry:{type:'Point',coordinates:label},properties:{...properties,title:name.startsWith('Lower')?'Lower Los Gatos\nCreek watershed':`${name}\nwatershed`,amount:basin?`${basin.total} rain`:'No rain forecast',short:basin?.total??''}});
   cards.push({type:'Feature',geometry:gauge.geometry,properties:{id:gauge.properties.id,creek:id,name,hoverText:levelText(name,level),
-   color:CREEK_COLORS[level.state],rank:level.state!=='quiet'?0:level.chance?1:2,card:{name,level,pointer:POINTER[id]??.5}}});
+   color:stageColor(level),rank:level.state!=='quiet'?0:level.chance?1:2,card:{name,level,pointer:POINTER[id]??.5}}});
  }
  return {areas,lines,snow,labels,cards,creeks};
 }
@@ -132,10 +138,10 @@ export function cardFrame({W,B,pointer,edge,strong=false,below=false,createCanva
  return {c,box,text};
 }
 /** Creek level card, drawn at 2x: a column of water on the left (white now, tinted to the forecast high, faint to the 1 in 10 high,
- *  red mark at the action stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size, unless it says
+ *  yellow mark at the first published stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size, unless it says
  *  how many model runs reach the stage. */
 export function creekCard({name,level,pointer,below=false},{small=false,createCanvas=()=>document.createElement('canvas')}={}){
- const {W,B}=cardSize(level,small),H=B+26,edge=CREEK_COLORS[level.state],{current,forecast,reach,stage,chance}=level;
+ const {W,B}=cardSize(level,small),H=B+26,edge=stageColor(level),{current,forecast,reach,stage,chance}=level;
  const {c,box,text}=cardFrame({W,B,pointer,edge,strong:level.state!=='quiet',below,createCanvas});
  const L=17,w=small?16:20,T=18,D=B-16,values=[current,forecast,reach,stage].filter(v=>v!==null);
  const lo=Math.min(0,...values),hi=Math.max(...values,lo+1),y=v=>D-(v-lo)/(hi-lo)*(D-T);
@@ -147,16 +153,17 @@ export function creekCard({name,level,pointer,below=false},{small=false,createCa
  // A creek at the bottom of its scale still gets a sliver, so "now" is never mistaken for missing.
  if(current!==null){c.fillStyle='#fff';c.fillRect(L,Math.min(y(current),D-4),w,D);}
  c.restore();
- if(stage!==null){c.fillStyle=CREEK_COLORS.stage;c.fillRect(L-6,y(stage)-3,w+12,6);}
+ // The dark edge keeps the mark readable over a yellow or white column.
+ if(stage!==null){c.fillStyle='#13232b';c.fillRect(L-6,y(stage)-6,w+12,12);c.fillStyle=FLOOD_COLORS.action;c.fillRect(L-6,y(stage)-3,w+12,6);}
  const X=L+w+14,room=W-X-14;
  const title=small||name.startsWith('Lower')?name.replace(/ Creek$/,''):name;let size=22;
  for(c.font=`600 ${size}px ${FONT}`;c.measureText(title).width>room&&size>15;)c.font=`600 ${--size}px ${FONT}`;
  text(title,X,35,size,600,'#dbe7ec');
- const num=v=>v.toFixed(1).replace('-','−'),strong=level.state==='quiet'?'#fff':'#ffcf94';let x=X;
+ const num=v=>v.toFixed(1).replace('-','−');let x=X;
  if(forecast!==null){
   if(current!==null)x+=text(`${num(current)} →`,x,70,24,600,'#b8cad3')+8;
-  x+=text(num(forecast),x,71,32,700,strong)+5;text('ft',x,71,21,600,strong);
- }else if(current!==null){x+=text(num(current),x,71,32,700,strong)+5;text('ft now',x,71,21,600,'#b8cad3');}
+  x+=text(num(forecast),x,71,32,700,'#fff')+5;text('ft',x,71,21,600,'#fff');
+ }else if(current!==null){x+=text(num(current),x,71,32,700,'#fff')+5;text('ft now',x,71,21,600,'#b8cad3');}
  else text('No level data',X,68,21,600,'#b8cad3');
  if(chance)text(`${chance.runs} of ${chance.of} runs hit ${Number(stage.toFixed(1))} ft`,X,102,20,600,'#ffcf94');
  else if(!small)text(reach!==null?`could reach ${num(reach)}`:forecast===null?'no forecast':'forecast high',X,102,20,500,'#b8cad3');

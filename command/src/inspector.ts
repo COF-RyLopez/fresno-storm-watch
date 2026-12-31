@@ -9,7 +9,7 @@ interface InspectorOptions {
 /** One in-memory inspector; visibility never changes the selected location. */
 export function createCommandInspector({pane,resize,changed,get=id=>document.getElementById(id)!}: InspectorOptions){
   /** What was tapped, in its own words: the panel's title. */
-  let name = '';
+  let name = '', mark: HTMLElement | null = null;
   let held = false;
   let selected: string | null = null, panel: Panel | null = null;
   let returnPanel: Exclude<Panel,'reading'> = 'place';
@@ -18,7 +18,9 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
     get('watch-view').classList.toggle('has-selection',panel!==null);
     for(const id of ['place','weather','key','reading','day'] as const)get(id==='key'?'map-key-inspector':id+'-inspector').hidden=panel!==id;
     for(const id of ['place','weather','key'] as const)get('inspector-'+id).setAttribute('aria-pressed',String(panel===id||id==='place'&&panel==='reading'));
-    get('inspector-title').textContent=panel==='weather'?'Weather details':panel==='key'?'Map key & layers':panel==='reading'?'Map reading':panel==='day'?'What to look for':name||'Nothing selected';
+    const title=get('inspector-title');
+    title.textContent=panel==='weather'?'Weather details':panel==='key'?'Map key & layers':panel==='reading'?'Map reading':panel==='day'?'What to look for':name||'Nothing selected';
+    if(panel==='place'&&mark)title.prepend(mark);
     get('inspector-navigation').hidden=panel==='day';
     get('inspector-root').toggleAttribute('selected',panel!=='reading');
     get('reading-flow-item').toggleAttribute('selected',panel==='reading');
@@ -71,13 +73,13 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
       if(returnPanel==='day'){returnPanel='place';backLabel();}
       if(panel==='day'){panel=null;render();pane('map');}
     },
-    /** The name of what is open. */
-    name(value: string){
+    /** The name of what is open, and the NWS color beside it when it is an alert. */
+    name(value: string,swatch: HTMLElement | null = null){
       if(value===name)return;
-      name=value;if(panel==='place')get('inspector-title').textContent=name||'Nothing selected';else if(panel==='reading')backLabel();
+      name=value;mark=swatch;if(panel==='place'){get('inspector-title').textContent=name||'Nothing selected';if(mark)get('inspector-title').prepend(mark);}else if(panel==='reading')backLabel();
     },
     /** Details closes without moving the person: a new alert starts on its card. */
     hide(){if(panel!==null){panel=null;render();}},
-    clear(){name='';selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
+    clear(){name='';mark=null;selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
   };
 }
