@@ -70,8 +70,8 @@ export function createReportView({ moduleAt, feeds, select, ask, changed }: {
     },
     /** Waze records this section already shows, so the same report is not listed twice. */
     covered: () => new Set(rows().flatMap(c => c.report!.members.map(id => "waze:" + id))),
-    /** Rings on the map: reports still on Waze that nobody marked, and the one that is open. */
-    features: (selected: string | null) => rows().filter(c => c.id === selected || !c.report!.left && !markOf(c)).flatMap(c => c.features),
+    /** Rings on the map: reports nobody marked, faded once Waze drops them, and the one that is open. */
+    features: (selected: string | null) => rows().filter(c => c.id === selected || !markOf(c)).flatMap(c => c.features),
     markOf,
     actions(c: Concern, phone?: string): Node[] {
       const m = markOf(c), bar = el("div", undefined, "actions");
