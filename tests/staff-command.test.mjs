@@ -39,7 +39,7 @@ test('the sign-in cookie and token never go to the public site', async () => {
   const site = async (url, init) => { sent = { url, init }; return new Response('x', { headers: { etag: 'e', 'access-control-allow-origin': '*' } }); };
   const answer = await handle(ask('/data/a.json?v=1', { headers: { cookie: 'CF_Authorization=t', 'cf-access-jwt-assertion': 't', range: 'bytes=0-1' } }), signedIn, site);
   assert.equal(sent.url, 'https://cof-rylopez.github.io/fresno-storm-watch/data/a.json?v=1');
-  assert.deepEqual([...sent.init.headers.keys()], ['range']);
+  assert.deepEqual([...sent.init.headers], [['accept-encoding', 'identity'], ['range', 'bytes=0-1']]);
   assert.equal(answer.headers.get('access-control-allow-origin'), null);
   assert.equal(answer.headers.get('etag'), 'e');
 });

@@ -41,9 +41,13 @@ test('large geographic outlines do not overflow bounds computation and malformed
 
 import {EventEmitter} from 'node:events';
 import {waitForTerrain} from '../site/lib/watch-terrain-ready.js';
-test('initial tile failure cannot activate an incomplete map even if load follows',async()=>{
+test('one missed background tile at start does not lose the whole map',async()=>{
  const map=new EventEmitter(),loading=waitForTerrain(map,()=>assert.fail());
- const rejected=assert.rejects(loading,/Tile failed/);map.emit('error',{error:Error('Tile failed')});map.emit('load');await rejected;
+ map.emit('error',{error:Error('Load failed'),sourceId:'terrain',tile:{}});map.emit('load');await loading;
+});
+test('initial source failure cannot activate an incomplete map even if load follows',async()=>{
+ const map=new EventEmitter(),loading=waitForTerrain(map,()=>assert.fail());
+ const rejected=assert.rejects(loading,/Source failed/);map.emit('error',{error:Error('Source failed'),sourceId:'frog'});map.emit('load');await rejected;
 });
 test('a failed tile after successful startup reports runtime fallback',async()=>{
  const map=new EventEmitter(),errors=[],loading=waitForTerrain(map,e=>errors.push(e));map.emit('load');await loading;

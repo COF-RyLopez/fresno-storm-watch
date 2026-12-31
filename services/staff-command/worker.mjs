@@ -77,6 +77,8 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
     // Pages are changed on their way through, so their public version tag does not describe them.
     if (value && !(page && name !== 'accept')) headers.set(name, value);
   }
+  // GitHub Pages can answer a range with a slice of the compressed file, which no map reader can open. Ask for the plain bytes.
+  if (headers.has('range')) headers.set('accept-encoding', 'identity');
   const answer = await fetcher(SITE + pathname + search, { method: page ? 'GET' : request.method, headers, redirect: 'manual' });
   const out = guard(new Headers(answer.headers));
   out.delete('Set-Cookie');
