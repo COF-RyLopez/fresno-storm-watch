@@ -44,6 +44,17 @@ test('the sign-in cookie and token never go to the public site', async () => {
   assert.equal(answer.headers.get('etag'), 'e');
 });
 
+test('map files read in pieces carry no version tag, which would differ between pieces', async () => {
+  let sent, copy = 0;
+  const site = async (_, init) => { sent = init; return new Response('PMTiles', { status: 206, headers: { etag: `"${copy++}"`, 'last-modified': 'x', 'content-range': 'bytes 0-6/9' } }); };
+  const get = () => handle(ask('/basemaps/a/archives/waterways.pmtiles?v=1', { headers: { range: 'bytes=0-6', 'if-none-match': '"0"', 'if-modified-since': 'x' } }), signedIn, site);
+  for (const answer of [await get(), await get()]) {
+    assert.equal(answer.status, 206);
+    assert.deepEqual([answer.headers.get('etag'), answer.headers.get('last-modified'), answer.headers.get('content-range')], [null, null, 'bytes 0-6/9']);
+  }
+  assert.deepEqual([...sent.headers.keys()], ['accept-encoding', 'range']);
+});
+
 test('the Command page gets the Staff panel and the real page has the places it attaches to', async () => {
   const html = await readFile(new URL('../command/index.html', import.meta.url), 'utf8');
   const site = async () => new Response(html, { headers: { 'content-type': 'text/html', etag: 'e' } });

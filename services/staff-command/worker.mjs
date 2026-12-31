@@ -71,11 +71,14 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
   }
 
   const page = pathname.endsWith('.html') || pathname.endsWith('/');
+  // The river and lake map files are read in pieces, and the reader gives up if the version tag changes between pieces. The public
+  // site's servers tag the same file differently, so these go without tags. Their address already changes with their data.
+  const pieces = pathname.endsWith('.pmtiles');
   const headers = new Headers();
   for (const name of FORWARD) {
     const value = request.headers.get(name);
     // Pages are changed on their way through, so their public version tag does not describe them.
-    if (value && !(page && name !== 'accept')) headers.set(name, value);
+    if (value && !(page && name !== 'accept') && !(pieces && name.startsWith('if-'))) headers.set(name, value);
   }
   // GitHub Pages can answer a range with a slice of the compressed file, which no map reader can open. Ask for the plain bytes.
   if (headers.has('range')) headers.set('accept-encoding', 'identity');
@@ -83,6 +86,7 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
   const out = guard(new Headers(answer.headers));
   out.delete('Set-Cookie');
   out.delete('Access-Control-Allow-Origin');
+  if (pieces) for (const name of ['ETag', 'Last-Modified']) out.delete(name);
   if (!page || answer.status !== 200) return new Response(answer.body, { status: answer.status, headers: out });
 
   const html = await answer.text();
