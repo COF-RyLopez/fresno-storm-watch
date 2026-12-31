@@ -35,22 +35,23 @@ export const FIRE_TYPES=Object.freeze({
 
 // Keywords read from CHP's free-text details. The text itself is never published: it can name people and vehicles.
 const KEYWORDS=[['Water rescue',/\b(water rescue|swift ?water|stranded in (the )?water)/i],['Flooding',/\b(flood\w*|standing water|ponding|water (over|across|in) (the )?(rd|road|ln|lns|lanes?|hwy))/i],
-  ['Wires & power',/\b(wires?|power ?lines?|poles? down|transformer|arcing|power out(age)?|no power)/i],['Trees & debris',/\b(trees?|limbs?|branch(es)?|mud ?slide|rock ?slide|rocks? in|land ?slide|wash ?out|washed out|sinkhole)/i]];
+  ['Wires & power',/\b(wires?|power ?lines?|poles? down|transformer|arcing|power out(age)?|no power)/i],['Trees & debris',/\b(trees?|limbs?|branch(es)?|(?<!stuck in )(?<!stuck in the )mud|(rock|land|hill) ?slide|slide (blk|block|across|over|on|in)|debris ?flow|boulders?|(?<!the )rocks? (in|on|across|and|over|blk|block)|wash ?out|washed out|sinkhole)/i]];
 /** @param {string} text any call type or description @returns {string|null} storm category named by its words, or null. */
 export const keywordCategory=text=>KEYWORDS.find(([,re])=>re.test(String(text||'')))?.[0]??null;
 /** @param {string} type CHP LogType @param {string[]} details free text @returns {string|null} storm category, or null to drop.
- * Flooding and weather types always count. Hazards, closures, Sig Alerts and dark signals count only when their details name
+ * Flooding, slide and weather types always count. Hazards, closures, Sig Alerts and dark signals count only when their details name
  * a storm cause; collisions and everything else are dropped (rain raises them, but they are not storm damage). */
 export function chpCategory(type,details=[]){
   const t=String(type||'').toUpperCase(),text=details.join(' ').toUpperCase(),hit=KEYWORDS.find(([,re])=>re.test(text))?.[0]??null;
   if(t.startsWith('FLOOD'))return 'Flooding';
+  if(t.startsWith('SLIDE'))return 'Trees & debris';
   if(/^(FOG|WIND|SNOW|CHAINS|1013)/.test(t))return 'Weather on road';
   if(/^(1125|SIG|1166)/.test(t))return hit;
   if(t.startsWith('CLOSURE'))return hit?'Road closed':null;
   return null;
 }
 /** CHP log types that can ever be kept. */
-const CHP_TYPES=/^(FLOOD|FOG|WIND|SNOW|CHAINS|1013|1125|SIG|1166|CLOSURE)/i;
+const CHP_TYPES=/^(FLOOD|SLIDE|FOG|WIND|SNOW|CHAINS|1013|1125|SIG|1166|CLOSURE)/i;
 /** Readable CHP type: "1125-Traffic Hazard" -> "Traffic hazard". */
 export const chpLabel=type=>{const s=String(type||'').replace(/^[0-9A-Z]+-/,'').trim()||String(type||'Call');return s.charAt(0).toUpperCase()+s.slice(1).toLowerCase();};
 /** Readable Fresno Fire type: "Cit Assist-Downed Trees/Object" -> "Downed trees/object". */

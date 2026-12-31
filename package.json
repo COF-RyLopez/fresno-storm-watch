@@ -28,6 +28,7 @@
     "collect:sandbags": "node --use-system-ca scripts/collect-sandbags.mjs",
     "collect:waze": "node --use-system-ca scripts/collect-waze.mjs",
     "collect:calls": "node --use-system-ca scripts/collect-calls.mjs",
+    "collect:unheard": "node --use-system-ca scripts/collect-unheard.mjs",
     "collect:city-posts": "node --use-system-ca scripts/collect-city-posts.mjs",
     "collect:basin-rain": "node --use-system-ca scripts/collect-basin-rain.mjs",
     "collect:creek-ranges": "node --use-system-ca scripts/collect-creek-ranges.mjs",
