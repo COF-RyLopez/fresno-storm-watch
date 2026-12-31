@@ -20,7 +20,8 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   renderer.setPixelRatio(ratio);
   // Khronos PBR Neutral keeps the map's colours (AgX greyed them and ACES pushed them to orange) while rolling off highlights
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 0.8;
+  const EXPOSURE = 0.8;
+  renderer.toneMappingExposure = EXPOSURE;
   // Sun shadows, fitted around the view target while buildings are in view (see the frame loop)
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -36,6 +37,18 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   Object.assign(sky.material.uniforms.turbidity, { value: 3 });
   Object.assign(sky.material.uniforms.rayleigh, { value: 1.2 });
   if (sky.material.uniforms.cloudCoverage) sky.material.uniforms.cloudCoverage.value = 0.3;
+  // What setWeather adds to the clear sky: an overcast sheet, and haze that melts the horizon into the fogged ground.
+  const overcastSky = new THREE.Mesh(new THREE.SphereGeometry(5e3, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false, uniforms: { uAmount: { value: 0 }, uGrey: { value: new THREE.Color() }, uHazy: { value: 0 }, uHaze: { value: new THREE.Color() } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir; uniform float uAmount, uHazy; uniform vec3 uGrey, uHaze;
+      void main() {
+        float up = max(normalize(vDir).y, 0.0), band = uHazy * exp(-pow(up * 9.0, 1.3)), alpha = 1.0 - (1.0 - uAmount) * (1.0 - band);
+        gl_FragColor = vec4(mix(uGrey * (1.0 - 0.3 * sqrt(up)), uHaze, band / max(alpha, 1e-3)), alpha); // darker overhead than at the horizon
+      }`
+  }));
+  overcastSky.renderOrder = 1; // always drawn, fully clear without clouds, so its shader is ready before the first storm
+  skyScene.add(overcastSky);
   const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCamera = new THREE.CubeCamera(1, 2e4, cube);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -49,23 +62,52 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   const uniforms = { uNight: { value: 0 }, uHour: { value: 12 } };
   scene.fog = new THREE.FogExp2(0xb4c3ce, 1 / (700_000 * k)); // light aerial perspective: the county view spans ~250 km
   const sunDir = new THREE.Vector3(), keyDir = new THREE.Vector3(0, 1, 0), MOON = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
-  let clock = time;
-  /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
-  function setTime(date) {
-    clock = date;
-    const { elevation, azimuth } = sunPosition(date, lonC, latC), e = THREE.MathUtils.degToRad(elevation), a = THREE.MathUtils.degToRad(azimuth);
-    sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
-    sky.material.uniforms.sunPosition.value.copy(sunDir);
+  let clock = time; // keyDir: towards the light in use, the sun by day and the night light after dark
+  let overcast = 0, hazy = 0, skyDrawn = 0, daylight = 1;
+  const clearHaze = new THREE.Color(), greyHaze = new THREE.Color();
+  /** Fog skips tone mapping but the sky does not: the light that the renderer's Neutral curve turns into this colour. */
+  function beforeToneMapping(color) {
+    const low = Math.min(color.r, color.g, color.b), lift = (low >= 0.04 ? low + 0.04 : Math.sqrt(low / 6.25)) - low;
+    return new THREE.Color(color.r + lift, color.g + lift, color.b + lift).multiplyScalar(1 / renderer.toneMappingExposure);
+  }
+  function renderSky() {
+    const { uAmount, uGrey, uHazy, uHaze } = overcastSky.material.uniforms;
+    skyDrawn = overcast + hazy; uHazy.value = hazy; uHaze.value.copy(beforeToneMapping(scene.fog.color)); uAmount.value = 0.92 * overcast; uGrey.value.setRGB(0.012 + 0.44 * daylight, 0.015 + 0.49 * daylight, 0.022 + 0.55 * daylight);
     cubeCamera.update(renderer, skyScene);
     scene.background = cube.texture;
     envRT?.dispose();
     envRT = pmrem.fromScene(skyScene, 0.02);
     scene.environment = envRT.texture;
-    const sunUp = THREE.MathUtils.smoothstep(elevation, 0, 10), day = Math.max(THREE.MathUtils.smoothstep(elevation, -4, 8), nightFloor);
+  }
+  const haze = () => scene.fog.color.copy(clearHaze).lerp(greyHaze.copy(clearHaze).multiplyScalar(0.8), overcast);
+  /** How overcast it is around the view, 0..1: greys the sky, thickens the haze and opens the exposure a little.
+   *  `horizon`, 0..1, is how far haze hides the line between the ground and the sky. */
+  function setWeather(amount, horizon) {
+    if (amount === overcast && horizon === hazy) return;
+    overcast = amount; hazy = horizon; haze();
+    renderer.toneMappingExposure = EXPOSURE * (1 + 0.3 * overcast); // eyes adapt: a storm is grey, but the map must stay readable
+    const settled = overcast + hazy === 0 && skyDrawn !== 0;
+    if (Math.abs(overcast + hazy - skyDrawn) >= 0.1 || settled) renderSky(); // redrawing the sky costs a few ms
+  }
+  /** Where the light comes from at a time, without changing the scene. */
+  function lightAt(date) {
+    const { elevation, azimuth } = sunPosition(date, lonC, latC), e = THREE.MathUtils.degToRad(elevation), a = THREE.MathUtils.degToRad(azimuth);
+    const sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)), sunUp = THREE.MathUtils.smoothstep(elevation, 0, 10);
     // With a night floor the key light swings from the sun to a dim, cool light from high in the south-west ("moonlight"),
     // so relief stays readable after dark without pretending it is day.
     const moon = nightFloor > 0 ? 1 - sunUp : 0;
-    keyDir.copy(sunDir).lerp(MOON, moon).normalize(); // the frame loop places the light along it from the target
+    return { elevation, azimuth, sunDir, sunUp, moon, keyDir: sunDir.clone().lerp(MOON, moon).normalize() };
+  }
+  /** Set the scene clock: moves the sun and sky (night is dark), returns {elevation, azimuth}. */
+  function setTime(date) {
+    clock = date;
+    const { elevation, azimuth, moon, sunUp, ...at } = lightAt(date);
+    sunDir.copy(at.sunDir);
+    sky.material.uniforms.sunPosition.value.copy(sunDir);
+    daylight = THREE.MathUtils.smoothstep(elevation, -6, 12);
+    renderSky();
+    const day = Math.max(THREE.MathUtils.smoothstep(elevation, -4, 8), nightFloor);
+    keyDir.copy(at.keyDir); // the frame loop places the light along it from the target
     sun.intensity = 3.2 * Math.max(sunUp, nightFloor * 0.38 * moon); // a strong key light: shaded walls and shadows read, as in Living Boston
     sun.color.setHSL(moon > 0.5 ? 0.6 : 0.09, moon > 0.5 ? 0.25 : 0.6, 0.5 + 0.4 * THREE.MathUtils.smoothstep(elevation, 2, 25));
     hemi.intensity = 0.06 + 0.3 * day;
@@ -75,7 +117,8 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
     uniforms.uHour.value = ((date.getUTCHours() + date.getUTCMinutes() / 60 + lonC / 15) % 24 + 24) % 24;
     terrain.setLights?.(0.6 * night);
     scene.environmentIntensity = 0.1 + 0.18 * day; // a little sky fill; more washes the city out
-    scene.fog.color.setRGB(0.04 + 0.70 * day, 0.05 + 0.72 * day, 0.07 + 0.72 * day); // a warm valley haze by day
+    clearHaze.setRGB(0.04 + 0.70 * day, 0.05 + 0.72 * day, 0.07 + 0.72 * day); // a warm valley haze by day
+    haze();
     return { elevation, azimuth };
   }
 
@@ -124,7 +167,7 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
     const cg = terrain.groundAt(camera.position.x, camera.position.z);
     if (cg !== null && camera.position.y < cg + 25 * k) camera.position.y = cg + 25 * k;
     // aerial perspective scales with the view so wide views stay crisp and close views keep depth
-    scene.fog.density = 1 / Math.max(700_000 * k, 5 * camera.position.distanceTo(controls.target));
+    scene.fog.density = (1 + 0.8 * overcast) / Math.max(700_000 * k, 5 * camera.position.distanceTo(controls.target));
     // the shadow window follows the target and grows with the view; off when buildings are not drawn
     const reach = camera.position.distanceTo(controls.target);
     sun.castShadow = reach < SHADOW_WITHIN * k && sun.intensity > 0.05;
@@ -158,11 +201,11 @@ export function createCountyScene({ container, bounds = COUNTY_BOUNDS, time = ne
   view((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 230_000, 40);
 
   const api = {
-    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, view, sun, sunDir, uniforms,
+    THREE, frame, renderer, scene, camera, controls, terrain, groundAt, setTime, lightAt, setWeather, view, sun, sunDir, keyDir, uniforms,
     get time() { return clock; },
     /** Register a per-frame hook (now ms, dt ms); returns an unsubscribe function. */
     onFrame(fn) { hooks.add(fn); return () => hooks.delete(fn); },
-    destroy() { renderer.setAnimationLoop(null); terrain.dispose(); controls.dispose(); envRT?.dispose(); cube.dispose(); pmrem.dispose(); renderer.dispose(); renderer.domElement.remove(); delete container.county3d; }
+    destroy() { renderer.setAnimationLoop(null); terrain.dispose(); controls.dispose(); envRT?.dispose(); overcastSky.geometry.dispose(); overcastSky.material.dispose(); cube.dispose(); pmrem.dispose(); renderer.dispose(); renderer.domElement.remove(); delete container.county3d; }
   };
   container.county3d = api; // for checks from DevTools
   return api;

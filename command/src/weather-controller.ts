@@ -1014,6 +1014,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       cloudView = mod.installForecastClouds({
         // The map can be rebuilt (3D failure falls back to MapLibre), so look it up on every call.
         session: {
+          cloudsAround: () => { const map = getMap(); return !!map && 'cloudsAround' in map; }, // the 3D map
+          prepareClouds: (volume: any) => { const map = getMap(); return map && 'prepareClouds' in map ? (map as any).prepareClouds(volume) : undefined; },
           forecastClouds: (volume: any, onFailure?: () => void, options?: any) => getMap()?.forecastClouds(volume, undefined, onFailure, options),
           forecastWind: (field: any, options?: any) => getMap()?.forecastWind(field, options),
         },
