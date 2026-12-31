@@ -288,6 +288,12 @@ jobs:
         run: |
           git fetch --depth=1 origin forecast-archive
           node --use-system-ca scripts/build-forecast-history.mjs --archive FETCH_HEAD
+      - name: Compare Waze reports with CHP, Weather Service and Caltrans records
+        id: unheard
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:unheard -- --published
       - name: Keep the last published copy of any feed that failed
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
