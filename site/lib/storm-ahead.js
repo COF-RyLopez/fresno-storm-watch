@@ -66,22 +66,27 @@ export function floodLine(outlook){
 /** One short line for the map: the highest days, with the outlook's own chance. Every day, and the ones that failed, are listed beside the key messages. */
 export function floodPeak(outlook){
  if(!outlook)return '';
- const {days,missing}=outlook,gap=missing?` (${missing} of 5 days not checked)`:'';
+ const {days,missing}=outlook;
  if(!days.length)return missing?'Flash flood outlook could not be fully checked':'';
  const rank=Math.max(...days.map(d=>d.rank)),top=days.filter(d=>d.rank===rank),names=top.map(d=>d.day);
+ // A day that was not read could be the worst one, so the highest that was read is never given as the risk.
+ if(missing)return `Flash flood risk not fully checked (${missing} of 5 days missing). Highest read: ${names.join(', ')} ${top[0].level.toLowerCase()}`;
  // Days that share the highest level are all named: "Wed to Fri" only when none is skipped.
  const run=top.length>2&&top.every((d,i)=>!i||d.start-top[i-1].start<=25*HOUR);
  const when=run?`${names[0]} to ${names.at(-1)}`:names.length>1?`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`:names[0];
- return `Flash flood risk ${when}: ${top[0].level.toLowerCase()}, ${top[0].chance.replace(/^at least (\d+%)$/,'$1 or more')} in places${gap}`;
+ return `Flash flood risk ${when}: ${top[0].level.toLowerCase()}, ${top[0].chance.replace(/^at least (\d+%)$/,'$1 or more')} in places`;
 }
 /** Slight or higher is worth a line of its own when no storm alert is out yet. */
 export const floodNotable=outlook=>!!outlook?.days.some(d=>d.rank>=1);
+const RETRY_WAIT=1500;
 /** @param {AbortSignal} signal @param {Promise<any>} county outline geometry */
-export async function loadFloodOutlook(signal,county){
+export async function loadFloodOutlook(signal,county,{wait=RETRY_WAIT}={}){
  const geometry=JSON.stringify(countyRings(await county));
- return floodOutlook(await Promise.allSettled([0,1,2,3,4].map(async layer=>floodDay(await json(`${SERVICES}hazards/wpc_precip_hazards/MapServer/${layer}/query`,signal,
+ // NOAA's service drops requests now and then in a storm, so a day that failed is asked for twice more.
+ const again=async read=>{for(let tries=0;;tries++)try{return await read();}catch(error){if(tries===2||signal?.aborted)throw error;await new Promise(done=>setTimeout(done,wait*(tries+1)));}};
+ return floodOutlook(await Promise.allSettled([0,1,2,3,4].map(layer=>again(async()=>floodDay(await json(`${SERVICES}hazards/wpc_precip_hazards/MapServer/${layer}/query`,signal,
   {method:'POST',body:new URLSearchParams({where:'1=1',geometry,geometryType:'esriGeometryPolygon',inSR:'4326',spatialRel:'esriSpatialRelIntersects',
-   outFields:'outlook,start_time,end_time,issue_time',returnGeometry:'false',f:'json'})})))));
+   outFields:'outlook,start_time,end_time,issue_time',returnGeometry:'false',f:'json'})}))))));
 }
 
 /** The numbered key messages of an Area Forecast Discussion, word for word with its line breaks undone. Empty when it has none. */

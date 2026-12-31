@@ -190,7 +190,7 @@ const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boole
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
 const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); } });
 const dayCards = createDayCards({
-  moduleAt, host: $("day-cards"), view: $("day-view"), select: id => select(id),
+  moduleAt, host: $("day-cards"), note: $("day-more"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
   loaded: () => { if (feeds) renderCoverage(); },
   show: (mode, at) => openWeather(mode, { at }),
@@ -841,6 +841,13 @@ function alertCard(alerts: Concern[]) {
   }
   return card;
 }
+const PLACES_CHECK = "Care & evacuation context";
+let placesAsked = false;
+function loadPlaces() {
+  placesAsked = true;
+  $("load-places").textContent = "Refreshing care & evacuation context…";
+  void collector.loadPlaces();
+}
 function renderList() {
   const q = state.value.query.toLowerCase(),
     filter = state.value.filter;
@@ -980,7 +987,14 @@ function renderList() {
     if (searchLoading)
       target.append(el("p", "Checking reference names…", "empty"));
   }
-  if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
+  // Evacuation zones and care homes load when someone asks for them. Until then, "none" would be untrue.
+  if (!q && (filter === "zone" || filter === "care")) {
+    if (!feeds.checked[PLACES_CHECK] && !feeds.errors[PLACES_CHECK] && !placesAsked) loadPlaces();
+    const what = filter === "zone" ? "evacuation zones" : "care homes", checked = feeds.checked[PLACES_CHECK];
+    if (feeds.errors[PLACES_CHECK]) target.append(el("p", `The ${what} could not be checked. This does not mean there are none.`, "empty"), button("Try again", loadPlaces));
+    else if (!checked) target.append(el("p", `Loading ${what}. Not checked yet.`, "empty"));
+    else if (!rows.length) target.append(el("p", filter === "zone" ? `No zone is marked with an evacuation order or warning. Checked ${date(checked)}. Confirm with the Sheriff.` : `No care home is inside a mapped evacuation or outage area or near a recent road record. Checked ${date(checked)}.`, "empty"));
+  } else if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -1554,6 +1568,7 @@ function renderCoverage() {
   important.toggleAttribute("data-storm", !!storm || floodAhead);
   // The whole list is behind the alert count in the header; here, only what is coming and when.
   if (storm || floodAhead) {
+    const risk = scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, amounts = alertList.amountsLine(warnings);
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
     // Without an alert, the days the flash flood outlook marks are the storm.
     const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
@@ -1562,7 +1577,7 @@ function renderCoverage() {
     // An outage is never read as "no alert", nor a check still under way as an outage.
     const none = feeds.errors["NWS alerts"] ? "Storm alerts could not be checked" : checking ? "Checking storm alerts" : "No storm watch or warning yet";
     words.title = storm ? storm.names.join(", ") : none;
-    important.append(words, el("span", storm ? storm.when : none), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
+    important.append(words, el("span", storm ? storm.when : none), ...(risk ? [Object.assign(el("small", risk.line, "official"), { title: risk.detail })] : []), ...(amounts ? [el("small", amounts, "official amounts")] : []), ...[peak.line, flood].filter(Boolean).map(line => el("small", line)),
       button("Key messages", () => stormBrief.open()));
   } else if (warnings.length) {
     const first = alertList.rankAlerts(warnings)[0], more = new Set(warnings.map((c: Concern) => c.name)).size - 1;
@@ -2558,10 +2573,7 @@ const collector = data.createCommandFeeds({
 });
 refreshFeeds = () => void collector.refresh();
 $("refresh").onclick = () => void collector.refresh();
-$("load-places").onclick = () => {
-  void collector.loadPlaces();
-  $("load-places").textContent = "Refreshing care & evacuation context…";
-};
+$("load-places").onclick = loadPlaces;
 $("load-assets").onclick = () => {
   if (!privateController.state.username) {
     notify("Sign in with county AGOL to load authorized sites.");

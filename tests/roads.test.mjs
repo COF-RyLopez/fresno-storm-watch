@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fetchRoads,roadJson,roadHealth,roadFailureReason,RoadFeedError,ROAD_QUERY_SERVICE,ROAD_SERVICE} from '../site/lib/roads.js';
+import {fetchRoads,roadJson,roadHealth,roadFailureReason,RoadFeedError,ROAD_QUERY_SERVICE,ROAD_SERVICE,roadIsOld,ROAD_OLD_DAYS} from '../site/lib/roads.js';
 
 const reply=data=>({ok:true,json:async()=>data});
 function fixture({ids=[1,2],mutate=data=>data}={}){
@@ -70,4 +70,12 @@ test('retry exhaustion remains a visible failure with safe, bounded diagnostics'
   assert.match(roadHealth(null,error),/no road status loaded.*timed out/);
   assert.match(roadHealth({rows:[{}],checked:1},error),/retained records are not a current status check/);
   assert.equal(roadFailureReason(new Error('sensitive response text')),'The county update could not be verified.');
+});
+
+test('a record is old only when nothing about it is recent and nothing is still to come',()=>{
+ const now=Date.parse('2026-12-31T15:00:00Z'),ago=n=>now-n*86400000;
+ assert.equal(ROAD_OLD_DAYS,90);
+ assert.equal(roadIsOld({start:ago(1300)},now),true);assert.equal(roadIsOld({start:ago(1300),edited:ago(5)},now),false,'edited last week');
+ assert.equal(roadIsOld({start:ago(1300),end:now+1},now),false,'its end date is still ahead');assert.equal(roadIsOld({start:now+1,edited:ago(200)},now),false,'planned');
+ assert.equal(roadIsOld({},now),false,'no date at all says nothing about age');
 });

@@ -76,8 +76,12 @@ export function citySightings({outlook,feeds,rain},now=Date.now()){
   list=>({label:'Storm calls',value:plural(list.length,'call'),note:`${names(list,c=>c.change.split(' · ')[0])}. Latest ${when(latest(list.map(c=>c.time)))} (CHP and Fresno Fire, last 24 hours)`}));
  add('Waze reports',snapshot('Waze reports','waze'),()=>from('waze:').filter(c=>WAZE.includes(c.change.split(' · ')[0])),
   list=>({label:'Waze',value:plural(list.length,'report'),note:`${names(list,c=>c.name)}. Latest ${when(latest(list.map(c=>c.time)))}. From drivers, not confirmed`}));
- add('County road records',feeds.checked['County roads']&&!feeds.errors['County roads'],()=>feeds.concerns.concat(reference).filter((c,i,all)=>c.kind==='road'&&c.review&&all.findIndex(x=>x.id===c.id)===i&&inside(c)),
-  list=>({label:'Roads',value:plural(list.length,'County record'),note:`${names(list,c=>c.name)}. Confirm before use`}));
+ add('County road records',feeds.checked['County roads']&&!feeds.errors['County roads'],()=>feeds.concerns.concat(reference).filter((c,i,all)=>c.kind==='road'&&(c.review||c.oldRecord)&&all.findIndex(x=>x.id===c.id)===i&&inside(c)),
+  list=>{
+   const recent=list.filter(c=>!c.oldRecord),old=list.length-recent.length,also=old?`${plural(old,'older record')} not confirmed closed or open`:'';
+   return recent.length?{label:'Roads',value:plural(recent.length,'County record'),note:`${names(recent,c=>c.name)}. Confirm before use${also?`. Also ${also}`:''}`}
+    :{label:'Roads',value:'No recent County record',note:`${also[0].toUpperCase()+also.slice(1)}. Ask Road Maintenance`};
+  });
  return {rows,clear,missing};
 }
 

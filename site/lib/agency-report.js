@@ -46,7 +46,7 @@ export const areaLink=(id,href)=>{const url=new URL(href);return `${url.origin}$
 export function agencyReport({area,to,asks,by='',lines=[],from='',alerts=[],alertsMissing=false,contacts,href},now=Date.now()){
  const eoc=contacts.agencies.county,today=format(DAY,now),needs=asks.map(a=>a.trim()).filter(Boolean),due=by.trim();
  const running=alerts.filter(a=>a.alertTiming?.end==null||a.alertTiming.end>now);
- const seeing=[`${area.name}: ${area.headline}`,...lines,...running.map(a=>`NWS ${a.name}: ${alertWhen(a,now)}${a.note?`. ${a.note}`:''}`),
+ const seeing=[`${area.name}: ${area.headline}`,...(area.official?[area.official]:[]),...lines,...running.map(a=>`NWS ${a.name}: ${alertWhen(a,now)}${a.note?`. ${a.note}`:''}`),
   ...(alertsMissing?['The latest NWS alert check is missing or failed. Check weather.gov for alerts.']:[])];
  return {subject:`${area.name}: ${needs.length?`what we need from ${to.short}`:'what we are seeing'}, ${today}`,body:[
   `To: ${to.name}`,`From: Fresno County EOC${from.trim()?`, ${from.trim()}`:''}`,`As of ${today}, ${format({hour:'numeric',minute:'2-digit'},now)} Pacific`,'',

@@ -33,6 +33,8 @@ sentence where they differ. The NWS table covers every hazard, not only mudslide
 briefing is over 30 hours old, the panel says so and shows no rating. A day we could not check says "No data", never "Low".
 Only public products belong here. Nothing sent to partners by email may be used without NWS or County approval.
 
+The agency emails and PDFs state the same rating in one sentence with its issue time, or say that it could not be read. The headline shows it when it is Major or Extreme.
+
 **Keeping score.** `scripts/archive-burn-scars.mjs` saves our levels beside the public rating to `burn-scars/` on the forecast-archive branch
 whenever they change, so they can be compared later with what happened.
 

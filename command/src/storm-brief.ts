@@ -3,6 +3,7 @@ import type { ModuleLoader, Modules } from "./module-contracts.ts";
 type Source = Modules["storm-ahead"];
 const REFRESH = 15 * 60000;
 const DISCUSSION = "https://forecast.weather.gov/product.php?site=HNX&issuedby=HNX&product=AFD";
+const KEEP_WHOLE = 2 * 3600000;
 const OUTLOOK = "https://www.wpc.ncep.noaa.gov/qpf/excessive_rainfall_outlook_ero.php";
 
 /** WPC's flash flood outlook for the opening strip, and the forecaster's key messages one tap away. Each source fails on
@@ -22,15 +23,17 @@ export function createStormBrief({ moduleAt, county, host, changed }: { moduleAt
   worst.hidden = true;
   dialog.append(words, worst, flood); host.append(dialog);
 
-  let lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  let wholeAt = 0, lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
 
   async function refresh() {
     clearTimeout(timer);
     try {
       lib ??= await moduleAt("storm-ahead");
       const outline = Promise.race([county, new Promise((_, fail) => setTimeout(() => fail(Error("County outline not loaded")), 25000))]);
-      outlook = await lib.loadFloodOutlook(AbortSignal.timeout(60000), outline);
-    } catch { outlook = { days: [], missing: 5 }; }
+      const next = await lib.loadFloodOutlook(AbortSignal.timeout(60000), outline);
+      // A check that missed a day does not replace a whole one read within the last two hours: the day it missed may be the worst.
+      if (!next.missing || !wholeAt || Date.now() - wholeAt > KEEP_WHOLE) { outlook = next; wholeAt = next.missing ? 0 : Date.now(); }
+    } catch { if (!wholeAt || Date.now() - wholeAt > KEEP_WHOLE) { outlook = { days: [], missing: 5 }; wholeAt = 0; } }
     drawFlood(); changed();
     timer = setTimeout(() => void refresh(), REFRESH);
   }

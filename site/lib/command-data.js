@@ -6,6 +6,9 @@ import { refreshPilotSnapshot } from "./pilot-data.js";
 import {
   fetchRoads,
   roadInCurrentView,
+  roadIsOld,
+  roadLastTouched,
+  ROAD_OLD_DAYS,
   isRoadTestRecord,
   roadConflictBacklog,
   missingRoadRecords,
@@ -317,19 +320,23 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
   if (!snapshot) return [];
   const rows = snapshot.rows;
   const conflicts = roadConflictBacklog(rows, now);
+  const old = rows.filter(r => !isRoadTestRecord(r) && roadInCurrentView(r, now) && roadIsOld(r, now));
   const result = rows.map((r) => {
+    const aged = old.includes(r);
     const geometry = arcGeometry(r.geometry);
     const unnamed = r.name === "Unnamed county record", noLocation = r.location === "Location not supplied";
     const where = geometry && (unnamed || noLocation) ? describePlace(geometry, cities) : null;
     const c = base(r.key, "road", unnamed && where ? `${r.kind || "Road record"} · ${where}` : r.name);
     const location = noLocation && where ? `Mapped ${where} (from the record's map line; the county record has no location text)` : r.location;
-    c.change = r.status;
-    c.review = roadInCurrentView(r, now);
+    c.change = aged ? "Old County record · not confirmed closed or open" : r.status;
+    c.review = roadInCurrentView(r, now) && !aged;
+    c.oldRecord = aged;
     c.sourceReview = isRoadTestRecord(r);
     c.group = 1;
     c.time = r.sourceTime || r.edited;
     c.quality = c.sourceReview ? "Source test entry · owner review needed" : error
       ? "Last successful query; current status unverified"
+      : aged ? `No update in the last ${ROAD_OLD_DAYS} days`
       : r.issues.length
         ? "Record needs verification"
         : "County published record";
@@ -359,7 +366,7 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
               name: c.name,
               kind: "road",
               color:
-                r.issues.length || error
+                r.issues.length || error || aged
                   ? "#a9b0b5"
                   : r.layer === 2
                     ? "#73c8bd"
@@ -374,6 +381,23 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
     c.revision = r.revision;
     return c;
   });
+  if (old.length) {
+    const newest = Math.max(...old.map(r => roadLastTouched(r, now)));
+    result.push({
+      ...base("roads:old", "road", "Older County road records"),
+      change: `${old.length} record${old.length === 1 ? "" : "s"} with no update in ${ROAD_OLD_DAYS} days. Not confirmed closed or open`,
+      review: true,
+      group: 3,
+      time: newest,
+      timeLabel: "Newest of them",
+      quality: "The County layer keeps records from past storms switched on",
+      nextAction: "Ask Road Maintenance which of these roads are closed today",
+      details: old.map(r => `${r.name} · ${new Date(roadLastTouched(r, now)).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" })}`),
+      memberIds: old.map(r => r.key),
+      mapGap: "This is a list of dated records. Choose an individual road below to locate it.",
+      links: [{ label: "County road status source", url: ROAD_MAP }],
+    });
+  }
   if (conflicts.length)
     result.push({
       ...base("roads:legacy-review", "road", "County road records"),

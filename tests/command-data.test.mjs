@@ -47,3 +47,14 @@ test('overview gauges and dams resolve to evidence; utility timestamps are numer
  row.customers=0;assert.equal(riverConcerns(bundle,now).rows.find(r=>r.kind==='power').utilityUpdate.customers,0);
  row.details='';assert.match(riverConcerns(bundle,now).rows.find(r=>r.kind==='power').utilityUpdate.text,/No event details supplied/);
 });
+
+test('old road records become one dated line, not current road concerns',()=>{
+ const now=Date.parse('2026-12-31T15:00:00Z'),day=86400000;
+ const road=(id,blocknm,startdate,x)=>normalizeRoad({attributes:{globalid:id,blocknm,active:'yes',startdate},geometry:{x,y:36.7}},1,now);
+ const old=road('A','Road A',now-1300*day,-119.8),recent=road('B','Road B',now-2*day,-119.7),rows=roadConcerns({rows:[old,recent]},null,now);
+ const find=id=>rows.find(r=>r.id===id);
+ assert.equal(find(recent.key).review,true);assert.equal(find(recent.key).oldRecord,false);
+ assert.equal(find(old.key).review,false);assert.equal(find(old.key).oldRecord,true);assert.match(find(old.key).change,/^Old County record/);
+ assert.match(find('roads:old').change,/^1 record with no update in 90 days\. Not confirmed closed or open$/);assert.match(find('roads:old').details[0],/^Road A · Jun \d+, 2023$/);
+ assert.equal(roadConcerns({rows:[recent]},null,now).some(r=>r.id==='roads:old'),false);
+});

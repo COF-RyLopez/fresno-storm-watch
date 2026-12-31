@@ -223,3 +223,13 @@ Ryan, after an alert email landed on the crowded county map: "the views and inte
 - **Ways out**: Whole county, Next, and the browser's own Back. More opens Details; closing it returns to the card. When an alert ends while it is open, Command says so and shows the county.
 - **On a phone** the map and card take the whole screen. The 3D map gets the card but not the dark surroundings.
 - **What changed** since the last look is one orange bar in the headline, a mark on the place's name and old and new numbers on its card: [forecast-changes.md](forecast-changes.md).
+
+## Nothing that reads milder than it is (2026-12-31)
+
+Ryan asked how well Command answers each EOC position at a glance, then agreed to fix five things that could mislead someone who only glances.
+
+- **The NWS risk rating is in the headline** when Hanford rates today or the next two days Major or Extreme: "NWS risk today: Sierra Extreme, Valley Major" (`officialRisk` in `site/lib/burn-scar-watch.js`). It names the first day with the worst rating. The rating is for all storm hazards. When it is old or was not read, the line is left out and nothing says the risk is low. Reports to agencies carry the same rating, or say it could not be read: [burn-scars.md](burn-scars.md).
+- **Amounts from the warning** (`alertAmounts` in `site/lib/alert-list.js`): the largest snow depth and gust in the NWS text, with the height NWS ties them to. They are in the headline on a computer, on the alert's card, in its details, and above the Wind and Snow bars whenever the warning calls for more than the 12 places in the bars do. A number is taken only from a sentence that says plainly what it is; tests hold the wording of several NWS offices. On a phone the headline leaves the amounts to the card and the bars, so the map keeps its room.
+- **Old road records are not current.** The County layer keeps records from past winters switched on. One with no date in the last 90 days, and no end date still to come, is counted in one line, "Older County road records", and no longer flags a care home nearby. 90 days is our choice (`ROAD_OLD_DAYS` in `site/lib/roads.js`). None of them is called open or closed, and a city's status page says when it has only older ones.
+- **Not checked is not none.** Choosing evacuation zones or resident care in the list loads them. Until that ends it says "Not checked yet"; after it, the time of the check; and a failure says it does not mean there are none.
+- **A flash flood day that fails** is asked for twice more. If it still fails, a whole check from the last two hours stays. Without one, the headline says "Flash flood risk not fully checked" before the highest day that was read, because the missing day may be the worst.

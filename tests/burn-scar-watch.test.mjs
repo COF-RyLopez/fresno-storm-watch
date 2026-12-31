@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {areaLayer,orderAreas} from '../site/lib/watch-areas.js';
-import {burnScarAreas,dayLevels,difference,nwsDays,riskWindow,scarRecordId,scarRecords,warningFor,windowText,winterNumber} from '../site/lib/burn-scar-watch.js';
+import {burnScarAreas,dayLevels,difference,nwsDays,riskWindow,scarRecordId,scarRecords,warningFor,windowText,winterNumber,officialRisk} from '../site/lib/burn-scar-watch.js';
 
 const contacts=JSON.parse(await readFile(new URL('../site/data/water-contacts.json',import.meta.url),'utf8'));
 const reference=JSON.parse(await readFile(new URL('../site/data/burn-scars.json',import.meta.url),'utf8'));
@@ -121,4 +121,17 @@ test('the archive keeps our level beside the NWS rating, only when something cha
   const records=scarRecordsNow(data,day);assert.deepEqual(records.map(r=>r.nws[0]),['Extreme','Major']);assert.deepEqual(records[0].ours,[2,1,null,null]);
   const lines=records.map(r=>JSON.stringify(r));assert.equal(changed(records,lines).length,0);
   assert.deepEqual(changed([{...records[0],reached:150},{...records[1],ours:[1,0,0,0]}],lines).map(r=>r.scar),[garnet.id,salt.id]);
+});
+
+test('the NWS rating leads the opening screen when it is Major or Extreme, and is never read as low when missing',()=>{
+ const at=Date.parse('2026-12-31T14:00:00Z'),briefing=(sierra,valley,issued='2026-12-30T14:44:00Z')=>({document:{risk:{issued,days:['2026-12-30','2026-12-31','2027-01-01','2027-01-02','2027-01-03'],sierra,valley}}});
+ const live=briefing(['Extreme','Extreme','Moderate','Minor','Minor'],['Major','Major','Moderate','Minor','Minor']);
+ assert.deepEqual(officialRisk(live,at),{line:'NWS risk today: Sierra Extreme, Valley Major',detail:'NWS Hanford rating for all storm hazards, issued Wed 6:44 AM'});
+ assert.equal(officialRisk(briefing(['None','Minor','Extreme','None','None'],['None','None','Minor','None','None']),at).line,'NWS risk Fri: Sierra Extreme');
+ assert.equal(officialRisk(briefing(Array(5).fill('Moderate'),Array(5).fill('Minor')),at),null);
+ for(const missing of [null,{},briefing(['Extreme','Extreme','Extreme','Extreme','Extreme'],Array(5).fill('Major'),'2026-12-28T14:44:00Z')])assert.equal(officialRisk(missing,at),null);
+ const warned={...alert('Flash Flood Warning',west),alertTiming:{end:at+3600000}};
+ const area=more=>burnScarAreas({reference,forecast:null,alerts:[warned],...more},at).find(a=>a.key===basin.id);
+ assert.match(area({briefing:live}).official,/^NWS Hanford rating for the Sierra, all hazards: Thu Extreme and Fri Moderate \(issued Wed 6:44 AM\)\.$/);
+ assert.match(area({}).official,/could not be read/);
 });
