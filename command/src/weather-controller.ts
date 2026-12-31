@@ -908,11 +908,11 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       gustDraw = () => { if (!weatherSuspended && active()) { getMap()?.gustPoints(features); getMap()?.windFlow?.(flow?.field ?? null); } };
       gustDraw();
       const at = (x: {name: string; time: number; mph: number}) => `${x.mph} mph at ${x.name}, ${stripTime.format(x.time).replace(",", "")}`;
-      info.textContent = top.now ? `${top.picture}. Highest ${top.now.mph} mph, ${top.now.name}, ${scanTime.format(top.now.time).replace(":00", "")}` : top.stations ? "No gusts reported in the last 2 hours" : "No station readings in the last 2 hours";
+      info.textContent = top.line ? top.line : top.stations ? "No gusts reported in the last 2 hours" : "No station readings in the last 2 hours";
       $("weather-issued").textContent = [top.day && `Highest in 24 hours: ${at(top.day)}`, `${top.gusts} of ${top.stations} stations reporting gusts`,
         top.doubtful.length && `Doubtful: ${top.doubtful.map((r: any) => r.name).join(", ")}`, `Checked ${localForecastTime.format(Date.parse(snapshot.generatedAt))}`].filter(Boolean).join(" · ");
       // The highest is often off the screen or under other numbers, so one tap goes to it.
-      const best = top.now;
+      const best = top.shown;
       if (best) $("weather-controls").replaceChildren(button("Show it", () => { pane("map"); getMap()?.focus([best.lon - .12, best.lat - .09, best.lon + .12, best.lat + .09], true); }));
       else $("weather-controls").replaceChildren();
       if (features.length) colors(flow ? [...source.STRENGTHS, {color: "#cbf4fc", label: `Forecast wind, ${flow.when}`, line: true}] : source.STRENGTHS, "", "Empty ring: no recent gust report. ? marks a doubtful sensor");
