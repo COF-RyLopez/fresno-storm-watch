@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'sha256-K8eUyWAH5KD+gS2+SGQ0awOMi9MmT1uEh9dRM6MHFWM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'sha256-oYsAEFclOJjQl68srN1M7+A6OQbC6tOgnsfja34zRns='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'">
   <title>F.R.O.G. · Weather delivery test</title>
   <link rel="stylesheet" href="./vendor/maplibre-6.15.0/maplibre-gl.css?v=a90798a195">
   <link rel="stylesheet" href="./weather-delivery.css?v=b1014a40c5">
@@ -30,12 +30,12 @@
   <script type="importmap">
 {"imports":{
 "./config.js":"./config.js?v=bac6edd7bd",
-"./lib/alert-list.js":"./lib/alert-list.js?v=2f9735f8af",
+"./lib/alert-list.js":"./lib/alert-list.js?v=7547b95c7b",
 "./lib/area-concern-model.js":"./lib/area-concern-model.js?v=e5c976f8cc",
 "./lib/cloud-top-inspection.js":"./lib/cloud-top-inspection.js?v=928d9d3626",
 "./lib/cloud-top-layer.js":"./lib/cloud-top-layer.js?v=596b4c0d78",
 "./lib/cloud-top-style.js":"./lib/cloud-top-style.js?v=137c789c83",
-"./lib/command-gauge.js":"./lib/command-gauge.js?v=b3acae3fab",
+"./lib/command-gauge.js":"./lib/command-gauge.js?v=230cd3c413",
 "./lib/command-model.js":"./lib/command-model.js?v=92655b2fc7",
 "./lib/command-snow.js":"./lib/command-snow.js?v=b3edd1925a",
 "./lib/county-scene-map.js":"./lib/county-scene-map.js?v=8ecaaa356d",
@@ -50,11 +50,11 @@
 "./lib/county3d/ground.js":"./lib/county3d/ground.js?v=4fe2678d2c",
 "./lib/county3d/power-glow.js":"./lib/county3d/power-glow.js?v=c497f15186",
 "./lib/county3d/terrain.js":"./lib/county3d/terrain.js?v=61b315a847",
-"./lib/creek-map.js":"./lib/creek-map.js?v=861e023eae",
+"./lib/creek-map.js":"./lib/creek-map.js?v=956a2d1e7b",
 "./lib/creek-range-model.js":"./lib/creek-range-model.js?v=057a304995",
 "./lib/environment-data.js":"./lib/environment-data.js?v=199b834c38",
 "./lib/environment-model.js":"./lib/environment-model.js?v=a317d45158",
-"./lib/focus-card.js":"./lib/focus-card.js?v=bdd88a8990",
+"./lib/focus-card.js":"./lib/focus-card.js?v=3dc0c66286",
 "./lib/forecast-cloud-data.js":"./lib/forecast-cloud-data.js?v=06752b146e",
 "./lib/forecast-cloud-volume.js":"./lib/forecast-cloud-volume.js?v=239566da3f",
 "./lib/forecast-comparison-model.js":"./lib/forecast-comparison-model.js?v=a9a5dfa30c",
@@ -69,6 +69,7 @@
 "./lib/map-tile-watch.js":"./lib/map-tile-watch.js?v=bb76c451fc",
 "./lib/model.js":"./lib/model.js?v=1fda40399b",
 "./lib/nearby-search.js":"./lib/nearby-search.js?v=dde765ae58",
+"./lib/nws-alert-colors.js":"./lib/nws-alert-colors.js?v=fcbd021890",
 "./lib/phone-alert-summary.js":"./lib/phone-alert-summary.js?v=e6020af3f7",
 "./lib/pilot-map.js":"./lib/pilot-map.js?v=7fb27e034f",
 "./lib/pilot-model.js":"./lib/pilot-model.js?v=b22696368d",
@@ -81,16 +82,16 @@
 "./lib/regional-radar-data.js":"./lib/regional-radar-data.js?v=949302483e",
 "./lib/release-model.js":"./lib/release-model.js?v=378e0cf7eb",
 "./lib/report-icon.js":"./lib/report-icon.js?v=a679c90e13",
-"./lib/river-map.js":"./lib/river-map.js?v=0cbe4989cd",
-"./lib/river-model.js":"./lib/river-model.js?v=0dd8bcba9a",
+"./lib/river-map.js":"./lib/river-map.js?v=14124ed456",
+"./lib/river-model.js":"./lib/river-model.js?v=aace3843e7",
 "./lib/roads.js":"./lib/roads.js?v=6b00e31ff5",
 "./lib/sdk.js":"./lib/sdk.js?v=5fe3835cd1",
 "./lib/watch-areas.js":"./lib/watch-areas.js?v=5c196592a5",
 "./lib/watch-proximity.js":"./lib/watch-proximity.js?v=9c81ff8698",
 "./lib/watch-terrain-fit.js":"./lib/watch-terrain-fit.js?v=d8161f4773",
-"./lib/watch-terrain-map.js":"./lib/watch-terrain-map.js?v=f5ad710bc9",
+"./lib/watch-terrain-map.js":"./lib/watch-terrain-map.js?v=56ccf1a826",
 "./lib/watch-terrain-model.js":"./lib/watch-terrain-model.js?v=57b281d505",
-"./lib/watch-terrain-ready.js":"./lib/watch-terrain-ready.js?v=f7102473b2",
+"./lib/watch-terrain-ready.js":"./lib/watch-terrain-ready.js?v=97f07859ef",
 "./lib/watch-watershed-data.js":"./lib/watch-watershed-data.js?v=9efdad0f9f",
 "./lib/watch-wind-trails.js":"./lib/watch-wind-trails.js?v=c7adc071e5",
 "./lib/watershed-timeline-model.js":"./lib/watershed-timeline-model.js?v=0c6a535a8a",

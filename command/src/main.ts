@@ -17,7 +17,7 @@ import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
 import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
-import { changeWords, createFocusView } from "./focus-view";
+import { alertSwatch, changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
 import { createReportView } from "./report-view";
 import { litCircle, litShape } from "./spotlight-shape";
@@ -1341,7 +1341,7 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  inspector.name(glance?.title ?? c.name);
+  inspector.name(glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
   const out = $("evidence-content");
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
@@ -1734,7 +1734,7 @@ function updateMap() {
     return row;
   }));
   if (!$("gauge-colors").childElementCount) {
-    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#f2d56f"],["Minor flood, or a higher County alert level","#f0a25a"],["Moderate flood","#ed7478"],["Major flood","#cb96e8"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
+    for (const [label,color] of [["Below published threshold","#68bea5"],["Action, or County alert level 1","#ffff00"],["Minor flood, or a higher County alert level","#ff9900"],["Moderate flood","#ff0000"],["Major flood","#cc33ff"],["No NWS flood stages published","#6cc3e6"],["Old or not reporting","#aab5bf"]]) {
       const item=el("span",undefined,"legend-band"),swatch=el("i",undefined,"legend-swatch");swatch.style.backgroundColor=color;
       item.append(swatch,document.createTextNode(label));$("gauge-colors").append(item);
     }
@@ -1798,6 +1798,19 @@ function updateMap() {
     else if (b === null && c.mapGap) map.focus([-120.94, 35.89, -118.34, 37.61], false);
   }
 }
+// A phone on a weak signal often drops the first requests, so a map that did not start is asked for again.
+const MAP_RETRY = [3000, 15000];
+let mapTries = 0, mapRetry: number | undefined;
+async function retryMap() {
+  clearTimeout(mapRetry);
+  if (map || mapLoading) return;
+  $("map-failure").replaceChildren(el("span", "Loading the map."));
+  $("command-map").replaceChildren();
+  await ensureMap();
+  // The weather that was asked for gave up when there was no map to draw on.
+  const mode = weather.snapshot.mode;
+  if (map && mode !== "off") void weather.select(mode);
+}
 async function ensureMap() {
   if (map) return;
   if (mapLoading) return mapLoading;
@@ -1851,7 +1864,8 @@ async function ensureMap() {
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
-      $("map-failure").hidden = true; // an earlier try may have failed
+      clearTimeout(mapRetry);
+      $("map-failure").hidden = true;
       showTilt();
       const note = fallbackNote(rendererChoice.reason);
       if (note) mapNotice(note);
@@ -1867,9 +1881,15 @@ async function ensureMap() {
       new ResizeObserver(keepHome).observe($("command-map"));
       updateMap();
     } catch (e: any) {
+      console.warn("Map failed to start", e);
+      const again = mapTries < MAP_RETRY.length;
       $("map-failure").hidden = false;
-      $("map-failure").textContent =
-        "Map unavailable. Use Attention and Details to inspect conditions and continue working.";
+      $("map-failure").replaceChildren(
+        el("span", again ? "The map did not load. Trying again." : "Map unavailable. Use Attention and Details to inspect conditions and continue working."),
+        button("Try the map again", () => { mapTries = 0; void retryMap(); }),
+      );
+      clearTimeout(mapRetry);
+      if (again) mapRetry = window.setTimeout(() => void retryMap(), MAP_RETRY[mapTries++]);
     } finally {
       mapLoading = undefined;
     }

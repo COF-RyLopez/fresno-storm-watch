@@ -1,7 +1,7 @@
 /** The Rivers layer: how full Millerton and Pine Flat are, what they release, and the level of the rivers below them. Drawn from the
  *  same records as Details. docs/rivers-layer.md says how to read it. */
 import {reservoirMetricState} from './environment-model.js';
-import {cardFrame,creekLevel,CARD_SCALE,CREEK_COLORS} from './creek-map.js';
+import {cardFrame,creekLevel,stageColor,CARD_SCALE,CREEK_COLORS} from './creek-map.js';
 
 /** Both lakes and the rivers down to Mendota, with room for the cards. */
 export const RIVER_VIEW=Object.freeze([-120.55,36.5,-118.95,37.1]);
@@ -92,7 +92,7 @@ export function riverLayer(lines,sources,now=Date.now()){
     card:{kind:'lake',name:lake.name,full:lake.full,limit:lake.limitShare,change:poolTrend(lake.poolChange),release:releaseText(lake),state:lake.state,
      pointer:LAKES[lake.id].pointer,smallPointer:LAKES[lake.id].small}}})),
   ...rivers.map((river,i)=>({type:'Feature',geometry:river.gauge.geometry,
-   properties:{id:river.gauge.properties.id,key:river.id,gauge:river.id,name:river.name,hoverText:riverText(river),color:CREEK_COLORS[river.level.state],
+   properties:{id:river.gauge.properties.id,key:river.id,gauge:river.id,name:river.name,hoverText:riverText(river),color:stageColor(river.level),
     rank:river.level.state==='quiet'?i+1:0,card:{kind:'river',name:river.name,place:river.place,short:river.short,level:river.level,pointer:river.pointer,smallPointer:river.pointer}}}))];
  return {lines:lines.features,cards,lakes,rivers,
   labels:NAMES.map(([name,coordinates])=>({type:'Feature',geometry:{type:'Point',coordinates},properties:{name}}))};
@@ -146,8 +146,8 @@ const size=(card,small)=>card.kind==='lake'?small?LAKE_SMALL:LAKE:small?RIVER_SM
 export const riverOffset=(card,small=false)=>[size(card,small)[0]/CARD_SCALE*(.5-(small?card.smallPointer:card.pointer)),0];
 /** A lake is a wide tank (white water, red mark where flood space starts); a river is its name in blue over its level in words. */
 export function riverCard(card,{small=false,createCanvas=()=>document.createElement('canvas')}={}){
- const [W,B]=size(card,small),edge=CREEK_COLORS[card.kind==='lake'?card.state:card.level.state],strong=edge!==CREEK_COLORS.quiet;
- const {c,box,text}=cardFrame({W,B,pointer:small?card.smallPointer:card.pointer,edge,strong,createCanvas}),bright=strong?'#ffcf94':'#fff',soft='#dbe7ec',L=small?18:20;
+ const [W,B]=size(card,small),edge=card.kind==='lake'?CREEK_COLORS[card.state]:stageColor(card.level),strong=edge!==CREEK_COLORS.quiet;
+ const {c,box,text}=cardFrame({W,B,pointer:small?card.smallPointer:card.pointer,edge,strong,createCanvas}),bright=strong&&card.kind==='lake'?'#ffcf94':'#fff',soft='#dbe7ec',L=small?18:20;
  if(card.kind==='lake'){
   text(card.name,L,small?34:38,small?21:23,600,soft);
   const at=small?68:80;let x=L;

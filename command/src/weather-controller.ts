@@ -486,7 +486,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     $("weather-source").replaceChildren(
       el("p", "Each shape is the land that drains to that creek's gauge, and its color is CNRFC's average rain over it for the next 3 days. White marks ground high enough for snow. Lower Los Gatos is drawn below the two creeks that feed it."),
       el("p", "\"31 of 44 runs hit 5 ft\" means that many of CNRFC's model runs reach the creek's action stage in the next 5 days. It shows when at least 1 in 10 do, and it does not change the card's color."),
-      el("p", "Cards show the creek level in feet: now, then the forecast high. About 1 in 10 CNRFC model runs go above the \"could reach\" level. These are unofficial forecast points. A card turns orange when the forecast passes a published action stage. Most of these creeks have none, so a gray card does not mean safe."),
+      el("p", "Cards show the creek level in feet: now, then the forecast high. About 1 in 10 CNRFC model runs go above the \"could reach\" level. These are unofficial forecast points. A card takes the color NWS uses when the reading or forecast passes a published stage: yellow for action, orange for minor flood, red for moderate and purple for major. Most of these creeks have none, so a gray card does not mean safe."),
       link("CNRFC basin forecast", "https://www.cnrfc.noaa.gov/awipsProducts/RNOHD6RSA.php"));
     let shapes: any;
     try { shapes = await source.loadCreekShapes(request.signal); }
@@ -530,8 +530,8 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     const source = await moduleAt("river-map");
     if (!active()) return;
     $("weather-source").replaceChildren(
-      el("p", "Lake cards show the water stored as a share of the full lake. The red mark is where the space kept empty for floods begins. That limit moves with the season and the snowpack, and it can be reported a few days late."),
-      el("p", "River cards show the level on each gauge's own scale, in feet. It is not the depth of the water, and two gauges cannot be compared. \"Steady\" means little change in the last hours. Most of these gauges have no published action stage, so a gray card does not mean safe."),
+      el("p", "Lake cards show the water stored as a share of the full lake. The red mark is where the space kept empty for floods begins. That limit moves with the season and the snowpack, and it can be reported a few days late. A lake card turns orange when the water is in that space."),
+      el("p", "River cards show the level on each gauge's own scale, in feet. It is not the depth of the water, and two gauges cannot be compared. \"Steady\" means little change in the last hours. A card takes the color NWS uses when the reading or forecast passes a published stage: yellow for action, orange for minor flood, red for moderate and purple for major. Most of these gauges have none, so a gray card does not mean safe."),
       link("Lake reports (CDEC)", "https://cdec.water.ca.gov/reportapp/javareports?name=RES"));
     let lines: any;
     try { lines = await source.loadRiverLines(request.signal); }
