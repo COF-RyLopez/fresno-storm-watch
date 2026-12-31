@@ -925,6 +925,7 @@ export function createCommandFeeds({
         const powerMatches = careUtilityAreas(r.geometry, assessment.rows);
         return {
           ...base(r.key, "care", r.name),
+          careKind: r.kind,
           change: zs.length
             ? "Mapped in evacuation area"
             : powerMatches.length ? "Inside a published outage / PSPS area · verify backup power"

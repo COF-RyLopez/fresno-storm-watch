@@ -34,6 +34,9 @@ export function areaFacts(area){
  return {what:`${area.name} is ${(m?m[1]:headline).replace(/^[A-Z]/,c=>c.toLowerCase())}. ${text}`,where:cities.length?`${area.name}, which affects ${list(cities)}`:area.name,when:m?m[2]:'No time in the forecast',
   source:{'NWS forecast':'This is the Weather Service river forecast.','NWS river gauge':'This is the Weather Service river gauge.','Reservoir reading':"This is the reservoir's own reading."}[source]??source};
 }
+/** Adds who is in the area to where it is. What was checked with nothing found is left to the screen, to keep it short.
+ *  @param {Facts} facts @param {import('./who-affected.js').Affected|null} people @returns {Facts} */
+export const withPeople=(facts,people)=>people?{...facts,where:[stop(facts.where),people.line&&`${people.label}: ${people.line}`,people.gaps.replace('Still checking','Not checked yet')].filter(Boolean).join(' ')}:facts;
 /** The rating sentence the agency email uses, turned to be said out loud. */
 const ratingWords=official=>(official??'').replace(/^NWS Hanford rating for (.+?), all hazards: (.+) \(issued (.+)\)\.$/,'The Weather Service rates $1 $2 for all storm hazards, issued $3.');
 /** A long list of forecast zones tells a listener little: the first one and how many more. */
@@ -62,8 +65,8 @@ export function heaviestRain(rain,now=Date.now()){
 export const alertAsk=concern=>sentences(concern.guidance?.instruction,2);
 
 /** The whole county, short enough to read in about half a minute: the alerts, the places to watch, the heaviest rain and the official rating.
- *  @param {{alerts:any[],areas:any[],risk:{line:string,detail:string}|null,peak:string,flood:string,until:string,alertsMissing:boolean,unread?:string[]}} input unread names what was not checked @returns {Facts} */
-export function countyFacts({alerts,areas,risk,peak,flood,until,alertsMissing,unread=[]},now=Date.now()){
+ *  @param {{alerts:any[],areas:any[],risk:{line:string,detail:string}|null,peak:string,flood:string,until:string,alertsMissing:boolean,power?:string,unread?:string[]}} input unread names what was not checked @returns {Facts} */
+export function countyFacts({alerts,areas,risk,peak,flood,until,alertsMissing,power='',unread=[]},now=Date.now()){
  const live=rankAlerts(alerts.filter(c=>c.kind==='alert'&&!(c.alertTiming?.end<=now)),now),names=[...new Set(live.map(c=>c.name))],active=live.filter(c=>!(c.alertTiming?.start>now));
  const top=names.slice(0,3),begun=top.every(n=>active.some(c=>c.name===n)),worst=live.find(c=>alertAmounts(c).length),scars=areas.filter(a=>a.id.startsWith('burn-scar:')),water=areas.filter(a=>!scars.includes(a));
  const more=names.length-top.length;
@@ -72,7 +75,7 @@ export function countyFacts({alerts,areas,risk,peak,flood,until,alertsMissing,un
    worst?stop(`The ${worst.name} calls for ${amountWords(worst)}`):'',flood?stop(flood.replace(/, \d+% or more in places$/,'')):''].filter(Boolean).join(' '),
   where:[...top.slice(0,2).map(name=>{const same=live.filter(c=>c.name===name),zones=[...new Set(same.flatMap(c=>c.alertZones??[]))];
     return `${name}: ${alertWhere({...same[0],alertZones:zones}).replace(MANY,(all,first,n)=>Number(n)>4?`${first} and ${Number(n)+1} more areas`:all)}.`;}),
-   scars.length?`Mudslides are possible at the ${list(scars.map(a=>a.name.replace(/ burn scar$/,'')))} burn scar${scars.length>1?'s':''}.`:'',water.length?`High water to watch: ${list(water.map(a=>a.name))}.`:''].filter(Boolean).join(' ')||(unread.length?'':'No place is on our watch list now. That does not mean all clear.'),
+   scars.length?`Mudslides are possible at the ${list(scars.map(a=>a.name.replace(/ burn scar$/,'')))} burn scar${scars.length>1?'s':''}.`:'',water.length?`High water to watch: ${list(water.map(a=>a.name))}.`:'',power].filter(Boolean).join(' ')||(unread.length?'':'No place is on our watch list now. That does not mean all clear.'),
   when:[until?stop(live.length?upper(until):until):'',peak?stop(peak):''].filter(Boolean).join(' ')||'No time to give',
   source:[risk?`The Weather Service rates ${risk.line.replace(/^NWS risk (\S+): (.*)$/,'the risk $1: $2')}, ${risk.detail.split(', ').at(-1)}.`:live.length?'The alerts are official Weather Service alerts.':'',scars.length?'The mudslide risk is our own estimate.':'',unread.length?`Not checked yet: ${list(unread)}.`:''].filter(Boolean).join(' ')||'Weather Service forecast.',
  };

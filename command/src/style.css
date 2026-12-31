@@ -1564,6 +1564,8 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .focus-strip dd[data-level="1"] { background:#e0913a; color:#1b1b1b; }
 .focus-strip dd[data-level="2"] { background:#b93a31; color:#fff; }
 .focus-card small { display:block; margin-top:6px; font-size:13px; color:var(--muted); }
+.focus-card .focus-people { margin:14px 0 0; font-size:15px; }
+.focus-people span { color:var(--muted); } .focus-people .gaps { color:#ffcf94; }
 .focus-actions { display:flex; gap:8px; margin-top:16px; }
 .focus-actions button { flex:1; min-height:46px; padding:0 10px; border:0; border-radius:8px; background:#34474e; font-size:15px; font-weight:600; }
 .focus-actions .focus-main { flex:1.4; background:#a3eef1; color:#0c1a1f; }
@@ -1582,6 +1584,8 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
   .focus-card .focus-who { font-size:14px; }
   .focus-strip dd { padding:5px 1px; font-size:13px; }
   .focus-actions { margin-top:12px; }
+  /* The map needs the room. What was checked with nothing found is behind More. */
+  .focus-people .quiet { display:none; }
   .one-alert .maplibregl-ctrl-bottom-right { bottom:var(--card-height, 0); }
 }
 @media (max-height:520px) {
