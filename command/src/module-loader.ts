@@ -39,6 +39,7 @@ const exportsByModule = {
   "mill-creek-flood-areas": ["loadMillCreekFloodAreas", "millCreekPicture", "millCreekNotes"],
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
+  "station-wind": ["loadStationWind", "stationFeatures", "windSummary", "loadMeasuredLine"],
   "soil-saturation": ["loadSoil", "loadSoilImage", "soilPoints", "soilFlagPoints", "soilTrends", "soilAnswer", "soilFlagSummary", "soakingAhead"],
   "storm-ahead": ["stormAhead", "loadFloodOutlook", "floodLine", "floodPeak", "floodNotable", "loadKeyMessages"],
   "storm-peak": ["stormPeak", "peakKinds"],

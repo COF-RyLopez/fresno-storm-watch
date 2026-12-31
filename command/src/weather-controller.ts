@@ -1,10 +1,10 @@
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
-export type WeatherMode = "off" | "rain" | "creeks" | "rivers" | "gust" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
+export type WeatherMode = "off" | "rain" | "creeks" | "rivers" | "gust" | "gust-now" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
 export type AdvisoryTiming = {start: number | null; end: number | null};
 export const COMPACT_VIEW_QUERY='(max-width:700px), (max-height:520px)';
 export const isWeatherMode = (value: string): value is WeatherMode =>
-  ["off","rain","creeks","rivers","gust","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
+  ["off","rain","creeks","rivers","gust","gust-now","radar","clouds","snow-now","snow-pack","snow-forecast","ground"].includes(value);
 interface WeatherDependencies {
   root: URL; moduleAt: ModuleLoader; model: Modules["command-model"];
   createForecastPlayback: Modules["command-weather-player"]["createForecastPlayback"];
@@ -565,7 +565,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     weatherViews[weatherMode]?.suspend();
     if (weatherMode === "clouds") cloudView?.suspend();
     if (weatherMode === "rain") {getMap()?.rain(null); if (placePoints.length) getMap()?.gustPoints([]);}
-    if (weatherMode === "gust") {getMap()?.gust(null); getMap()?.gustPoints([]);}
+    if (weatherMode === "gust" || weatherMode === "gust-now") {getMap()?.gust(null); getMap()?.gustPoints([]); getMap()?.windFlow?.(null);}
     if (weatherMode === "creeks") getMap()?.creeks?.(null);
     if (weatherMode === "rivers") getMap()?.rivers?.(null);
     if (weatherMode.startsWith("snow-") || weatherMode === "ground") {
@@ -617,6 +617,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     getMap()?.snowPoints([]);
     getMap()?.gust(null);
     getMap()?.gustPoints([]);
+    getMap()?.windFlow?.(null);
     clearTimeout(gustTimer);
     clearTimeout(rainTimer);
     rainDelivery?.destroy(); rainDelivery = undefined;
@@ -660,6 +661,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       const span = el("span", undefined, "legend-band"),
         swatch = el("i", undefined, "legend-swatch");
       swatch.style.backgroundColor = b.color;
+      if (b.line) swatch.classList.add("line");
       const label = String(b.label ?? b.value);
       // On a scale each colour starts at its own lower limit. A colour without a number keeps a blank, so it stays in line.
       if (scale) span.title = label;
@@ -873,6 +875,73 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     }
   }
 
+  /** Gusts measured at weather stations: what the wind is doing, beside what was forecast for the same spot. */
+  async function showStationWind(epoch: number) {
+    const [source, gusts] = await Promise.all([moduleAt("station-wind"), moduleAt("command-gust")]);
+    if (destroyed || epoch !== weatherEpoch) return;
+    const info = $("weather-time"), request = new AbortController();
+    forecastRequest?.abort();
+    forecastRequest = request;
+    const active = () => epoch === weatherEpoch && !request.signal.aborted;
+    $("weather-source").replaceChildren(
+      el("p", "A small dot is a station with light wind. A disc with a number is a gust of 25 mph or more, larger and warmer in color as it gets stronger. Every gust is the station's latest, up to 2 hours old. Tap any dot for its number, time, 24-hour high and the forecast there."),
+      el("p", "45 mph is about where NWS Hanford issues wind advisories, and 58 mph is where NWS calls wind damaging. An empty ring is a station with no recent gust report, which does not mean calm. The moving lines are not measured: they are the HRRR forecast wind for the hour in the key, sped up to show which way it blows. A question mark is a sensor to doubt: its readings do not fit together, it is far above its neighbors, or it has stopped moving. It is never named as the highest. Few stations stand above 8,000 feet, where the strongest wind is often forecast."),
+      link("NWS station observations", source.STATION_SOURCE));
+    // The model hour nearest to now, for "Forecast here" on each station. The stations do not wait for it.
+    let forecast: ((lon: number, lat: number) => {mph: number; when: string} | null) | undefined;
+    // The same hour's wind, moving under the numbers. It is a forecast, and the key says so.
+    let flow: {field: unknown; when: string} | null = null;
+    const readForecast = async () => {
+      const found = await gusts.loadGustForecast(request.signal);
+      if (found.provider !== "hrrr") return;
+      const step: any = found.windows[0], image = await gusts.loadGustImage(found.manifest, step.entry, request.signal);
+      if (image.wind) flow = {field: image.wind, when: scanTime.format(step.start).replace(":00", "")};
+      forecast = (lon, lat) => {
+        const mph = image.sample(lon, lat)?.gust;
+        return Number.isFinite(mph) ? {mph: mph as number, when: scanTime.format(step.start).replace(":00", "")} : null;
+      };
+    };
+    let snapshot: Awaited<ReturnType<typeof source.loadStationWind>> | undefined;
+    const draw = () => {
+      if (!active() || !snapshot) return;
+      const features = source.stationFeatures(snapshot, forecast), top = source.windSummary(snapshot);
+      gustDraw = () => { if (!weatherSuspended && active()) { getMap()?.gustPoints(features); getMap()?.windFlow?.(flow?.field ?? null); } };
+      gustDraw();
+      const at = (x: {name: string; time: number; mph: number}) => `${x.mph} mph at ${x.name}, ${stripTime.format(x.time).replace(",", "")}`;
+      info.textContent = top.now ? `${top.picture}. Highest ${top.now.mph} mph, ${top.now.name}, ${scanTime.format(top.now.time).replace(":00", "")}` : top.stations ? "No gusts reported in the last 2 hours" : "No station readings in the last 2 hours";
+      $("weather-issued").textContent = [top.day && `Highest in 24 hours: ${at(top.day)}`, `${top.gusts} of ${top.stations} stations reporting gusts`,
+        top.doubtful.length && `Doubtful: ${top.doubtful.map((r: any) => r.name).join(", ")}`, `Checked ${localForecastTime.format(Date.parse(snapshot.generatedAt))}`].filter(Boolean).join(" · ");
+      // The highest is often off the screen or under other numbers, so one tap goes to it.
+      const best = top.now;
+      if (best) $("weather-controls").replaceChildren(button("Show it", () => { pane("map"); getMap()?.focus([best.lon - .12, best.lat - .09, best.lon + .12, best.lat + .09], true); }));
+      else $("weather-controls").replaceChildren();
+      if (features.length) colors(flow ? [...source.STRENGTHS, {color: "#cbf4fc", label: `Forecast wind, ${flow.when}`, line: true}] : source.STRENGTHS, "", "Empty ring: no recent gust report. ? marks a doubtful sensor");
+      else $("weather-legend").hidden = true;
+    };
+    const update = async () => {
+      try {
+        const next = await source.loadStationWind(request.signal);
+        if (!active()) return;
+        const first = !snapshot;
+        snapshot = next;
+        draw();
+        // The forecast zooms out to the coast. The stations are only in the county, so the first look frames them.
+        const spots = next.rows as {lon: number; lat: number}[];
+        if (first && spots.length && !getSelection()) snowTimer = setTimeout(() => {
+          const lon = spots.map(r => r.lon), lat = spots.map(r => r.lat);
+          if (active() && !weatherSuspended) getMap()?.focus([Math.min(...lon), Math.min(...lat) - (phone.matches ? .3 : 0), Math.max(...lon), Math.max(...lat)], true, phone.matches ? 30 : 40);
+        }, 150);
+      } catch {
+        if (!active()) return;
+        // Readings already on the map keep their own times and leave when they are old.
+        if (snapshot) draw(); else info.textContent = "Measured wind unavailable";
+      }
+      await readForecast().then(draw, () => {});
+      if (active()) gustTimer = setTimeout(() => void update(), 5 * 60000);
+    };
+    await update();
+  }
+
   async function showRain(epoch: number, advisory?: AdvisoryTiming, autoplay = false, at?: number) {
     const source = await moduleAt("command-rain");
     if (destroyed || epoch !== weatherEpoch) return;
@@ -1062,6 +1131,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
       : mode === "radar" ? "Recent precipitation · observed scans, not a forecast"
       : mode === "clouds" ? "Forecast clouds and surface wind · next 12 hours, not rainfall"
       : mode === "snow-pack" ? "Daily snowpack estimate · not a forecast"
+      : mode === "gust-now" ? "Measured at weather stations · not a forecast"
       : mode === "gust" ? "Expected gusts during this alert"
       : mode === "rain" ? "Expected rainfall during this alert" : "Expected new snowfall during this alert";
     if (mode === "snow-pack") {
@@ -1086,6 +1156,10 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     }
     if (mode === "gust") {
       await showGust(epoch, advisory, false, autoplay, at);
+      return;
+    }
+    if (mode === "gust-now") {
+      await showStationWind(epoch);
       return;
     }
     if (mode === "clouds") {

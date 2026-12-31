@@ -644,10 +644,10 @@ summary {
 .weather-dock[hidden] { display:none; }
 .weather-now { grid-area:now; display:flex; align-items:center; gap:2px; min-width:0; }
 .weather-now #weather-time { flex:0 1 auto; min-width:0; max-width:none; }
-#snow-views { grid-column:1/-1; }
-.snow-views:not([hidden]) { display:flex; gap:4px; }
-.snow-views button { min-height:44px; padding:6px 12px; font-size:13px; background:none; border:1px solid transparent; color:var(--muted); }
-.snow-views button[aria-pressed="true"] { border-color:#96d9e1; color:#b8eff1; }
+#layer-views { grid-column:1/-1; }
+.layer-views:not([hidden]) { display:flex; gap:4px; }
+.layer-views button { min-height:44px; padding:6px 12px; font-size:13px; background:none; border:1px solid transparent; color:var(--muted); }
+.layer-views button[aria-pressed="true"] { border-color:#96d9e1; color:#b8eff1; }
 /* Layers: one word each. The answer to each question stays in the button for screen readers and in its tooltip. */
 .weather-answers:not([hidden]) { display:flex; gap:2px; min-width:0; }
 .answer-card { position:relative; min-height:44px; padding:0 13px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:15px; white-space:nowrap; }
@@ -859,6 +859,7 @@ summary {
   border-radius: 2px;
   margin-right: 4px;
 }
+.legend-swatch.line { height:2px; vertical-align:middle; }
 .legend-band {
   display: inline-block;
   margin: 7px 9px 0 0;

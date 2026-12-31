@@ -71,11 +71,11 @@ test('gauges with news keep their cards',()=>{
 
 test('cards: a failed source leaves the others, a tap opens the answer at its time, a second tap closes it',async()=>{
  await withGlobals({matchMedia:()=>({matches:false}),document:{createElement:tag=>new FakeElement(tag)}},async()=>{
-  const host=new FakeElement(),snowViews=new FakeElement(),opened=[];let closed=0;
+  const host=new FakeElement(),layerViews=new FakeElement(),opened=[];let closed=0;
   const source={loadRainAnswer:async()=>({state:'expected',headline:'Rain after Thu 10 PM',detail:'d',at:5}),loadGustAnswer:async()=>{throw Error('down');},loadSkyAnswer:async()=>({state:'none',headline:'Clear to 7 PM',detail:'d',at:null}),loadRadarAnswer:async()=>({state:'none',headline:'Nothing on radar',detail:'d',at:null}),
    snowAnswer:()=>({state:'none',headline:'No snow expected',detail:'d',at:null}),unavailable:()=>({state:'gap',headline:'Not available',detail:'d',at:null})};
   const soil={loadSoil:async()=>({}),soilAnswer:()=>({state:'expected',headline:'Very wet by Wed 10 PM',detail:'d',at:7})};
-  const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:name==='soil-saturation'?soil:source,host,snowViews,
+  const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:name==='soil-saturation'?soil:source,host,layerViews,
    open:(...a)=>opened.push(a),close:()=>closed++,county:Promise.resolve({}),schedule:()=>0});
   await ui.refresh();
   assert.equal(host.children[1].dataset.state,'checking','Creeks waits for the river records');
@@ -88,9 +88,9 @@ test('cards: a failed source leaves the others, a tap opens the answer at its ti
   host.children[7].onclick();assert.deepEqual(opened.pop(),['ground',{at:7}]);
   host.children[1].onclick();assert.deepEqual(opened.pop(),['creeks',{}]);
   host.children[2].onclick();assert.deepEqual(opened.pop(),['rivers',{}]);
-  ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,true);
+  ui.mode('rain');assert.equal(host.children[0].attributes.get('aria-pressed'),'true');assert.equal(layerViews.hidden,true);
   host.children[0].onclick();assert.equal(closed,1);
-  ui.mode('snow-pack');assert.equal(host.children[6].attributes.get('aria-pressed'),'true');assert.equal(snowViews.hidden,false);
+  ui.mode('snow-pack');assert.equal(host.children[6].attributes.get('aria-pressed'),'true');assert.equal(layerViews.hidden,false);
   // Opening a question scrolls its row only; scrollIntoView slid the whole page sideways on an iPhone.
   const slid=[],node=host.children[3];host.getBoundingClientRect=()=>({left:0,width:395});host.scrollBy=o=>slid.push(o.left);
   node.getBoundingClientRect=()=>({left:211,width:161});node.scrollIntoView=()=>assert.fail('moves the page');
