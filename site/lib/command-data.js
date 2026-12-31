@@ -6,6 +6,9 @@ import { refreshPilotSnapshot } from "./pilot-data.js";
 import {
   fetchRoads,
   roadInCurrentView,
+  roadIsOld,
+  roadLastTouched,
+  ROAD_OLD_DAYS,
   isRoadTestRecord,
   roadConflictBacklog,
   missingRoadRecords,
@@ -31,6 +34,7 @@ import { contextRecords } from "./command-context.js";
 import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
 import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
+import { UNHEARD_FILE, unheardConcerns, unheardOld, validateUnheard } from "./unheard-model.js";
 import { CAMERA_FEED, cameraConcerns, loadRidgeCameras, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
@@ -317,19 +321,23 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
   if (!snapshot) return [];
   const rows = snapshot.rows;
   const conflicts = roadConflictBacklog(rows, now);
+  const old = rows.filter(r => !isRoadTestRecord(r) && roadInCurrentView(r, now) && roadIsOld(r, now));
   const result = rows.map((r) => {
+    const aged = old.includes(r);
     const geometry = arcGeometry(r.geometry);
     const unnamed = r.name === "Unnamed county record", noLocation = r.location === "Location not supplied";
     const where = geometry && (unnamed || noLocation) ? describePlace(geometry, cities) : null;
     const c = base(r.key, "road", unnamed && where ? `${r.kind || "Road record"} · ${where}` : r.name);
     const location = noLocation && where ? `Mapped ${where} (from the record's map line; the county record has no location text)` : r.location;
-    c.change = r.status;
-    c.review = roadInCurrentView(r, now);
+    c.change = aged ? "Old County record · not confirmed closed or open" : r.status;
+    c.review = roadInCurrentView(r, now) && !aged;
+    c.oldRecord = aged;
     c.sourceReview = isRoadTestRecord(r);
     c.group = 1;
     c.time = r.sourceTime || r.edited;
     c.quality = c.sourceReview ? "Source test entry · owner review needed" : error
       ? "Last successful query; current status unverified"
+      : aged ? `No update in the last ${ROAD_OLD_DAYS} days`
       : r.issues.length
         ? "Record needs verification"
         : "County published record";
@@ -359,7 +367,7 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
               name: c.name,
               kind: "road",
               color:
-                r.issues.length || error
+                r.issues.length || error || aged
                   ? "#a9b0b5"
                   : r.layer === 2
                     ? "#73c8bd"
@@ -374,6 +382,23 @@ export function roadConcerns(snapshot, error = null, now = Date.now(), cities = 
     c.revision = r.revision;
     return c;
   });
+  if (old.length) {
+    const newest = Math.max(...old.map(r => roadLastTouched(r, now)));
+    result.push({
+      ...base("roads:old", "road", "Older County road records"),
+      change: `${old.length} record${old.length === 1 ? "" : "s"} with no update in ${ROAD_OLD_DAYS} days. Not confirmed closed or open`,
+      review: true,
+      group: 3,
+      time: newest,
+      timeLabel: "Newest of them",
+      quality: "The County layer keeps records from past storms switched on",
+      nextAction: "Ask Road Maintenance which of these roads are closed today",
+      details: old.map(r => `${r.name} · ${new Date(roadLastTouched(r, now)).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" })}`),
+      memberIds: old.map(r => r.key),
+      mapGap: "This is a list of dated records. Choose an individual road below to locate it.",
+      links: [{ label: "County road status source", url: ROAD_MAP }],
+    });
+  }
   if (conflicts.length)
     result.push({
       ...base("roads:legacy-review", "road", "County road records"),
@@ -402,6 +427,8 @@ export function alertConcerns(alerts) {
       timeLabel: a.onset ? "Effective" : "Issued",
       alertTiming: { start: a.onset ?? null, end: a.ends ?? null },
       alertZones: a.zones ?? [],
+      alertEvent: { vtec: a.parameters?.VTEC ?? [], issued: a.issued, update: !!a.update },
+      ownOutline: !!a.ownOutline,
       alertArea: a.area || "",
       alertText: a.description || "",
       guidance: nwsGuidance(a),
@@ -501,10 +528,12 @@ export function createCommandFeeds({
     snowpack = null,
     callsSnapshot = null,
     cityPosts = null,
+    unheard = null,
     sensorSnapshot = null,
     rangeSnapshot = null,
     basinSnapshot = null,
     burnRain = null,
+    forecastHistory = null,
     zoneShapes = null;
   // Several sources need the county outline and start together: share one request instead of one per source.
   let countiesRequest;
@@ -547,8 +576,8 @@ export function createCommandFeeds({
     }
     const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
     const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
-      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])] }, now);
-    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
+      ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])], outlines: mapContext?.cities }, now);
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...unheardConcerns(unheard, now), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
@@ -556,6 +585,7 @@ export function createCommandFeeds({
       features,
       cities,
       cityPosts,
+      reportsOld: unheardOld(unheard, now),
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -567,6 +597,7 @@ export function createCommandFeeds({
       counties,
       mapContext,
       burnRain,
+      forecastHistory,
     });
   }
   async function job(name, fn) {
@@ -681,6 +712,13 @@ export function createCommandFeeds({
           if (alive) sources.waze = wazeConcerns(wazeSnapshot, { error: message });
           throw Error(message);
         }
+      }),
+      job("Waze reports compared with other records", async () => {
+        // 404: Waze reports are not published, so there is nothing to compare. A failed check keeps the last copy, which ages out.
+        const r = await fetchImpl(new URL("data/" + UNHEARD_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status !== 404 && !r.ok) throw Error(`Reports comparison HTTP ${r.status}`);
+        const next = r.status === 404 ? null : validateUnheard(await r.json());
+        if (alive) unheard = next;
       }),
       job("City website posts", async () => {
         // 404: the collector has not published yet. A failed check keeps the last copy, which carries its own check times.
@@ -811,10 +849,17 @@ export function createCommandFeeds({
       job("Burn scar rain check", async () => {
         const reference = burnRain?.reference ?? await loadBurnScars(AbortSignal.timeout(25000), fetchImpl);
         // The limits alone let a warning raise a scar while the forecast is missing.
-        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null };
-        const forecast = await read("burn-scars-latest.json", "low");
-        if (alive) burnRain = { reference, forecast };
+        if (alive) burnRain = { reference, forecast: burnRain?.forecast ?? null, briefing: burnRain?.briefing ?? null };
+        // Without the briefing the scar still shows; its panel says the NWS rating could not be read.
+        const [forecast, briefing] = await Promise.all([read("burn-scars-latest.json", "low"), read("hanford-briefing.json", "low").catch(() => null)]);
+        if (alive) burnRain = { reference, forecast, briefing };
         if (forecastOverdue(forecast)) throw Error("Scheduled forecast check overdue");
+      }),
+      job("Recent forecasts", async () => {
+        const next = await read("forecast-history.json", "low");
+        if (next?.schemaVersion !== 1) throw Error("Recent forecasts are invalid");
+        if (alive) forecastHistory = next;
+        if (Date.now() - Date.parse(next.generatedAt) > 6 * 3600000) throw Error("Scheduled collection overdue");
       }),
     ]);
     if (!alive) return;
@@ -890,6 +935,7 @@ export function createCommandFeeds({
         const powerMatches = careUtilityAreas(r.geometry, assessment.rows);
         return {
           ...base(r.key, "care", r.name),
+          careKind: r.kind,
           change: zs.length
             ? "Mapped in evacuation area"
             : powerMatches.length ? "Inside a published outage / PSPS area · verify backup power"

@@ -10,6 +10,7 @@ interface InspectorOptions {
 export function createCommandInspector({pane,resize,changed,get=id=>document.getElementById(id)!}: InspectorOptions){
   /** What was tapped, in its own words: the panel's title. */
   let name = '';
+  let held = false;
   let selected: string | null = null, panel: Panel | null = null;
   let returnPanel: Exclude<Panel,'reading'> = 'place';
   function render(){
@@ -31,14 +32,15 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   get('weather-details-open').onclick=()=>show('weather');
   get('map-key-open').onclick=()=>show('key');
   for(const id of ['place','weather','key'] as const)get('inspector-'+id).onclick=()=>show(id);
-  const back=()=>show(returnPanel);
-  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?`Back to ${name||'details'}`:'Choose a place';};
-  get('reading-back').onclick=back;
-  get('reading-flow-item').addEventListener('calciteFlowItemBack',event=>{event.preventDefault();back();});
+  const backLabel=()=>{get('reading-back').textContent=returnPanel==='weather'?'Back to weather':returnPanel==='key'?'Back to map key':returnPanel==='day'?'Back to the day':selected?`Back to ${name||'details'}`:'Back to the map';};
   get('inspector-map').onclick=()=>{pane('map');get('command-map').focus({preventScroll:true});};
   const close=()=>{panel=null;render();pane('map');get('command-map').focus({preventScroll:true});};
   get('evidence-close').onclick=close;
   get('reading-close').onclick=close;
+  // A gauge tapped on the open map has nothing behind it, so back goes to the map, not to an empty panel.
+  const back=()=>returnPanel==='place'&&!selected?close():show(returnPanel);
+  get('reading-back').onclick=back;
+  get('reading-flow-item').addEventListener('calciteFlowItemBack',event=>{event.preventDefault();back();});
   // Calcite picks the last panel itself if it finishes loading after the first render, which would split Details with an empty reading.
   if(typeof customElements!=='undefined')void customElements.whenDefined('calcite-flow').then(async()=>{
     await (get('inspector-root').parentElement as any)?.componentOnReady?.();
@@ -47,8 +49,10 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
   render();
   return {
     get panel(){return panel;},show,
-    selection(id: string | null){
-      if(id!==selected){selected=id;if(id)show('place',false);else if(panel==='place'||panel==='reading'){panel=null;render();}}
+    /** `hold` keeps Details shut: the focus view already says what is open. Once it no longer does, Details opens. */
+    selection(id: string | null, hold = false){
+      if(id&&hold){if(id!==selected){selected=id;held=true;if(panel==='place'||panel==='reading'){panel=null;render();}}return;}
+      if(id!==selected||id&&held){held=false;selected=id;if(id)show('place',false);else if(panel==='place'||panel==='reading'){panel=null;render();}}
     },
     reading(value: {name?:string;readout:string}){
       if(panel!=='reading')returnPanel=panel||'place';
@@ -72,6 +76,8 @@ export function createCommandInspector({pane,resize,changed,get=id=>document.get
       if(value===name)return;
       name=value;if(panel==='place')get('inspector-title').textContent=name||'Nothing selected';else if(panel==='reading')backLabel();
     },
+    /** Details closes without moving the person: a new alert starts on its card. */
+    hide(){if(panel!==null){panel=null;render();}},
     clear(){name='';selected=null;panel=null;returnPanel='place';get('reading-title').textContent='';get('reading-content').textContent='';render();},
   };
 }

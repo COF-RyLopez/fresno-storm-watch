@@ -8,9 +8,10 @@ import {createCloudTopLayer} from './cloud-top-layer.js';
 import {installCloudTopInspection} from './cloud-top-inspection.js';
 import {createWatchWindTrails} from './watch-wind-trails.js';
 import {gaugeIcon,quietGauge} from './command-gauge.js';
-import {creekCard,cardOffset,CARD_SCALE} from './creek-map.js';
-import {areaCard} from './watch-areas.js';
+import {creekCard,cardOffset,areaRoom,placeCards,placeLabel,CARD_SCALE} from './creek-map.js';
+import {areaCard,areaCardSize} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
+import {reportIcon} from './report-icon.js';
 import {weatherBubble} from './weather-bubble.js';
 import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
 import {createWeatherGlide} from './weather-glide.js';
@@ -47,12 +48,17 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'watch-points',type:'circle',source:'watch-records',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':['get','color'],'circle-radius':['case',['==',['get','kind'],'facility'],5,7],'circle-stroke-color':'#e8f6fb','circle-stroke-width':1.5}});
  // Facility diamonds distinguish assets from round gauge/watchpoint symbols without relying on color.
  const canvas=document.createElement('canvas');canvas.width=24;canvas.height=24;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(12,1);ctx.lineTo(23,12);ctx.lineTo(12,23);ctx.lineTo(1,12);ctx.closePath();ctx.fill();map.addImage('facility',ctx.getImageData(0,0,24,24),{sdf:true});
- map.setFilter('watch-points',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'facility'],['!=',['get','kind'],'road']]);
+ map.setFilter('watch-points',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'facility'],['!=',['get','kind'],'road'],['!=',['get','kind'],'report']]);
  ctx.clearRect(0,0,24,24);ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(5,5);ctx.lineTo(19,19);ctx.moveTo(19,5);ctx.lineTo(5,19);ctx.stroke();
  map.addImage('road-block',ctx.getImageData(0,0,24,24),{sdf:true});
  map.addLayer({id:'watch-road-blocks',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road']],layout:{'icon-image':'road-block','icon-size':.75,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#15191a','icon-halo-width':1.5}});
  map.addLayer({id:'watch-facilities',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'facility']],layout:{'icon-image':'facility','icon-size':.6,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#e8f6fb','icon-halo-width':1}});
  const fonts=style.layers.find(l=>l.type==='symbol'&&l.layout?.['text-font']?.includes('Ubuntu Regular'))?.layout['text-font'];
+ // Unconfirmed public reports: the picture says what happened, the dashed edge and "?" that nobody has confirmed it.
+ for(const kind of ['Flooding','Road closed']){const icon=reportIcon(kind);map.addImage('report-'+kind,icon.getContext('2d').getImageData(0,0,icon.width,icon.height),{pixelRatio:2});}
+ map.addLayer({id:'watch-reports',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'report']],
+  layout:{'icon-image':['concat','report-',['get','report']],'icon-allow-overlap':true,'icon-size':['interpolate',['linear'],['zoom'],7,.8,10,1.05],'text-field':['step',['zoom'],'',10,['case',['==',['get','selected'],true],'',['get','label']]],'text-size':12,'text-anchor':'left','text-offset':[1.9,0],'text-optional':true,...(fonts?{'text-font':fonts}:{})},
+  paint:{'text-color':'#dfe6ff','text-halo-color':'#172126','text-halo-width':2}});
  for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones','watch-satellite-water','watch-flood-areas','watch-power-network'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],
@@ -127,29 +133,42 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  creekName('command-creek-names',['interpolate',['linear'],['zoom'],7.6,11,10,15],{minzoom:7.6},['format',['get','title'],{},'\n',{},['get','amount'],{'font-scale':1.1}]);
  // Too far out for names: the amount alone, where it fits inside the shape.
  creekName('command-creek-amounts',11,{maxzoom:7.6},['get','short']);
- const cardLayer=(id,suffix)=>map.addLayer({id,type:'symbol',source:'command-creek-cards',layout:{'icon-image':['concat','creek-',['get','creek'],suffix],'icon-offset':['get',suffix?'smallOffset':'offset'],'icon-anchor':'bottom','icon-padding':0,'symbol-sort-key':['get','rank'],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
- cardLayer('command-creek-cards','');cardLayer('command-creek-cards-small','-small');
+ map.addLayer({id:'command-creek-cards',type:'symbol',source:'command-creek-cards',filter:['has','image'],layout:{'icon-allow-overlap':true,'icon-image':['get','image'],'icon-offset':['get','offset'],'icon-anchor':['case',['get','below'],'top','bottom'],'icon-padding':0,'symbol-sort-key':['get','rank'],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
  const creekImages=new Map();let creekIds=[],riverIds=[];
  /** Narrow maps get the short card until they are close enough for the full one. */
- const creekZooms=()=>{const from=container.clientWidth<700?8.4:7.4;map.setLayerZoomRange('command-creek-cards',from,24);map.setLayerZoomRange('command-creek-cards-small',0,from);};
- creekZooms();
+ const shortCards=()=>map.getZoom()<(container.clientWidth<700?8.4:7.4);
+ let creekCards=[],creekPlaces='';
+ /** Creek cards step around the labels of areas to watch, and around each other; one with no room left is its dot. Worked out again each time
+  *  the map comes to rest, and nothing else moves or hides them. */
+ function placeCreeks(){
+  if(destroyed||!creekCards.length)return;
+  const {clientWidth:width,clientHeight:height}=container;if(!width||!height)return;
+  const small=shortCards(),at=f=>map.project(f.geometry.coordinates);
+  const drawn=[...creekIds,...riverIds,...lakeIds],taken=areaCards.filter(f=>!drawn.includes(f.properties.key)).flatMap(f=>areaRooms.get(f.properties.key)??[]);
+  const cards=creekCards.map(f=>({...at(f),creek:f.properties.creek,rank:f.properties.rank,card:f.properties.card}));
+  const places=placeCards(cards.filter(c=>c.x>=0&&c.x<=width&&c.y>=0&&c.y<=height),taken,{width,height,small});
+  const features=creekCards.map(f=>{
+   const {creek}=f.properties,place=places.get(creek);if(!place)return f;
+   const card={...f.properties.card,...place},image=`creek-${creek}${small?'-small':''}`,signature=JSON.stringify(card);
+   if(creekImages.get(image)!==signature){
+    // A card that gains the count of model runs changes size, and updateImage only takes a picture of the same size.
+    if(map.hasImage(image))map.removeImage(image);
+    map.addImage(image,creekCard(card,{small}),{pixelRatio:CARD_SCALE});creekImages.set(image,signature);
+   }
+   return {...f,properties:{...f.properties,image,below:card.below,offset:cardOffset(card,small)}};
+  });
+  const next=JSON.stringify(features);if(next===creekPlaces)return;
+  creekPlaces=next;map.getSource('command-creek-cards').setData({type:'FeatureCollection',features});
+ }
  /** @param {any} layer creekLayer() from creek-map.js, or null to clear */
  function creeks(layer){
   if(destroyed)return;
   const set=(id,features)=>map.getSource(id).setData({type:'FeatureCollection',features});
-  for(const f of layer?.cards||[]){
-   const {card,creek}=f.properties,signature=JSON.stringify(card);
-   if(creekImages.get(creek)===signature)continue;
-   for(const small of [false,true]){
-    const id=`creek-${creek}${small?'-small':''}`,image=creekCard(card,{small});
-    if(map.hasImage(id))map.updateImage(id,image);else map.addImage(id,image,{pixelRatio:CARD_SCALE});
-   }
-   creekImages.set(creek,signature);
-  }
   set('command-creek-areas',layer?.areas||[]);set('command-creek-snow',layer?.snow||[]);set('command-creek-lines',layer?.lines||[]);set('command-creek-labels',layer?.labels||[]);
-  set('command-creek-cards',(layer?.cards||[]).map(f=>({...f,properties:{...f.properties,offset:cardOffset(f.properties.card.pointer),smallOffset:cardOffset(f.properties.card.pointer,true)}})));
-  creekIds=(layer?.cards||[]).map(f=>f.properties.creek);creekZooms();showGauges();
+  creekCards=layer?.cards||[];if(!creekCards.length){creekPlaces='';set('command-creek-cards',[]);}
+  creekIds=creekCards.map(f=>f.properties.creek);placeAreas();showGauges();placeCreeks();
  }
+ map.on('moveend',()=>{if(creekCards.length){placeAreas();placeCreeks();}});
  // Rivers: thick blue lines and their names, lake and river cards on top. Everything that could pass for a river goes quiet meanwhile.
  for(const id of ['lines','names','cards'])map.addSource('command-river-'+id,{type:'geojson',data:empty});
  for(const [id,color,wide] of [['command-river-edge','#0a1a24',3],['command-river-line',RIVER_COLORS.water,0]])map.addLayer({id,type:'line',source:'command-river-lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':['interpolate',['linear'],['zoom'],7,3+wide,9,4.6+wide,12,7+wide]}},'watch-lines');
@@ -194,24 +213,58 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'command-area-fills',type:'fill',source:'command-area-fills',paint:{'fill-color':'#ff5a4a','fill-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline-edge',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':'#13232b','line-width':6,'line-opacity':.6}},'watch-lines');
  map.addLayer({id:'command-area-outline',type:'line',source:'command-area-outlines',layout:{'line-join':'round'},paint:{'line-color':['get','color'],'line-width':3}},'watch-lines');
- map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':'bottom','icon-offset':['get','offset'],'icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
- const areaImages=new Map();let areaIds=[],lakeIds=[];
+ map.addLayer({id:'command-area-cards',type:'symbol',source:'command-area-cards',layout:{'icon-image':['concat','area-',['get','key']],'icon-anchor':['case',['get','below'],'top','bottom'],'icon-offset':['get','offset'],'icon-padding':2,'icon-allow-overlap':true,'symbol-sort-key':['-',0,['get','rank']],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ // The focus view: everything outside the open alert or area goes dark, above every road and name, with its own edge on top.
+ map.addSource('command-spotlight',{type:'geojson',data:empty});
+ const part=name=>['==',['get','part'],name],lit=['coalesce',['get','color'],'#ffb84d'];
+ map.addLayer({id:'command-spotlight-inside',type:'fill',source:'command-spotlight',filter:part('shape'),paint:{'fill-color':lit,'fill-opacity':.08}},'command-area-fills');
+ map.addLayer({id:'command-spotlight-mask',type:'fill',source:'command-spotlight',filter:part('mask'),paint:{'fill-color':'#070d11','fill-opacity':.58,'fill-antialias':false}},'command-area-fills');
+ map.addLayer({id:'command-spotlight-edge',type:'line',source:'command-spotlight',filter:part('shape'),layout:{'line-join':'round'},paint:{'line-color':lit,'line-width':3}},'watch-lines');
+ map.addLayer({id:'command-spotlight-point',type:'circle',source:'command-spotlight',filter:part('point'),paint:{'circle-radius':6,'circle-color':'#fff','circle-stroke-color':'#13232b','circle-stroke-width':3,'circle-pitch-alignment':'viewport'}});
+ map.addLayer({id:'command-spotlight-names',type:'symbol',source:'command-spotlight',filter:part('point'),layout:{'text-field':['get','name'],'text-size':15,'text-anchor':'top','text-offset':[0,.7],'text-allow-overlap':true,...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#fff','text-halo-color':'#0c161b','text-halo-width':2}});
+ let dimmed=null;
+ /** Only these stay lit beside the basemap: the trouble spots inside the area, roads NWS names, and weather the person asked for. */
+ const STAYS=/^(command-(spotlight|area-fills|weather-|snow-(dots|labels|cover)|gust|snowfall)|watch-(nws-corridor|basin-rain|regional-radar|goes|hanford|forecast-cloud|wide))/;
+ /** @param {{shape:any|null,mask:any|null,color:string,points:{name:string,at:[number,number]}[]}|null} view the edge to light, or null for the whole map */
+ function spotlight(view){
+  if(destroyed)return;
+  const feature=(part,geometry,rest={})=>({type:'Feature',geometry,properties:{part,...rest}});
+  map.getSource('command-spotlight').setData({type:'FeatureCollection',features:view?[...(view.mask?[feature('mask',view.mask)]:[]),...(view.shape?[feature('shape',view.shape,{color:view.color})]:[]),
+   ...view.points.map(p=>feature('point',{type:'Point',coordinates:p.at},{name:p.name}))]:[]});
+  if(!!view===!!dimmed)return;
+  if(!view){for(const undo of dimmed)undo();dimmed=null;return;}
+  dimmed=map.getStyle().layers.filter(l=>/^(watch|command)-/.test(l.id)&&!STAYS.test(l.id)).map(({id})=>{
+   const was=map.getLayoutProperty(id,'visibility')??'visible';map.setLayoutProperty(id,'visibility','none');return()=>map.setLayoutProperty(id,'visibility',was);});
+ }
+ const areaImages=new Map();let areaCards=[],areaIds=[],lakeIds=[],areaPlaces='',areaRooms=new Map();
+ /** Each area's label on its usual side, or on another side when it would sit on a creek gauge that Creeks is showing. */
+ function placeAreas(){
+  if(destroyed)return;
+  // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
+  const {clientWidth:width}=container,narrow=width<600,at=f=>map.project(f.geometry.coordinates),gauges=creekCards.map(f=>({...at(f),rank:f.properties.rank})),rooms=[];
+  const features=areaCards.map(f=>{
+   const {key,east,below}=f.properties,id='area-'+key,usual=below?.15:narrow&&east?.93:.5;
+   const size=areaCardSize(f.properties.card);
+   const {x,y}=at(f),pointer=placeLabel(x,y,size,below,usual,gauges,rooms,creekCards.length?width:Infinity);
+   rooms.push(...areaRoom(x,y,size,{pointer,below}));
+   const card={...f.properties.card,below,pointer},signature=JSON.stringify(card);
+   if(areaImages.get(key)!==signature){
+    // The card is as wide as its words, and updateImage only takes a picture of the same size.
+    if(map.hasImage(id))map.removeImage(id);
+    map.addImage(id,areaCard(card),{pixelRatio:CARD_SCALE});areaImages.set(key,signature);
+   }
+   return {...f,properties:{...f.properties,pointer,offset:[size.width/CARD_SCALE*(.5-pointer),0]}};
+  });
+  areaRooms=new Map();features.forEach((f,i)=>areaRooms.set(f.properties.key,rooms.slice(i*2,i*2+2)));
+  const next=JSON.stringify(features);if(next===areaPlaces)return;
+  areaPlaces=next;map.getSource('command-area-cards').setData({type:'FeatureCollection',features});
+ }
  /** @param {{cards:any[],outlines:any[],fills?:any[]}} layer areaLayer() from watch-areas.js */
  function areas({cards,outlines,fills=[]}){
   if(destroyed)return;
-  // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
-  const narrow=map.getContainer().clientWidth<600;
-  for(const f of cards){
-   const {key,east}=f.properties,card={...f.properties.card,pointer:narrow&&east?.93:.5},signature=JSON.stringify(card),id='area-'+key;
-   if(areaImages.get(key)?.signature===signature)continue;
-   // The card is as wide as its words, and updateImage only takes a picture of the same size.
-   if(map.hasImage(id))map.removeImage(id);
-   const image=areaCard(card);map.addImage(id,image,{pixelRatio:CARD_SCALE});areaImages.set(key,{signature,shift:image.width/CARD_SCALE*(.5-card.pointer)});
-  }
   map.getSource('command-area-outlines').setData({type:'FeatureCollection',features:outlines});
   map.getSource('command-area-fills').setData({type:'FeatureCollection',features:fills});
-  map.getSource('command-area-cards').setData({type:'FeatureCollection',features:cards.map(f=>({...f,properties:{...f.properties,offset:[areaImages.get(f.properties.key).shift,0]}}))});
-  areaIds=cards.map(f=>f.properties.key);showGauges();
+  areaCards=cards;areaIds=cards.map(f=>f.properties.key);placeAreas();showGauges();placeCreeks();
  }
  let weatherNumbers=false;
  /** Which gauges keep their card: all of them, only those with news while weather is open, and never one Creeks, Rivers or an area card draws. */
@@ -226,12 +279,13 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  function weatherFocus(on){
   if(on===weatherNumbers)return;weatherNumbers=on;
   showGauges();
-  map.setLayoutProperty('watch-gauges-quiet','visibility',on?'visible':'none');
+  if(!dimmed)map.setLayoutProperty('watch-gauges-quiet','visibility',on?'visible':'none');
+  else dimmed.push(()=>map.setLayoutProperty('watch-gauges-quiet','visibility',weatherNumbers?'visible':'none'));
   map.setPaintProperty('watch-polygons','fill-opacity',on?['case',['==',['get','kind'],'alert'],0,.13]:.13);
  }
  const gaugeImages=new Map();
- const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-cards-small','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill','watch-city-names'];
- const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0];return(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top)?.properties;};
+ const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-reports','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill','watch-city-names'];
+ const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0],hit=(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top);return hit&&{...hit.properties,...(['watch-polygons','watch-burn-fill'].includes(hit.layer.id)?{backdrop:true}:{})};};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
  const weatherBefore=addWeatherShelf(map,aboveWater(style.layers));
@@ -327,13 +381,20 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   const {durationMs}=options;
   return (await Promise.all([glide(`${id}-wide`,image?.wide??null,wide,{durationMs}),glide(id,image,appearance,options)])).every(Boolean);
  };
- const fit=(bounds,animate,padding)=>{
+ const fit=(bounds,animate,padding,flat=false)=>{
   const {width,height}=container.getBoundingClientRect();
-  if(!width||!height){pendingBounds={bounds,padding};return;}
+  if(!width||!height){pendingBounds={bounds,padding,flat};return;}
   pendingBounds=null;
+  // Straight down, so the open place sits exactly in the room its card leaves.
+  if(flat){
+   const room={...padding},spare=[['left','right',width],['top','bottom',height]];
+   for(const [a,b,size] of spare)if(room[a]+room[b]>size-80){const by=Math.max(0,size-80)/(room[a]+room[b]);room[a]*=by;room[b]*=by;}
+   map.fitBounds([[bounds[0],bounds[1]],[bounds[2],bounds[3]]],{padding:room,pitch:0,bearing:0,maxZoom:12.5,duration:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?850:0});
+   return;
+  }
   fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:overhead?32:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
  };
- const observer=new ResizeObserver(()=>{map.resize();if(creekIds.length)creekZooms();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding);});observer.observe(container);
+ const observer=new ResizeObserver(()=>{map.resize();placeCreeks();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding,pendingBounds.flat);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
  return {set(data){
   if(destroyed)return;inspection.clear();
@@ -346,7 +407,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.getSource('watch-records').setData({...data,features});
  },
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
- focus(bounds,animate=true,padding){if(destroyed)return;map.resize();fit(bounds,animate,padding);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
+ focus(bounds,animate=true,padding,{flat=false}={}){if(destroyed)return;map.resize();fit(bounds,animate,padding,flat);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
   watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
@@ -354,6 +415,8 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   glides(){return !destroyed&&![...glides.values()].some(g=>g.broken);},
   /** Finish any move in hand, so a pause rests on a published time. */
   settleWeather(){for(const g of glides.values())g.settle();},
+  /** What the open layer shows at a point, for the cursor. */
+  weatherReading(read,onReading){if(!destroyed)inspection.weather(read,onReading);},
   regionalRadar(image,options){return glide('watch-regional-radar',image,{paint:{'raster-opacity':.65},strength:()=>.65},options);},
   context({key,counties,cities,burnScars,floodZones=null,satelliteWater=null,floodAreas=null,powerNetwork=null}){
    if(destroyed||key===contextKey&&counties===countiesRef)return;
@@ -373,7 +436,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   snowfall(image,options){return setPair('command-snowfall',image,{paint:{'raster-opacity':.65,'raster-resampling':'nearest'},strength:()=>.65},options);},
   highlightTriggers(features){map.getSource('command-triggers').setData({type:'FeatureCollection',features});},
   snowPoints(features){map.getSource('command-snow-points').setData({type:'FeatureCollection',features});},
-  weatherFocus,creeks,rivers,areas,
+  weatherFocus,creeks,rivers,areas,spotlight,
   /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
    *  time to the next. Otherwise the highest number wins where two would overlap. */
   gustPoints(features,{steady=false}={}){

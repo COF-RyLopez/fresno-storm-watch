@@ -31,6 +31,9 @@
         ><button data-view="work">Work</button
         ><button data-view="briefing">Briefing</button>
       </nav>
+      <div id="eoc-clock" class="eoc-clock" role="group" aria-label="Fresno time, 24-hour" hidden>
+        <span><b data-clock="time"></b> <span data-clock="zone"></span></span><small data-clock="date"></small>
+      </div>
       <span class="exercise-label">Exercise preview</span>
       <button id="phone-nws" class="phone-nws" type="button" data-tone="neutral" aria-controls="attention-shell">NWS · checking</button>
       <details class="account views" id="views-menu">
@@ -193,6 +196,7 @@
             <calcite-action id="map-key-open" icon="legend" text="Map key" title="Map key and layers" aria-controls="evidence" aria-label="Open map key and layers"></calcite-action>
           </calcite-action-bar>
           </div>
+          <section id="focus-view" class="focus-view" aria-label="Open alert" hidden></section>
           </div>
           <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
           <div class="forecast-dock" id="forecast-dock">
@@ -221,6 +225,7 @@
               <option value="ground">Ground saturation</option>
             </select>
           </div>
+          <p id="day-more" class="day-more" hidden></p>
           <nav id="day-cards" class="day-cards" aria-label="Forecast by day" hidden></nav>
           </div>
         </section>
@@ -273,6 +278,8 @@
             <calcite-block id="gauge-key" hidden heading="Visible map symbols" expanded>
               <dl class="map-key-symbols">
                 <dt class="key-road" aria-hidden="true"></dt><dd>Road closure or block</dd>
+                <dt class="key-report" data-report="Flooding" aria-hidden="true"></dt><dd>Flooding, one or more drivers on Waze say so. Not confirmed</dd>
+                <dt class="key-report" data-report="Road closed" aria-hidden="true"></dt><dd>Road closed, drivers on Waze say so. Not confirmed</dd>
                 <dt class="key-detour" aria-hidden="true"></dt><dd>Published detour</dd>
                 <dt class="key-facility" aria-hidden="true"></dt><dd>Authorized county facility</dd>
                 <dt class="key-gauge" aria-hidden="true"></dt><dd>River gauge: latest reading, trend arrow, last 24 h line — tap for readings</dd>

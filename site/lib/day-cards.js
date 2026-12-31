@@ -2,7 +2,7 @@
  *  flash flood outlook and the official alerts. A day runs 4 AM to 4 AM in winter (12 UTC to 12 UTC), which is also the flash
  *  flood outlook's day. A day with a hole in its forecast shows no amount, never a smaller one. */
 import {WEEK_VIEWS,blockValue,weekBlocks,weekDays} from './week-ahead.js';
-import {alertStage,rankAlerts} from './alert-list.js';
+import {alertAmounts,alertStage,rankAlerts} from './alert-list.js';
 import {shortTime} from './weather-answers.js';
 const HOUR=3600000,BLOCK=6*HOUR,ZONE='America/Los_Angeles';
 /** How far each forecast map reaches. */
@@ -54,7 +54,7 @@ export function dayBars(days,mode,now=Date.now()){
  const id=measure(mode),end=now+REACH[barMode(mode)],top=Math.max(FULL[id],...days.flatMap(d=>d[id]?.values??[]));
  return days.map(d=>{
   const m=d[id],starts=Array.from({length:Math.round((d.end-d.start)/BLOCK)},(_,i)=>d.start+i*BLOCK);
-  return {key:d.key,text:m?short(id,m.value):'–',place:m?.name??null,
+  return {key:d.key,text:m?short(id,m.value):'–',place:m?.name??null,more:id==='rain'?'':alertSays(d,id),
    bars:starts.map((start,i)=>({start,end:start+BLOCK,value:m?m.values[i]:null,height:m?m.values[i]/top:0,reach:start+(id==='gust'?0:BLOCK)<=end}))};
  });
 }
@@ -62,6 +62,13 @@ export function dayBars(days,mode,now=Date.now()){
 export function heaviestRain(days,now=Date.now()){
  const bars=dayBars(days,'rain',now).flatMap(d=>d.bars).filter(b=>b.reach&&b.value>=.05);
  return bars.length?Math.max(now,bars.reduce((a,b)=>b.value>a.value?b:a).start):null;
+}
+/** The most an alert that day calls for, when it is more than the places in the forecast table: the table has 12 places, none of them high
+ *  in the Sierra. `id` is 'snow' or 'gust'. */
+export function alertSays(day,id){
+ const own=id==='gust'?day.gust?.value??0:day.snow?.value??0,label=id==='gust'?'Gusts':'Snow';
+ const top=day.alerts.flatMap(a=>alertAmounts(a).filter(x=>x.label===label).map(x=>({...x,name:a.name}))).sort((a,b)=>b.number-a.number)[0];
+ return top&&top.number>own?`${top.name}: ${top.value.toLowerCase()}${id==='snow'?' while it lasts':''}${top.where?`, highest ${top.where}`:''}`:'';
 }
 const span=m=>`${clock.format(m.at)} to ${clock.format(m.at+BLOCK)}`;
 /** What to look for: the day's numbers first, then its official alerts, then the rest. `notes` are gaps in the sources and
@@ -75,13 +82,13 @@ export function dayLook(day,{alertsChecked=true,outlook=null}={},now=Date.now())
   if(!seen.has(text)){seen.add(text);alerts.push({text,alert:a.id});}
  }
  if(!alertsChecked)notes.push('Official alerts could not be checked.');
- if(snow?.value>=.1)row('Snow',depth(snow.value),peak(snow));
+ if(snow?.value>=.1)row('Snow',depth(snow.value),[peak(snow),alertSays(day,'snow')].filter(Boolean).join('. '));
  if(rain?.value>=.01){
   row('Rain',depth(rain.value),peak(rain));
   if(fresno&&fresno.name!==rain.name)more.push(`Fresno: ${depth(fresno.value)} of rain.`);
   if(snow?.value>=.1)more.push('Rain is the most at a place without new snow that day, because the forecast counts melted snow as rain.');
  }else row('Rain',rain?'None':'Not available',rain?null:'for the whole day');
- if(gust)row('Gusts',`${Math.round(gust.value)} mph`,`${gust.name}, ${span(gust)}${day.alerts.some(a=>/\bwind\b/i.test(a.name))?'. The wind alert may expect more':''}`);
+ if(gust)row('Gusts',`${Math.round(gust.value)} mph`,`${gust.name}, ${span(gust)}${alertSays(day,'gust')?`. ${alertSays(day,'gust')}`:day.alerts.some(a=>/\bwind\b/i.test(a.name))?'. The wind alert may expect more':''}`);
  if(day.flood)row('Flash flood',day.flood.level,`${day.flood.chance} somewhere in the county`);
  else if(outlook?.missing&&day.start<now+5*24*HOUR)notes.push('Flash flood outlook could not be fully checked.');
  if(thunder?.value>=10)row('Thunder',`${Math.round(thunder.value)}% chance`,thunder.name);

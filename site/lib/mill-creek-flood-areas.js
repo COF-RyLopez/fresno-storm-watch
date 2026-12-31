@@ -77,7 +77,7 @@ export function millCreekForecastNote(areas, gauge, now = Date.now()) {
 /** Sentences for the key, most important first. @param {any} areas @param {number|null} cfs @param {any} gauge @param {number} [now] */
 export function millCreekNotes(areas, cfs, gauge, now = Date.now()) {
   const size = areas.sizes.find(s => s.cfs === cfs), first = areas.sizes[0], last = areas.sizes.at(-1);
-  const buildings = n => `about ${n} building${n === 1 ? '' : 's'}`;
+  const buildings = n => (n ? `about ${n} building${n === 1 ? '' : 's'}` : 'no buildings');
   return [
     'Trial estimate from a computer model. Not a forecast, an evacuation map or current flooding.',
     size ? `At ${flow(size.cfs)}: about ${size.acres} acres, with ${buildings(size.buildings)} mostly inside. ${CONTEXT[size.cfs] ?? ''}`.trim()

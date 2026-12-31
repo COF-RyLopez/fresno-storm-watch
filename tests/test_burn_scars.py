@@ -73,6 +73,19 @@ class BurnScarTests(unittest.TestCase):
             for when, where in ((NOW + timedelta(hours=9), folder), (NOW, folder / "missing")):
                 self.assertIsNone(burn.add_radar({"scars": [{}]}, scars, when, where)["scars"][0]["radar"])
 
+    def test_wet_ground_is_added_only_when_current_and_complete(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "latest.json"
+            day = {"start": "2026-12-30T12:00:00Z", "end": "2026-12-31T12:00:00Z", "rain": 1.9, "share": 1.0}
+            scar = lambda **changes: path.write_text(json.dumps({"burnScars": [{"id": "a", "issued": "2026-12-30T00:00:00Z", "days": [day]} | changes]}))
+            run = lambda: burn.add_wet_ground({"scars": [{"id": "a"}]}, NOW, path)["scars"][0]["wetGround"]
+            self.assertIsNone(run())
+            scar()
+            self.assertEqual(run()["days"], [day])
+            for wrong in ({"issued": "2026-12-28T00:00:00Z"}, {"days": []}, {"id": "b"}):
+                scar(**wrong)
+                self.assertIsNone(run())
+
 
 if __name__ == "__main__":
     unittest.main()

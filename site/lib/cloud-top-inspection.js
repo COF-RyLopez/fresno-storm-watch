@@ -1,5 +1,6 @@
 import {cloudTopHeightBand} from './cloud-top-style.js';
 import {createMapPreview} from './map-preview.js';
+import {createWeatherHover} from './weather-readout.js';
 const observedTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 
 /** An approximate altitude on the triangulated NOAA retrieval, never a cloud-base/AGL reading. */
@@ -14,10 +15,11 @@ export function installCloudTopInspection({map,Popup,recordAt,onSelect,getSurfac
  const hover=new Popup({className:'watch-feature-hover',closeButton:false,closeOnClick:false,focusAfterOpen:false,offset:12});
  const cloud=new Popup({className:'watch-cloud-readout',maxWidth:'min(340px, calc(100vw - 32px))',closeButton:true,closeOnClick:false,focusAfterOpen:false,offset:12});
  const canvas=map.getCanvas();let scheduled=null;
- const preview=onInspect?createMapPreview(map):null;
+ const preview=onInspect?createMapPreview(map):null,weather=preview&&createWeatherHover(preview);
+ const words=record=>record?.readout||record?.hoverText||record?.name||'';
  function clear(){
   if(scheduled!==null)cancelAnimationFrame(scheduled);
-  scheduled=null;hover.remove();cloud.remove();preview?.remove();canvas.style.cursor='';
+  scheduled=null;weather?.hide();hover.remove();cloud.remove();preview?.remove();canvas.style.cursor='';
  }
  function cloudAt(event){
   const surface=getSurface(),stamp=getMetadata()?.observedAt;
@@ -39,29 +41,45 @@ export function installCloudTopInspection({map,Popup,recordAt,onSelect,getSurfac
   if(!cloud.isOpen())cloud.addTo(map);
   canvas.style.cursor='pointer';
  }
+ let over=null; // the last place the cursor rested, so a reading comes once its layer has loaded or the map stops moving under it
  const move=event=>{
+  over=event;
   if(!matchMedia('(hover: hover)').matches||map.isMoving())return;
   if(scheduled!==null)cancelAnimationFrame(scheduled);
   scheduled=requestAnimationFrame(()=>{
    scheduled=null;
    const record=recordAt(event.point);
-   if(record?.name){cloud.remove();canvas.style.cursor='pointer';if(preview)preview.show(record.readout||record.hoverText||record.name,event.point);else{hover.setText(record.hoverText||record.name).setLngLat(event.lngLat);if(!hover.isOpen())hover.addTo(map);}return;}
-   const text=cloudAt(event);if(text)showCloud(text,event);else clear();
+   // An open alert or area covers the ground, so there the weather comes first and its name last.
+   const ground=weather?.on&&(!record?.name||record.backdrop),text=!record?.name&&cloudAt(event);
+   if(ground&&!text){hover.remove();cloud.remove();canvas.style.cursor=record?.name?'pointer':'';void weather.show(event.point,event.lngLat.lng,event.lngLat.lat,record?.name??'');return;}
+   weather?.hide();
+   if(record?.name){cloud.remove();canvas.style.cursor='pointer';if(preview)preview.show(words(record),event.point);else{hover.setText(record.hoverText||record.name).setLngLat(event.lngLat);if(!hover.isOpen())hover.addTo(map);}return;}
+   if(text)showCloud(text,event);else clear();
   });
  };
  const click=event=>{
   clear();const record=recordAt(event.point);
   if(record?.readout){if(onInspect)onInspect(record);else showCloud(record.readout,event);return;}
   if(record){onSelect(record);return;}
-  const text=cloudAt(event);if(text){if(onInspect)onInspect({name:'GOES cloud top',readout:text});else showCloud(text,event);}
+  const text=cloudAt(event);if(text){if(onInspect)onInspect({name:'GOES cloud top',readout:text});else showCloud(text,event);return;}
+  // A finger has no cursor: a tap on open ground gives the same reading.
+  if(weather?.on)void weather.show(event.point,event.lngLat.lng,event.lngLat.lat);
  };
  const moving=()=>{getSurface()?.invalidatePick?.();clear();};
+ const settled=()=>{if(over&&weather?.on)move({point:over.point,lngLat:map.unproject(over.point)});};
  const leave=event=>{
+  over=null;
+  if(weather?.on&&!matchMedia('(hover: hover)').matches)return; // a phone says the cursor left right after each tap
   if(cloud.isOpen()&&event?.originalEvent?.relatedTarget?.closest?.('.watch-cloud-readout')){hover.remove();return;}
   clear();
  };
  const key=event=>{if(event.key==='Escape')clear();};
- map.on('mousemove',move);map.on('mouseout',leave);map.on('movestart',moving);map.on('click',click);
+ map.on('mousemove',move);map.on('mouseout',leave);map.on('movestart',moving);map.on('moveend',settled);map.on('click',click);
  canvas.addEventListener('keydown',key);
- return {clear,destroy(){clear();preview?.destroy();map.off('mousemove',move);map.off('mouseout',leave);map.off('movestart',moving);map.off('click',click);canvas.removeEventListener('keydown',key);}};
+ return {
+  /** The map's records changed: drop the old words, and read again under a resting cursor. */
+  clear(){clear();settled();},
+  /** The open weather layer's reader (weather-readout.js), or null. */
+  weather(read,onReading){weather?.set(read,onReading);settled();},
+  destroy(){clear();preview?.destroy();map.off('mousemove',move);map.off('mouseout',leave);map.off('movestart',moving);map.off('moveend',settled);map.off('click',click);canvas.removeEventListener('keydown',key);}};
 }

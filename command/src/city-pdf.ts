@@ -115,9 +115,11 @@ export async function cityPdf(sheets: Sheet[], pictures: Picture[][] | null = nu
     }
     y -= 1;
     const top = y + 8, words = "See the latest: " + sheet.link;
-    say(words, LEFT, y, 8.5, bold, blue);
+    // A burn scar's address is long: shrink it to the page, because a printed link that is cut off cannot be typed.
+    const linkSize = Math.min(8.5, (RIGHT - LEFT) / bold.widthOfTextAtSize(words, 1));
+    say(words, LEFT, y, linkSize, bold, blue);
     if (page) page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
-      Rect: [LEFT, y - 3, LEFT + bold.widthOfTextAtSize(words, 8.5), top], A: { Type: "Action", S: "URI", URI: PDFString.of(sheet.link) } })));
+      Rect: [LEFT, y - 3, LEFT + bold.widthOfTextAtSize(words, linkSize), top], A: { Type: "Action", S: "URI", URI: PDFString.of(sheet.link) } })));
     y -= 11.5;
     for (const line of sheet.closing) block(line, LEFT, 8.5, RIGHT - LEFT, body, quiet, 10.5);
     return y + 10.5;

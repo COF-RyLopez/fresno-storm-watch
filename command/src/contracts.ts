@@ -30,6 +30,10 @@ export interface Concern {
   revision?: string;
   alertTiming?: { start: number | null; end: number | null };
   alertZones?: string[];
+  /** The NWS event number that stays the same when an alert is sent again. */
+  alertEvent?: { vtec: string[]; issued: number | null; update: boolean };
+  /** The alert's shape was drawn by NWS for this alert, not taken from its forecast zones. */
+  ownOutline?: boolean;
   alertArea?: string;
   /** The whole NWS message, as sent. */
   alertText?: string;
@@ -53,6 +57,9 @@ export interface Concern {
   cityIds?: string[];
   /** A city facing something the others do not. */
   affected?: boolean;
+  /** A Waze report that no public record matches (site/lib/unheard-model.js). */
+  report?: { kind: string; ask: string; left: boolean; members: string[]; headline: string; rows: Array<{ label: string; value: string; note?: string; hot?: boolean }>;
+    say: { what: string; where: string; when: string; source: string }; sayAsk: string };
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;
   powerRow?: any;
@@ -98,6 +105,10 @@ export interface FeedState {
   cities?: any;
   cityPosts?: any;
   burnRain?: any;
+  /** Set when Waze reports were last compared with other records too long ago. */
+  reportsOld?: { since: number | null } | null;
+  /** The last few days of forecasts (scripts/build-forecast-history.mjs), to tell what changed. */
+  forecastHistory?: any;
 }
 
 export interface ForecastReviewItem { label: string; value: string; sources?: string; nws?: number[]; model?: number[]; source?: string }

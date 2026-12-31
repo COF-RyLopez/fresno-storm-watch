@@ -21,7 +21,7 @@ test('a close-up holds every place given and is never tighter than about 40 mile
 });
 test('a level chart puts whole steps on its lines and names the stage and the high',()=>{
  const {ctx,words}=paper(),line=drawLevel(ctx,{width:700,height:200,title:'Creek level',units:'ft',stage:{label:'Action stage',value:5},
-  observed:[{time:now-2*HOUR,value:2.6},{time:now-HOUR,value:2.6}],forecast:[{time:now+HOUR,value:3},{time:now+51*HOUR,value:7.4}]});
+  observed:[{time:now-2*HOUR,value:2.6},{time:now-HOUR,value:2.6}],forecast:[{time:now+HOUR,value:3},{time:now+51*HOUR,value:7.4}]},now);
  assert.equal(line,'Creek level. Now 2.6 ft. Forecast high 7.4 ft, Fri 10 AM. Action stage 5.0 ft.');
  assert.ok(['4','6'].every(t=>words.includes(t)),words.join());assert.ok(words.includes('Action stage, 5.0 ft'));
  assert.match(drawLevel(paper().ctx,{width:700,height:200,title:'Creek level',units:'ft',stage:null,observed:[],forecast:[]}),/No current readings/);

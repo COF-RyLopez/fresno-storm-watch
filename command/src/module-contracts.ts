@@ -62,6 +62,7 @@ export interface ForecastPlayback {
 export interface Modules {
   "alert-list": typeof import("../../site/lib/alert-list.js");
   "auth": typeof import("../../site/lib/auth.js");
+  "say-it": typeof import("../../site/lib/say-it.js");
   "command-assets": typeof import("../../site/lib/command-assets.js");
   "command-data": typeof import("../../site/lib/command-data.js");
   "command-gust": typeof import("../../site/lib/command-gust.js");
@@ -80,6 +81,7 @@ export interface Modules {
   "city-sheet": typeof import("../../site/lib/city-sheet.js");
   "agency-sheet": typeof import("../../site/lib/agency-sheet.js");
   "creek-map": typeof import("../../site/lib/creek-map.js");
+  "report-icon": typeof import("../../site/lib/report-icon.js");
   "watch-areas": typeof import("../../site/lib/watch-areas.js");
   "report-picture": typeof import("../../site/lib/report-picture.js");
   "agency-report": typeof import("../../site/lib/agency-report.js");
@@ -89,6 +91,8 @@ export interface Modules {
   "day-cards": typeof import("../../site/lib/day-cards.js");
   "eoc-model": typeof import("../../site/lib/eoc-model.js");
   "gfs-wide": typeof import("../../site/lib/gfs-wide.js");
+  "focus-card": typeof import("../../site/lib/focus-card.js");
+  "forecast-changes": typeof import("../../site/lib/forecast-changes.js");
   "forecast-timeline": typeof import("../../site/lib/forecast-timeline.js");
   "mill-creek-flood-areas": typeof import("../../site/lib/mill-creek-flood-areas.js");
   "satellite-water": typeof import("../../site/lib/satellite-water.js");
@@ -98,7 +102,10 @@ export interface Modules {
   "storm-peak": typeof import("../../site/lib/storm-peak.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
+  "week-two": typeof import("../../site/lib/week-two.js");
+  "weather-readout": typeof import("../../site/lib/weather-readout.js");
   "weather-field": typeof import("../../site/lib/weather-field.js");
+  "who-affected": typeof import("../../site/lib/who-affected.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");
   "watch-forecast-cloud-ui": typeof import("../../site/lib/watch-forecast-cloud-ui.js");
   "watch-terrain-map": typeof import("../../site/lib/watch-terrain-map.js");

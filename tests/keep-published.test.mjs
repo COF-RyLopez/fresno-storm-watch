@@ -38,7 +38,8 @@ test('no collection step can stop the deploy, and each says what to do when it f
   const at=text=>{const i=verify.indexOf(text);assert.ok(i>0,text);return i;};
   const [first,second]=[...verify.matchAll(/run: node scripts\/keep-published\.mjs( map-pilot)?$/gm)];
   assert.ok(!first[1]&&second[1]);
-  for(const id of ids.filter(id=>!['map-pilot','weather-replay'].includes(id)))assert.ok(at(`id: ${id}\n`)<first.index,id);
+  for(const id of ids.filter(id=>!['map-pilot','weather-replay','scar-estimate'].includes(id)))assert.ok(at(`id: ${id}\n`)<first.index,id);
+  assert.ok(first.index<at('id: scar-estimate\n'),'the estimate reads the burn scar feed, so that is put back first');
   assert.ok(first.index<at('id: map-pilot\n')&&at('id: map-pilot\n')<second.index&&second.index<at('id: weather-replay\n')&&second.index<at('Upload public site only'));
 });
 
@@ -70,4 +71,10 @@ test('nothing is written when the published set is incomplete, altered, unsafe o
     const {from,names}=await run(id,files);
     assert.match(String(from),reason);assert.deepEqual(names,[]);
   }
+});
+
+test('forecast clouds are put back with both the county copy and the coarser one around it',async()=>{
+  const index={frames:[{file:'a.gz',sha256:sha('near'),wide:{file:'a-wide.gz',sha256:sha('far')}},{file:'b.gz',sha256:sha('old')}]};
+  const files={'hrrr-clouds/latest.json':JSON.stringify(index),'hrrr-clouds/a.gz':'near','hrrr-clouds/a-wide.gz':'far','hrrr-clouds/b.gz':'old'};
+  assert.deepEqual((await run('hrrr-clouds',files)).names,['a-wide.gz','a.gz','b.gz','latest.json']);
 });

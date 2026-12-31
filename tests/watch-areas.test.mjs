@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {areaLayer,loadWaterContacts,validateWaterContacts,watchAreas,whoToCall} from '../site/lib/watch-areas.js';
+import {alertsFor,areaLayer,areaShape,loadWaterContacts,validateWaterContacts,watchAreas,whoToCall} from '../site/lib/watch-areas.js';
+import {advisoryMatches} from '../site/lib/command-model.js';
 import {gaugeDisplay} from '../site/lib/command-gauge.js';
 
 const read=async name=>JSON.parse(await readFile(new URL('../site/data/'+name,import.meta.url)));
@@ -78,4 +79,34 @@ test('the gauge display carries when each stage is first reached, in the units o
  const g={categories:{},stageUnits:'ft',observed:series([{time:now,value:2}]),forecast:{...series([{time:friday,value:8}]),issued:now}};
  const a={observed:{time:now,value:2},current:true,forecastUsable:true,future:g.forecast.points,crossings:[{level:'action',value:5,units:'ft',time:friday},{level:'action',value:500,units:'cfs',time:friday}],gaps:[]};
  assert.deepEqual(gaugeDisplay(g,a,{id:'X',name:'X'},now).crossings,[{level:'action',value:5,time:friday}]);
+});
+const box=([x,y],d=.01)=>({type:'Polygon',coordinates:[[[x-d,y-d],[x+d,y-d],[x+d,y+d],[x-d,y+d],[x-d,y-d]]]});
+const warn=(geometry,over={})=>({id:'nws:1',kind:'alert',name:'Flash Flood Warning',alertTiming:{start:null,end:now+HOUR},features:geometry?[{geometry}]:[],...over});
+/** The corner of a shape farthest from a point, so a small box there crosses its edge and misses the point. */
+const farCorner=(g,[x,y])=>(g.type==='Polygon'?[g.coordinates]:g.coordinates).flatMap(p=>p[0]).reduce((a,b)=>Math.hypot(b[0]-x,b[1]-y)>Math.hypot(a[0]-x,a[1]-y)?b:a);
+const ids=rows=>rows.map(r=>[r.id,r.reaches]);
+test('a warning that crosses the edge of an area but misses its point still counts',()=>{
+ const [area]=areas([gauge('LGCC1','los-gatos',display())]),shape=areaShape(area,shapes),edge=warn(box(farCorner(shape,area.point))),place=[{name:'Los Gatos Creek',at:area.point,shape}];
+ assert.equal(advisoryMatches(edge,{geometry:{type:'Point',coordinates:area.point}}),false,'the point alone misses it');
+ const [found]=alertsFor([edge],place,now);assert.deepEqual(found.reaches,['Los Gatos Creek']);assert.equal(found.note,'Its mapped area reaches Los Gatos Creek.');
+ assert.equal(alertsFor([warn(box([-120.625,36.27],.001))],place,now)[0].reaches.length,1,'wholly inside, touching no edge');
+ const away=warn(box([-118.8,37.1])),over=warn(box(area.point),{alertTiming:{end:now}}),wind=warn(box(area.point),{name:'Wind Advisory'});
+ assert.deepEqual(alertsFor([away,over,wind],place,now),[]);
+ assert.equal(alertsFor([warn(box(area.point),{name:'Debris Flow Warning'})],place,now).length,1);
+ const watch=over=>alertsFor([warn(box(area.point),{alertZones:['CAZ304'],...over})],place,now)[0].note;
+ assert.equal(watch({ownOutline:false}),'Approximate, by forecast zone.');assert.match(watch({ownOutline:true}),/^Its mapped area/);
+});
+test('an alert or a place without a usable shape is named, not dropped',()=>{
+ const [area]=areas([gauge('LGCC1','los-gatos',display())]),shape=areaShape(area,shapes),place={name:'Los Gatos Creek',at:area.point,shape};
+ const bare=warn(null),broken=warn({type:'Polygon',coordinates:[[[0,0]]]},{id:'nws:2'}),away=warn(box([-118.8,37.1])),here=warn(box(area.point));
+ const rows=alertsFor([bare,broken],[place],now);assert.deepEqual(ids(rows),[['nws:1',[]],['nws:2',[]]]);assert.match(rows[0].note,/could not tell if it covers Los Gatos Creek/);
+ assert.equal(areaShape(area,null),null);assert.equal(areaShape({outline:null},shapes),null);
+ assert.deepEqual(ids(alertsFor([away],[place,{name:'Huron',shape:null}],now)),[['nws:1',[]]]);
+ assert.deepEqual(alertsFor([away],[place,{name:'I-5',at:[-120.2,36.2]}],now),[],'a crossing is a point and misses nothing');
+ assert.deepEqual(ids(alertsFor([here],[{...place,shape:null}],now)),[['nws:1',['Los Gatos Creek']]],'the point alone can still say yes');
+});
+test('a report to a city counts an alert over any part of the city',async()=>{
+ const {cities}=await read('command-context.json'),at=[-120.3602,36.1397],shape=cities.features.find(f=>f.properties.id==='city:0614274').geometry,edge=warn(box(farCorner(shape,at),.0005));
+ assert.equal(advisoryMatches(edge,{geometry:{type:'Point',coordinates:at}}),false);
+ assert.deepEqual(alertsFor([edge],[{name:'Creek',at:[-120.47,36.21]},{name:'Coalinga',at},{name:'Coalinga',shape}],now)[0].reaches,['Coalinga']);
 });

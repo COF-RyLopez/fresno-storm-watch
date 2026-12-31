@@ -11,7 +11,7 @@ const HOUR=3600000;
 const HOUR_MS=1400,FADE=HOUR_MS-40;
 
 /** @param {any} options `describe` puts the hour's sky in words, so an empty map reads as clear and not as broken. */
-export function installForecastClouds({session,info,items,source,visible,describe=(_sky)=>''}){
+export function installForecastClouds({session,info,items,source,visible,describe=(_sky)=>'',reading=(_hour)=>{}}){
  const controls=document.createElement('div');controls.className='watershed-player-controls';controls.hidden=true;
  const play=document.createElement('calcite-button');play.scale='s';
  const windButton=document.createElement('calcite-button');
@@ -55,7 +55,7 @@ export function installForecastClouds({session,info,items,source,visible,describ
  function clearWeather(){
   session.forecastClouds(null);
   session.forecastWind(null);
-  catalog=displayed=volume=null;
+  catalog=displayed=volume=null;reading(null);
  }
  function stopRequests(){
   request?.abort();request=null;loading=false;
@@ -63,12 +63,14 @@ export function installForecastClouds({session,info,items,source,visible,describ
  }
  function renderFailure(){
   if(!active)return;
-  gpuFailed=true;displayed=volume=null;stopRequests();
+  gpuFailed=true;displayed=volume=null;reading(null);stopRequests();
   session.forecastWind(null);
   info.textContent='Forecast clouds cannot render on this device';
  }
- function load(run,frame){
-  return cache.get(frame.sha256,signal=>loadForecastCloudHour(run,frame,signal));
+ async function load(run,frame){
+  const hour=await cache.get(frame.sha256,signal=>loadForecastCloudHour(run,frame,signal,{around:!!session.cloudsAround?.()}));
+  await session.prepareClouds?.(hour);
+  return hour;
  }
  function warm(index){
   for(const frame of catalog.frames.slice(index+1,index+3))void load(catalog,frame).catch(()=>{});
@@ -90,12 +92,12 @@ export function installForecastClouds({session,info,items,source,visible,describ
    const onTransitionEnd=()=>{if(active&&displayed===frame&&(!player.playing||frame.lead===nextCatalog.frames.length))info.textContent=label(frame);};
    try{session.forecastClouds(next,renderFailure,{durationMs:fade,onTransitionEnd});}
    catch{session.forecastClouds(null);renderFailure();return false;}
-   catalog=nextCatalog;displayed=frame;volume=next;
+   catalog=nextCatalog;displayed=frame;volume=next;reading({volume:next,valid:frame.valid});
    drawWind(fade);
    info.textContent=fade?`Forecast clouds · ${short.format(previous.valid)} → ${short.format(frame.valid)}`:label(frame);
    warm(index);
    items.replaceChildren(
-    document.createTextNode(`Showing ${time.format(frame.valid)}. HRRR run ${time.format(catalog.run)}. Cloud, rain and snow come from the model's own levels, finest near the ground. Blue-gray shafts are modeled rain and pale ones snow, down to the ground. Brightness, opacity and fine wisps are illustrative. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
+    document.createTextNode(`Showing ${time.format(frame.valid)}. HRRR run ${time.format(catalog.run)}. Cloud, rain and snow come from the model's own levels, finest near the ground. Blue-gray shafts are modeled rain and pale blue ones snow, down to the ground. Brightness, opacity and fine wisps are illustrative. On the 3D map the light is the sun or a dim moonlight for that hour, thick cloud shades the ground and grays the sky, ground is darker where rain is forecast that hour, and falling rain and snow are sped up. Clouds beyond the county are the same forecast in coarser cells of about 12 km. Wind trails show forecast direction at 10 meters above ground. Trail movement uses an illustrative speed. Trails and clouds share the forecast hour. Use rainfall forecasts for accumulation.`),
     document.createElement('br'),source('NOAA HRRR source fields','https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z.wrfnatf02.grib2.shtml')
    );
    return true;

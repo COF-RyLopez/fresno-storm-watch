@@ -30,7 +30,7 @@ test('a city stands out only for what the others do not share',()=>{
 });
 test('two alerts of one name that together cover every city are still countywide',()=>{
  const o=cityOutlook({alerts:[alert('Flood Watch',all.slice(0,3),{id:'a'}),alert('Flood Watch',all.slice(3),{id:'b'})],features:[]},now);
- assert.ok(o.cities.every(c=>!c.reasons.length&&c.shared.length===1));
+ assert.ok(o.cities.every(c=>!c.reasons.length&&c.shared.length));
 });
 test('a creek below its published level, or with none, does not mark a city',()=>{
  assert.deepEqual(byName(cityOutlook({alerts:[],features:[gauge(4.9)]},now),'Coalinga').reasons,[]);
@@ -43,7 +43,7 @@ test('an old gauge reading is never the current level',()=>{
  assert.equal(o.creeks[0].now,null);assert.doesNotMatch(cityBriefing(o,null,now),/2\.6/);
 });
 test('an alert with neither zone nor outline is said, not dropped; a mountain zone alert is not a city alert',()=>{
- const o=byName(cityOutlook({alerts:[alert('Flash Flood Warning',[]),alert('Blizzard Warning',['CAZ323'])],features:[]},now),'Reedley');
+ const o=byName(cityOutlook({alerts:[alert('Flash Flood Warning',[]),alert('Blizzard Warning',['CAZ327'])],features:[]},now),'Reedley');
  assert.deepEqual(o.unplaced.map(a=>a.name),['Flash Flood Warning']);assert.equal(o.covers.length,0);
  const text=cityBriefing(o,null,now);assert.match(text,/check whether it includes Reedley/);assert.doesNotMatch(text,/No NWS alert covers|Blizzard/);
 });
@@ -109,4 +109,56 @@ test('an empty alert page says nothing posted, never all clear; unread cities sa
  assert.equal(cityPostRows(c('Kerman'),snap,now)[0].value,'Nothing posted');
  assert.match(cityPostRows(c('Reedley'),snap,now)[0].note,/does not read/);assert.equal(cityPostRows(c('Kerman'),null,now)[0].note,'Not checked yet');
  snap.cities[0].posts=[{title:'x',url:'https://evil.example/',time:null}];assert.throws(()=>validateCityPosts(snap,now));
+});
+
+// Ryan's report, 2026-12-30: a warning over the edge of Fresno that misses its forecast point was left out, and the briefing said no alert covered the city.
+const cities=context.cities,box=(w,s,e,n)=>[[w,s],[e,s],[e,n],[w,n],[w,s]];
+const warning=(rings,extra={})=>alert('Flash Flood Warning',['CAC019'],{ownOutline:true,features:[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:rings}}],...extra});
+const outlookFor=alerts=>cityOutlook({alerts,features:[],outlines:cities},now);
+const edge=warning([box(-119.95,36.68,-119.91,36.72)]);
+test('a warning over the edge of Fresno that misses its forecast point reaches the panel, the affected list and the copied text',()=>{
+ const fresno=CITIES.find(c=>c.name==='Fresno');assert.ok(!(fresno.at[0]<-119.91&&fresno.at[1]<36.72));
+ const all=outlookFor([edge]),o=byName(all,'Fresno');
+ assert.deepEqual(o.covers,[edge]);assert.deepEqual(o.reasons,['Flash Flood Warning']);
+ assert.match(cityRows(o,null,now).find(r=>r.value==='Flash Flood Warning').note,/Its mapped area covers part of Fresno$/);
+ assert.deepEqual(citiesFor(edge,all).map(c=>c.name),['Fresno']);
+ const text=cityBriefing(o,null,now);assert.match(text,/Flash Flood Warning: .*covers part of Fresno\./);assert.doesNotMatch(text,/No NWS alert/);
+ const [list,...rows]=cityConcerns(all,cities);assert.equal(list.cityIds[0],fresno.id);assert.match(rows.find(r=>r.id===fresno.id).change,/Flash Flood Warning/);
+ assert.match(cityBriefing(byName(all,'Clovis'),null,now),/No NWS alert covers/);
+});
+test('a warning inside a city, around it, or in one of several shapes all count',()=>{
+ const inside=outlookFor([warning([box(-119.80,36.75,-119.79,36.76)])]);assert.equal(byName(inside,'Fresno').coverage['nws:Flash Flood Warning'].part,'part');
+ const round=outlookFor([warning([box(-120.2,36.4,-119.2,37.1)])]);assert.equal(byName(round,'Fresno').coverage['nws:Flash Flood Warning'].part,'all');
+ const two=warning([box(-121,36,-120.9,36.1)]);two.features.push(edge.features[0]);assert.deepEqual(citiesFor(two,outlookFor([two])).map(c=>c.name),['Fresno']);
+});
+test('a storm alert that also names forecast zones goes by its own shape when NWS drew one, and by zones when it did not',()=>{
+ const drawn={...edge,name:'Special Weather Statement',alertZones:['CAZ306','CAZ307']};
+ assert.deepEqual(citiesFor(drawn,outlookFor([drawn])).map(c=>c.name),['Fresno']);
+ const sent={...drawn,ownOutline:false},o=outlookFor([sent]);assert.ok(citiesFor(sent,o).some(c=>c.name==='Clovis'));
+ assert.match(cityBriefing(byName(o,'Clovis'),null,now),/Approximate, by forecast zone\./);
+});
+test('a zone alert reaches a city through any zone that holds a piece of it, and says so',()=>{
+ const o=outlookFor([alert('Wind Advisory',['CAZ306','CAZ302'])]),fresno=byName(o,'Fresno');
+ assert.deepEqual(fresno.reasons,['Wind Advisory']);assert.match(cityBriefing(fresno,null,now),/Approximate, by forecast zone: a small part of Fresno\./);
+ const only=byName(outlookFor([alert('Wind Advisory',['CAZ302'])]),'Fresno');
+ assert.deepEqual(only.reasons,[]);assert.match(cityBriefing(only,null,now),/only the edge of Fresno/);assert.doesNotMatch(cityBriefing(only,null,now),/No NWS alert/);
+ assert.match(cityConcerns(outlookFor([alert('Wind Advisory',['CAZ302'])]),cities).find(c=>c.name==='Fresno').change,/at the edge only/);
+});
+test('the zone pieces match the city and NWS zone maps',async()=>{
+ const {default:clip}=await import('polygon-clipping'),{zones}=JSON.parse(await readFile(new URL('../site/data/nws-zones.json',import.meta.url),'utf8'));
+ const parts=g=>g.type==='Polygon'?[g.coordinates]:g.coordinates,size=m=>Math.abs(m.flat(1).reduce((s,r)=>{for(let i=1;i<r.length;i++)s+=(r[i-1][0]*r[i][1]-r[i][0]*r[i-1][1])/2;return s;},0));
+ for(const c of CITIES){
+  const land=parts(cities.features.find(f=>f.properties.id===c.id).geometry),found={};
+  for(const [id,z] of Object.entries(zones)){const share=size(clip.intersection(land,parts(z.geometry)))/size(land);if(share>.0005&&id!==c.zone)found[id]=share;}
+  assert.deepEqual(Object.keys(found).sort(),Object.keys(c.also).sort(),c.name);
+  for(const [id,share] of Object.entries(found))assert.ok(Math.abs(share-c.also[id])<.002,`${c.name} ${id} ${share}`);
+ }
+});
+test('an alert that cannot be placed is named and never read as none',()=>{
+ const broken=warning([[[-119.9,36.7],[-119.9,36.7],[-119.9,36.7],[-119.9,36.7]]]);
+ const early=cityOutlook({alerts:[warning([box(-119.95,36.68,-119.91,36.72)])],features:[]},now),renumbered=outlookFor([alert('Flood Warning',['CAZ999'])]);
+ for(const o of [outlookFor([broken]),early,renumbered]){
+  const fresno=byName(o,'Fresno');assert.equal(fresno.unplaced.length,1);assert.doesNotMatch(cityBriefing(fresno,null,now),/No NWS alert/);
+  assert.match(cityConcerns(o,cities)[0].change,/Area not known yet/);
+ }
 });

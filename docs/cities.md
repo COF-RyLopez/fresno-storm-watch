@@ -11,7 +11,11 @@ A city stands out (orange, first in the list) only for something the other citie
 ## Where the numbers come from (`site/lib/city-model.js`)
 
 - Rain and gusts: the NWS forecast grid cell at the city center, through the last alert's end, or 72 hours. The cell loads when the city is opened. A total with a missing period is not shown.
-- Alerts: matched by the city's forecast zone, else by the alert's own outline. An alert with neither is named as not mapped yet.
+- Alerts (`cityAlerts`): **never matched by one point.** The city center is only for rain and wind.
+  - An alert with its own shape, such as a flash flood warning, is tested against the city's real outline. Any overlap counts, and the city says "covers part of" or "covers".
+  - An alert sent for forecast zones reaches a city through every zone that holds a piece of it (`zone` and `also`), and is always called approximate. When that piece is under 1% of the city it is named as "only the edge" and does not make the city stand out.
+  - An alert with no usable shape or known zone, or one that arrives before the city outlines, is named as not mapped yet. It is never dropped, and "No NWS alert covers the city" is never said beside it.
+  - The panel, the affected-cities list, the copied briefing and the PDF all read this one match. Ryan found the gap on 2026-12-30 with a made-up warning over the edge of Fresno; that is now a test.
 - Creeks: the forecast points listed for the city. Only Los Gatos Creek (LGCC1) publishes an action stage today. It also marks Huron, which is downstream, and the panel says the gauge is upstream.
 - Sandbags: active sites on the County list whose address is in the city.
 

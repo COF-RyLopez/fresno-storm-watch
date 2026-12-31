@@ -20,6 +20,12 @@ test('rain and pool rise leads with pool elevation rather than unrelated release
   assert.match(trigger.lines[0],/pool rose 0.3 ft/);
 });
 
+test('an old road record does not flag a care location',()=>{
+  const road=start=>({row:{key:'r',active:'yes',start},bounds:[-119.701,36.67,-119.701,36.73],feature:{geometry:{type:'MultiLineString',coordinates:[[[-119.701,36.67],[-119.701,36.73]]]}}});
+  const now=Date.parse('2026-12-31T15:00:00Z'),at=start=>careRoadTriggers({x:-119.7,y:36.7},[road(start)],now).length;
+  assert.equal(at(now-86400000),1);assert.equal(at(now-400*86400000),0);
+});
+
 test('only an actually nearby active-source road segment can trigger a care location', () => {
   const facility = {x:-119.7,y:36.7};
   const candidate = (key, x, active='yes') => ({

@@ -11,6 +11,13 @@ const ROAD_TYPES=['Road block','Road closure','Detour'];
 /** Exact source name only; an unnamed road or a road containing 'test' still needs status verification. */
 export const isRoadTestRecord=r=>/^test$/i.test(String(r.name||'').trim());
 export const roadInCurrentView=(r,now=Date.now())=>!isRoadTestRecord(r)&&r.active!=='no'&&(!r.end||r.end>now);
+const DAY=86400000;
+/** Our own choice: the County layer keeps records from past winters switched on, and none of those says whether the road is shut today. */
+export const ROAD_OLD_DAYS=90;
+/** The newest date a record carries that is not in the future. Null when it has none. */
+export const roadLastTouched=(r,now=Date.now())=>{const t=[r.start,r.sourceTime,r.edited].filter(v=>Number.isFinite(v)&&v<=now);return t.length?Math.max(...t):null;};
+/** True when nothing about the record is recent and it has no end date still to come. A record with no date at all is not called old. */
+export const roadIsOld=(r,now=Date.now())=>{const t=roadLastTouched(r,now);return t!==null&&now-t>ROAD_OLD_DAYS*DAY&&!(r.end>now)&&!(r.start>now);};
 export const roadConflictBacklog=(rows,now=Date.now())=>rows.filter(r=>!isRoadTestRecord(r)&&!roadInCurrentView(r,now)&&r.active==='yes'&&r.end&&r.end<=now);
 export function missingRoadRecords(previous,next,known=new Map(),now=Date.now()){
   const missing=new Map(known),keys=new Set(next.map(r=>r.key));

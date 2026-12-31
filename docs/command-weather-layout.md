@@ -13,6 +13,14 @@ Ryan: Command "is still really text heavy and it feels visually overwhelming", t
 - **Rain colours** run from dark blue to pale yellow (`frog-rain-3`); the six amount classes are unchanged. The publisher's thin outline between classes takes the lower class it touches; it used to show as a broken dark line.
 - **Cautions that left the strip** (coverage, GFS, wind lines) are in Weather details. The GFS note still shows in the wide view.
 
+## Header clock (2026-12-30)
+
+Ryan asked whether EOCs run a military-time clock, then said yes to one in the header.
+
+- **24-hour Fresno time with seconds, the zone and the date**, whatever time zone the device is set to. PST and PDT change by themselves. It reads the device's own clock, so a device set wrong shows the wrong time.
+- **No Zulu**, to keep the header calm. Forecast and alert times still use AM and PM; changing those is a separate choice.
+- **On an upright phone** it is a thin line under the header buttons, because that row is full. It hides with the header while one alert is open.
+
 ## One side panel at a time (2026-12-30)
 
 Ryan sent a 1200 px wide window with the list, a day and Details all open: "It's just gets overwhelming quickly", then chose this layout from two pictures. Where a later section says an open day covers the map's corner, this one is current.
@@ -55,6 +63,17 @@ Ryan: radar and other layers "might be clipping what is over the pacific ocean w
 - **The wide view's sea shading is always the lowest.** It could land on top of the weather when it loaded first, and dimmed storms offshore.
 - **Satellite clouds reach from west of Hawaii to the Rockies** (160 to 106 W). They used to stop about 125 miles off San Francisco. They stay off until asked for: Clouds, in Weather details, while radar is open.
 - **Still ends near the coast:** radar itself (the coast's radars do not see far out), and the 3D forecast clouds, which cover central California only.
+
+## The weather under the cursor (2026-12-31)
+
+Ryan asked for a hover on the weather layers, "another way of seeing what's in the legend, but as they cursor over the map".
+
+- **Point at the map** and a small box gives the open layer's value there, its colour, the forecast time and the source. The same colour is outlined in the key. On a phone, a tap on open ground does the same. It works on the standard map, the 3D map and the wide view.
+- **It reads what is drawn** (`site/lib/weather-readout.js`): the painted class for rain, snow, snowpack, ground and radar; the model cell for gusts; the column overhead for clouds. So it cannot disagree with the picture. In the wide view it names GFS where GFS is what shows.
+- **A clear spot is never called dry or zero.** It says that nothing is mapped, and what that can mean (under 0.01 in, no data, no radar coverage).
+- **It belongs to a published time**, like the numbers on places. While a forecast plays, a resting cursor answers again at each time.
+- **Places first.** A gauge, road, camera or named place keeps its own box. An open alert or area covers the ground, so there the weather comes first and its name last; a click still opens it.
+- **Creeks and Rivers** keep the boxes they had. The NWS backup for gusts has values at nine places only, so open ground gives none.
 
 ## Creeks (2026-12-29)
 
@@ -165,7 +184,8 @@ Ryan shared an NWS Hanford storm briefing that County OES passes on: "these are 
 - **Table:** 12 Fresno County places by six-hour block, for rain, snow, gusts, thunder and snow level. Values are the NWS Hanford grid cell at each place (`api.weather.gov/gridpoints`). Blocks are the forecast's own (00, 06, 12, 18 UTC). A missing value is a dash and withholds the total; it is never zero.
 - **Gusts** are the strongest in the block. NWS briefing tables show the block average, so the two will differ.
 - **Snow level** is the expected level. The last column counts only blocks with precipitation in the forecast.
-- **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC/CPC hazard areas for days 3 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
+- **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC hazard areas for days 3 to 7, CPC's for days 8 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
+- **Days 8 to 14** (`site/lib/week-two.js`) are read from CPC's own files, also shown in Key messages. NOAA's map service has the same outlook, but on 2026-12-31 its copy was two days old and missed the flooding area over the county, and it leaves out the risk level. Each line is the highest level touching the county and which of the 12 places it covers. CPC posts Monday to Friday, so a file is good for 5 days, and its posting time is shown. A file that is missing, older or changed is listed as not checked.
 - **Not covered:** best and worst case snow levels, chance of 47 mph gusts, and the briefing's 2 and 6 inch snow chances (WPC publishes 4, 8 and 12).
 
 ## Storm on the opening screen (2026-12-27)
@@ -191,3 +211,26 @@ Ryan asked for "cards that kind of read like ... a weather app for each day", wh
 - **An open day is never a dead end:** All days goes back, and the previous and next days have their own buttons. On a phone the open day is one step in the browser's history, so the phone's own Back closes it too, and Back from one of its alerts returns to it.
 - **Check phones at about 395×667, not only 390×844:** a phone browser's own bars take the rest. At that height the map tools sit in a row and the storm headline steps aside while a forecast is open.
 - A place without the whole day's forecast is left out of that day; when none has it, the card says the amount is not available.
+
+## One alert at a time (2026-12-30)
+
+Ryan, after an alert email landed on the crowded county map: "the views and intent and as simple of alerts as possible without cluttering the map, but driving the focus to what we're calling out". Ryan chose this from a mockup.
+
+- **What opens this way**: every NWS alert and every area to watch, from a tap, the list or a link. Other places keep their panel.
+- **The map** (`spotlight` in `site/lib/watch-terrain-map.js`): looks straight down, frames the place in the room its card leaves, darkens everything outside its outline and hides gauges, dams, other areas and weather. Zones that touch are joined first (`command/src/spotlight-shape.ts`), because cutting them out one by one tears the dark part open.
+- **The card** (`site/lib/focus-card.js`, `command/src/focus-view.ts`): name, whose words they are (Our estimate, NWS forecast, NWS warning), when, and what is in the way. On a burn scar the days are the NWS rating for all hazards in the region, and the card says so; our own estimate by day is under More.
+- **Never hidden behind a button**: a missing or approximate outline, a rating that could not be read, rain that could not be checked.
+- **Weather**: an alert's forecast opens from its card, inside the lit outline. The county map's layer waits meanwhile and comes back at the same time.
+- **Ways out**: Whole county, Next, and the browser's own Back. More opens Details; closing it returns to the card. When an alert ends while it is open, Command says so and shows the county.
+- **On a phone** the map and card take the whole screen. The 3D map gets the card but not the dark surroundings.
+- **What changed** since the last look is one orange bar in the headline, a mark on the place's name and old and new numbers on its card: [forecast-changes.md](forecast-changes.md).
+
+## Nothing that reads milder than it is (2026-12-31)
+
+Ryan asked how well Command answers each EOC position at a glance, then agreed to fix five things that could mislead someone who only glances.
+
+- **The NWS risk rating is in the headline** when Hanford rates today or the next two days Major or Extreme: "NWS risk today: Sierra Extreme, Valley Major" (`officialRisk` in `site/lib/burn-scar-watch.js`). It names the first day with the worst rating. The rating is for all storm hazards. When it is old or was not read, the line is left out and nothing says the risk is low. Reports to agencies carry the same rating, or say it could not be read: [burn-scars.md](burn-scars.md).
+- **Amounts from the warning** (`alertAmounts` in `site/lib/alert-list.js`): the largest snow depth and gust in the NWS text, with the height NWS ties them to. They are in the headline on a computer, on the alert's card, in its details, and above the Wind and Snow bars whenever the warning calls for more than the 12 places in the bars do. A number is taken only from a sentence that says plainly what it is; tests hold the wording of several NWS offices. On a phone the headline leaves the amounts to the card and the bars, so the map keeps its room.
+- **Old road records are not current.** The County layer keeps records from past winters switched on. One with no date in the last 90 days, and no end date still to come, is counted in one line, "Older County road records", and no longer flags a care home nearby. 90 days is our choice (`ROAD_OLD_DAYS` in `site/lib/roads.js`). None of them is called open or closed, and a city's status page says when it has only older ones.
+- **Not checked is not none.** Choosing evacuation zones or resident care in the list loads them. Until that ends it says "Not checked yet"; after it, the time of the check; and a failure says it does not mean there are none.
+- **A flash flood day that fails** is asked for twice more. If it still fails, a whole check from the last two hours stays. Without one, the headline says "Flash flood risk not fully checked" before the highest day that was read, because the missing day may be the worst.

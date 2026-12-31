@@ -3,9 +3,10 @@
  *  docs/cities.md has the rules. */
 import {alertWhen} from './alert-list.js';
 import {advisoryMatches} from './command-model.js';
-import {cityRows} from './city-model.js';
+import {cityRows,coverageNote} from './city-model.js';
 import {mrmsReason,validateMrmsGrid,validateMrmsManifest} from './mrms-model.js';
 import {shortTime} from './weather-answers.js';
+import {powerChecked} from './who-affected.js';
 
 const HOUR=3600000,DAY=24*HOUR,ZONE='America/Los_Angeles';
 const format=(options,ms)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(ms);
@@ -67,7 +68,7 @@ export function citySightings({outlook,feeds,rain},now=Date.now()){
  if(city.creeks.length&&(outlook.gaps.includes('Creek levels')||!outlook.creeks.some(k=>k.now!==null)))missing.push('creek levels');
  for(const c of from('sensor:').filter(c=>c.quality==='Automatic reading'))rows.push({label:'Creek sensor',value:c.change.split(' · ')[0],note:`${c.name}, ${when(c.time)} (County sensor)`});
 
- add('power outages',feeds.checked['River & reservoir evidence']&&!feeds.errors['River & reservoir evidence']&&!feeds.errors['Published source bundle']&&!feeds.power?.error&&!Object.values(feeds.power?.feeds??{}).some(f=>f?.error),
+ add('power outages',powerChecked(feeds),
   ()=>feeds.concerns.filter(c=>c.kind==='power'&&inside(c)),list=>{
    const counts=list.map(c=>c.utilityUpdate?.customers),known=counts.filter(Number.isFinite);
    return {label:'Power',value:plural(list.length,'outage area'),note:`${known.length?`${known.reduce((a,b)=>a+b,0).toLocaleString('en-US')} customers${known.length<counts.length?' or more':''}, may extend past the city. `:''}From ${names(list,c=>c.utilityUpdate?.publisher??c.name)}`};
@@ -76,8 +77,12 @@ export function citySightings({outlook,feeds,rain},now=Date.now()){
   list=>({label:'Storm calls',value:plural(list.length,'call'),note:`${names(list,c=>c.change.split(' · ')[0])}. Latest ${when(latest(list.map(c=>c.time)))} (CHP and Fresno Fire, last 24 hours)`}));
  add('Waze reports',snapshot('Waze reports','waze'),()=>from('waze:').filter(c=>WAZE.includes(c.change.split(' · ')[0])),
   list=>({label:'Waze',value:plural(list.length,'report'),note:`${names(list,c=>c.name)}. Latest ${when(latest(list.map(c=>c.time)))}. From drivers, not confirmed`}));
- add('County road records',feeds.checked['County roads']&&!feeds.errors['County roads'],()=>feeds.concerns.concat(reference).filter((c,i,all)=>c.kind==='road'&&c.review&&all.findIndex(x=>x.id===c.id)===i&&inside(c)),
-  list=>({label:'Roads',value:plural(list.length,'County record'),note:`${names(list,c=>c.name)}. Confirm before use`}));
+ add('County road records',feeds.checked['County roads']&&!feeds.errors['County roads'],()=>feeds.concerns.concat(reference).filter((c,i,all)=>c.kind==='road'&&(c.review||c.oldRecord)&&all.findIndex(x=>x.id===c.id)===i&&inside(c)),
+  list=>{
+   const recent=list.filter(c=>!c.oldRecord),old=list.length-recent.length,also=old?`${plural(old,'older record')} not confirmed closed or open`:'';
+   return recent.length?{label:'Roads',value:plural(recent.length,'County record'),note:`${names(recent,c=>c.name)}. Confirm before use${also?`. Also ${also}`:''}`}
+    :{label:'Roads',value:'No recent County record',note:`${also[0].toUpperCase()+also.slice(1)}. Ask Road Maintenance`};
+  });
  return {rows,clear,missing};
 }
 
@@ -87,8 +92,8 @@ export function cityAhead(outlook,weather,areas=[],now=Date.now()){
  const over=new Set(outlook.over.map(k=>k.record)),pick=label=>panel.filter(r=>r.label===label).map(({label,value,note})=>({label,value,note:note??undefined}));
  return [...pick('Creek'),
   ...areas.filter(a=>!over.has(a.id)&&a.who.cities.some(c=>c.name===outlook.city.name)).map(a=>({label:'Nearby',value:a.name,note:a.headline})),
-  ...alerts.map(a=>({label:'NWS alert',value:a.name,note:alertWhen(a,now)})),
-  ...pick('Alert').filter(r=>!alerts.some(a=>a.name===r.value)),
+  ...alerts.map(a=>({label:'NWS alert',value:a.name,note:`${alertWhen(a,now)}. ${coverageNote(outlook,a)}`})),
+  ...outlook.unplaced.map(a=>({label:'NWS alert',value:a.name,note:`${alertWhen(a,now)}. Not mapped yet, so it may or may not include ${outlook.city.name}`})),
   ...(!alerts.length&&!outlook.unplaced.length&&!outlook.gaps.includes('NWS alerts')?[{label:'NWS alert',value:'None for this city now'}]:[]),
   ...pick('Rain'),...pick('Gusts'),...pick('Weather'),...pick('Not checked')];
 }

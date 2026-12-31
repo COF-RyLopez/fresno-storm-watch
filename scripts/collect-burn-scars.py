@@ -26,6 +26,8 @@ REFERENCE = Path(__file__).resolve().parents[1] / "site/data/burn-scars.json"
 SCHEMA = 1
 RADAR = REFERENCE.parent / "mrms"  # written earlier in the same site update
 MAX_RADAR_AGE = timedelta(hours=6)
+WET_GROUND = REFERENCE.parent / "soil-saturation/latest.json"  # also from the same site update
+MAX_WET_AGE = timedelta(hours=24)
 SHORT, LONG = 18, 48  # hours ahead: every run, and the runs at 00, 06, 12 and 18 UTC
 MAX_SHORT_AGE, MAX_LONG_AGE = 4, 13
 MM = 25.4
@@ -170,6 +172,22 @@ def add_radar(document: dict, scars: list[dict], now: datetime, folder: Path = R
     return document
 
 
+def add_wet_ground(document: dict, now: datetime, path: Path = WET_GROUND) -> dict:
+    """Days with heavy rain on soaked ground, from the collected ground saturation. None, never an empty list, when it is missing or old."""
+    for entry in document["scars"]:
+        entry["wetGround"] = None
+    try:
+        found = {scar["id"]: scar for scar in json.loads(path.read_text())["burnScars"]}
+        for entry in document["scars"]:
+            scar = found[entry["id"]]
+            if not timedelta(0) <= now - datetime.fromisoformat(scar["issued"]) <= MAX_WET_AGE or not scar["days"]:
+                raise ValueError("Rain on wet ground is old or empty")
+            entry["wetGround"] = {"issued": scar["issued"], "days": scar["days"]}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        LOG.warning("Rain on wet ground not added: %s", error)
+    return document
+
+
 def collect(output: Path, now: datetime, reuse: bool) -> None:
     scars = json.loads(REFERENCE.read_text())["scars"]
     points = np.array([d["point"] for s in scars for d in s["drainages"]])
@@ -181,7 +199,7 @@ def collect(output: Path, now: datetime, reuse: bool) -> None:
             previous = json.loads(fetch(PUBLISHED + f"?check={int(now.timestamp())}"))
             if previous["schemaVersion"] == SCHEMA and previous["runs"] == runs and previous["hourEnds"][0] == stamp(hours[0][0]) \
                     and [(s["id"], len(s["over"])) for s in previous["scars"]] == [(s["id"], len(hours)) for s in scars]:
-                write(output, add_radar(previous, scars, now))
+                write(output, add_wet_ground(add_radar(previous, scars, now), now))
                 LOG.info("Kept the published comparison; no newer run")
                 return
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
@@ -196,8 +214,8 @@ def collect(output: Path, now: datetime, reuse: bool) -> None:
         limits = np.array([d["limit"] for d in scar["drainages"]])
         results.append({"id": scar["id"], "drainages": size, **judge(limits, rain[:, part], on_snow[:, part], ends)})
         at += size
-    write(output, add_radar({"schemaVersion": SCHEMA, "generatedAt": stamp(now), "source": "https://rapidrefresh.noaa.gov/hrrr/", "runs": runs,
-                   "hourEnds": [stamp(end) for end in ends], "scars": results}, scars, now))
+    write(output, add_wet_ground(add_radar({"schemaVersion": SCHEMA, "generatedAt": stamp(now), "source": "https://rapidrefresh.noaa.gov/hrrr/", "runs": runs,
+                   "hourEnds": [stamp(end) for end in ends], "scars": results}, scars, now), now))
     LOG.info("Burn scars from %s: %s", runs, {r["id"]: (len(r["reached"]), r["drainages"], r["peakHour"], r["worstHourEnd"], r["rainOnSnow"]) for r in results})
 
 

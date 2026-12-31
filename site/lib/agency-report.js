@@ -12,7 +12,7 @@ export const MAILTO_LIMIT=2000;
 const HOUR=3600000,when=ms=>`${format({weekday:'short'},ms)} ${format({hour:'numeric',minute:'2-digit'},ms).replace(':00','')}`;
 
 /** Who a report can go to: everyone the area names, then any city it reaches that is not already there. Not the County OES, which runs
- *  the EOC that sends it. `spot` is the place each one looks after, or null for the area itself.
+ *  the EOC that sends it. `spot` is the place each one looks after, or null for the area itself. `city` is a city's record id, or null.
  *  @param {any} area WatchArea @param {any} contacts water-contacts.json */
 export function reportRecipients(area,contacts){
  if(!contacts)return [];
@@ -21,7 +21,7 @@ export function reportRecipients(area,contacts){
  const cities=area.who.cities.filter(c=>!list.some(b=>b.name==='City of '+c.name))
   .map(c=>({name:'City of '+c.name,short:c.name,role:c.role,asks:contacts.cityAsks,spot:citySpot(c)}));
  return [...list,...cities].map(({name,short,role,asks,spot})=>({name,short,role,asks:[...(asks??[]),contacts.contactAsk],
-  spot:spot??citySpot(area.who.cities.find(c=>'City of '+c.name===name))}));
+  spot:spot??citySpot(area.who.cities.find(c=>'City of '+c.name===name)),city:CITIES.find(c=>'City of '+c.name===name)?.id??null}));
 }
 /** When answers are needed: before the limit is passed, or now if it already is. The EOC can type over it. */
 export const replyBy=(area,now=Date.now())=>area.time>now+HOUR?`before ${when(area.time)}`:'as soon as you can';
@@ -40,12 +40,13 @@ export function spotLines({spot,area,title=null,level=null,rain=null},now=Date.n
 export const areaLink=(id,href)=>{const url=new URL(href);return `${url.origin}${url.pathname}#/watch?${new URLSearchParams({place:id})}`;};
 
 /** The ask comes first: a busy reader may stop there.
+ *  `alerts` come from alertsFor() in watch-areas.js, each with a note on how sure the match is.
  *  @param {{area:any,to:{name:string,short:string,role:string},asks:string[],by?:string,lines?:string[],from?:string,alerts?:any[],alertsMissing?:boolean,contacts:any,href:string}} input
  *  @returns {{subject:string,body:string}} */
 export function agencyReport({area,to,asks,by='',lines=[],from='',alerts=[],alertsMissing=false,contacts,href},now=Date.now()){
  const eoc=contacts.agencies.county,today=format(DAY,now),needs=asks.map(a=>a.trim()).filter(Boolean),due=by.trim();
  const running=alerts.filter(a=>a.alertTiming?.end==null||a.alertTiming.end>now);
- const seeing=[`${area.name}: ${area.headline}`,...lines,...running.map(a=>`NWS ${a.name}: ${alertWhen(a,now)}`),
+ const seeing=[`${area.name}: ${area.headline}`,...(area.official?[area.official]:[]),...lines,...running.map(a=>`NWS ${a.name}: ${alertWhen(a,now)}${a.note?`. ${a.note}`:''}`),
   ...(alertsMissing?['The latest NWS alert check is missing or failed. Check weather.gov for alerts.']:[])];
  return {subject:`${area.name}: ${needs.length?`what we need from ${to.short}`:'what we are seeing'}, ${today}`,body:[
   `To: ${to.name}`,`From: Fresno County EOC${from.trim()?`, ${from.trim()}`:''}`,`As of ${today}, ${format({hour:'numeric',minute:'2-digit'},now)} Pacific`,'',
