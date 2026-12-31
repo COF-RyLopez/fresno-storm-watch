@@ -19,6 +19,7 @@ import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
+import { createReportView } from "./report-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -344,13 +345,16 @@ const alertsUnread = () => !feeds.checked["NWS alerts"] || !!feeds.errors["NWS a
 function sayPlace() {
   const c = current(), area = c && areaFor(c);
   if (c) void sayDialog.open({ name: area?.name ?? c.name, contacts: areaContacts, area: area ?? null, form: "phone", alertsMissing: alertsUnread(),
-    facts: (lib, now) => area ? lib.areaFacts(area) : lib.alertFacts(c, now), ask: lib => area ? "" : lib.alertAsk(c) });
+    facts: (lib, now) => lib.withPeople(area ? lib.areaFacts(area) : lib.alertFacts(c, now), affectedBy(c)), ask: lib => area ? "" : lib.alertAsk(c) });
 }
+const reportView = createReportView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
+  ask: c => void sayDialog.open({ name: c.name, contacts: areaContacts, area: null, form: "phone", alertsMissing: false, facts: () => c.report!.say, ask: () => c.report!.sayAsk }) });
 /** The whole county, from the same lines the headline shows. */
 let countyLines = { peak: "", flood: "", until: "" };
-function sayCounty() {
+async function sayCounty() {
+  peopleTools ??= await moduleAt("who-affected").catch(() => null);
   void sayDialog.open({ name: "Fresno County", contacts: areaContacts, area: null, form: "briefing", alertsMissing: alertsUnread(), ask: () => "",
-    facts: (lib, now) => lib.countyFacts({ alerts: feeds.concerns, areas, risk: scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, ...countyLines, alertsMissing: alertsUnread(),
+    facts: (lib, now) => lib.countyFacts({ alerts: feeds.concerns, areas, risk: scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, ...countyLines, alertsMissing: alertsUnread(), power: peopleTools?.countyPower(feeds) ?? "",
       unread: [...(stormBrief.outlook ? [] : ["flash flood risk"]), ...(feeds.burnRain?.forecast ? [] : ["burn scars"]), ...(feeds.bundle ? [] : ["creeks and lakes"])] }, now) });
 }
 /** Reports are for agencies outside the EOC: nothing to write when only the County is named. */
@@ -358,6 +362,27 @@ function reportButton(area: WatchArea) {
   if (!areaContacts || !area.who.cities.length && area.who.bringIn.every(b => b.name === areaContacts.agencies.county.name)) return [];
   return [button("Write agency reports", () => void agencyReports.open({ area, contacts: areaContacts, alertsFor: reportAlerts(area),
     alertsMissing: !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"], seeing: now => reportSeeing(area, now) }), "primary city-copy")];
+}
+let peopleTools: Modules["who-affected"] | null = null, homes: any, peopleAsked = false, peopleKept: { key: string; count: number } | null = null;
+/** The home counts are fetched the first time a place opens. A list that failed is asked for again with the next place. */
+function loadPeople() {
+  if (Date.now() - placesAskedAt > 15 * 60000) loadPlaces();
+  if (peopleAsked) return;
+  peopleAsked = true;
+  const drawn = () => { renderEvidence(); updateMap(); };
+  void moduleAt("who-affected").then(async tools => {
+    peopleTools = tools; homes = undefined;
+    homes = await tools.loadHomes(AbortSignal.timeout(25000));
+  }).catch(() => { homes = null; peopleAsked = false; }).then(drawn);
+}
+/** Who is inside the open alert or area. Null until the counting tool is here, or while a watershed's outline is on its way. */
+function affectedBy(c: Concern) {
+  if (!peopleTools) return null;
+  const area = areaFor(c), outline = area ? areaTools!.areaShape(area, areaShapes) : null;
+  if (area && !outline && typeof area.outline === "string") return null;
+  const scope = peopleTools.affectedScope(c, area, outline), key = `${c.id}|${c.revision}|${!!area}`;
+  if (typeof scope !== "string" && homes && peopleKept?.key !== key) peopleKept = { key, count: peopleTools.homesIn(scope, homes) };
+  return peopleTools.affected({ scope, count: homes ? peopleKept?.count : homes, feeds });
 }
 const areaFor = (c: Concern) => areas.find(a => a.id === c.id);
 const focusView = createFocusView({ host: $("focus-view"), back: () => navigate("watch", null), next: id => select(id), more: () => inspector.show("place"), say: () => sayPlace(),
@@ -391,10 +416,11 @@ function syncFocus() {
   if (!c && (left !== null || !current())) { notedPlace = null; openedChange = null; }
   if (c) {
     noteSeen(c.id);
+    if (id !== left) loadPeople();
     const area = areaFor(c), another = changes.find(x => x.id && x.id !== c.id && !x.ids?.includes(c.id));
     const next = another ? { id: another.id!, name: another.line } : cardTools.focusNext(cardTools.focusOrder(areas, feeds.concerns), c.id);
     focusName = c.name;
-    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), next, toChange: !!another, change: openedChange?.id === c.id ? openedChange.change : area?.change ?? null, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
+    focusView.show({ id: c.id, card: cardTools.focusCard(c, area), affected: affectedBy(c), next, toChange: !!another, change: openedChange?.id === c.id ? openedChange.change : area?.change ?? null, canCall: !!area, forecastOn, contacts: area ? [area.who, areaContactsFailed] : null });
   } else focusView.show(null);
   placeFocus();
   if (id !== null && id !== left && !$("focus-view").hidden) focusView.announce();
@@ -858,9 +884,9 @@ function alertCard(alerts: Concern[]) {
   return card;
 }
 const PLACES_CHECK = "Care & evacuation context";
-let placesAsked = false;
+let placesAsked = false, placesAskedAt = 0;
 function loadPlaces() {
-  placesAsked = true;
+  placesAsked = true; placesAskedAt = Date.now();
   $("load-places").textContent = "Refreshing care & evacuation context…";
   void collector.loadPlaces();
 }
@@ -940,6 +966,9 @@ function renderList() {
     target.append(b);
   }
   if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
+  const reported = !q && (filter === "all" || filter === "waze") ? reportView.section(state.value.selected) : [];
+  target.append(...reported);
+  if (reported.length) { const covered = reportView.covered(); rows = rows.filter(c => !covered.has(c.id)); }
   const now = Date.now(), cards: Concern[][] = alertList.groupAlerts(alertList.rankAlerts(rows, now));
   let stage = "";
   for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
@@ -961,7 +990,7 @@ function renderList() {
       ...(c.kind === "city" || c.kind === "cities" ? [] : [el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when")]),
       el("span", c.quality, "quality"),
     );
-    if (shown.length && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
+    if ((shown.length || reported.length) && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
     target.append(b);
   }
   if (q) {
@@ -1010,7 +1039,7 @@ function renderList() {
     if (feeds.errors[PLACES_CHECK]) target.append(el("p", `The ${what} could not be checked. This does not mean there are none.`, "empty"), button("Try again", loadPlaces));
     else if (!checked) target.append(el("p", `Loading ${what}. Not checked yet.`, "empty"));
     else if (!rows.length) target.append(el("p", filter === "zone" ? `No zone is marked with an evacuation order or warning. Checked ${date(checked)}. Confirm with the Sheriff.` : `No care home is inside a mapped evacuation or outage area or near a recent road record. Checked ${date(checked)}.`, "empty"));
-  } else if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
+  } else if (!rows.length && !shown.length && !reported.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -1271,10 +1300,11 @@ function renderEvidence() {
   const change = openedChange?.id === c.id && !area ? openedChange.change : null;
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null));
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert"
     ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
+  const people = focusId === c.id ? affectedBy(c) : null;
   const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,
@@ -1288,6 +1318,8 @@ function renderEvidence() {
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
     glance,
+    c.report && reportView.markOf(c),
+    people,
     change,
     area,
     who,
@@ -1324,21 +1356,25 @@ function renderEvidence() {
     out.append(fold);
   };
   if (glance) {
-    const table = el("table", undefined, "river-glance");
-    for (const { label, value, note, open, url, hot } of glance.rows as CityRow[]) {
-      const row = el("tr", undefined, hot ? "hot" : undefined), name = el("th", label), cell = el("td");
-      cell.append(open ? button(value, () => select(open), "row-open") : url ? link(value, url) : value);
-      name.setAttribute("scope", "row");
-      if (note) cell.append(el("small", note));
-      row.append(name, cell);
-      table.append(row);
-    }
+    const tableOf = (rows: CityRow[]) => {
+      const table = el("table", undefined, "river-glance");
+      for (const { label, value, note, open, url, hot } of rows) {
+        const row = el("tr", undefined, hot ? "hot" : undefined), name = el("th", label), cell = el("td");
+        cell.append(open ? button(value, () => select(open), "row-open") : url ? link(value, url) : value);
+        name.setAttribute("scope", "row");
+        if (note) cell.append(el("small", note));
+        row.append(name, cell);
+        table.append(row);
+      }
+      return table;
+    };
     out.replaceChildren(...(glance.headline ? [el("p", glance.headline, "summary")] : []),
       ...(area?.levels ? levelTables(area.levels) : []),
       ...(area ? [...bringInSections(area), ...reportButton(area)] : []), ...(pictures && (area || c.kind === "camera") ? [pictures] : []), ...(inside.length ? [insideSection(inside)] : []),
-      ...(glance.rows.length ? [table] : []),
+      ...(glance.rows.length ? [tableOf(glance.rows as CityRow[])] : []),
+      ...(people?.rows.length ? [el("h3", people.label), tableOf(people.rows)] : []), ...(people?.gaps ? [el("p", people.gaps, "quality")] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+      ...(city || c.report || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
     for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
@@ -1346,6 +1382,7 @@ function renderEvidence() {
     ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
+  if (c.report) out.append(...reportView.actions(c, c.report.ask === "Caltrans" ? areaContacts?.agencies.caltrans?.phone : undefined));
   if (change) out.prepend(...changeWords(change));
   if (city) {
     out.append(cityPanel.copyButton(c), cityPanel.pdfButton([c.id], c.name));
@@ -1680,6 +1717,7 @@ function updateMap() {
       }),
     ];
   }
+  features = [...reportView.features(c?.id ?? null), ...features];
   const featureKey = (f: any) => JSON.stringify([f.id, f.properties?.id, f.geometry]);
   features = [...new Map(features.map((f) => [featureKey(f), f])).values()];
   // Mark the selected place so a renderer can emphasise it (MapLibre ignores the property).

@@ -6,6 +6,7 @@ import {advisoryMatches} from './command-model.js';
 import {cityRows,coverageNote} from './city-model.js';
 import {mrmsReason,validateMrmsGrid,validateMrmsManifest} from './mrms-model.js';
 import {shortTime} from './weather-answers.js';
+import {powerChecked} from './who-affected.js';
 
 const HOUR=3600000,DAY=24*HOUR,ZONE='America/Los_Angeles';
 const format=(options,ms)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(ms);
@@ -67,7 +68,7 @@ export function citySightings({outlook,feeds,rain},now=Date.now()){
  if(city.creeks.length&&(outlook.gaps.includes('Creek levels')||!outlook.creeks.some(k=>k.now!==null)))missing.push('creek levels');
  for(const c of from('sensor:').filter(c=>c.quality==='Automatic reading'))rows.push({label:'Creek sensor',value:c.change.split(' · ')[0],note:`${c.name}, ${when(c.time)} (County sensor)`});
 
- add('power outages',feeds.checked['River & reservoir evidence']&&!feeds.errors['River & reservoir evidence']&&!feeds.errors['Published source bundle']&&!feeds.power?.error&&!Object.values(feeds.power?.feeds??{}).some(f=>f?.error),
+ add('power outages',powerChecked(feeds),
   ()=>feeds.concerns.filter(c=>c.kind==='power'&&inside(c)),list=>{
    const counts=list.map(c=>c.utilityUpdate?.customers),known=counts.filter(Number.isFinite);
    return {label:'Power',value:plural(list.length,'outage area'),note:`${known.length?`${known.reduce((a,b)=>a+b,0).toLocaleString('en-US')} customers${known.length<counts.length?' or more':''}, may extend past the city. `:''}From ${names(list,c=>c.utilityUpdate?.publisher??c.name)}`};

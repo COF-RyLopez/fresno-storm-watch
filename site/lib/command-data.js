@@ -34,6 +34,7 @@ import { contextRecords } from "./command-context.js";
 import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
 import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
+import { UNHEARD_FILE, unheardConcerns, unheardOld, validateUnheard } from "./unheard-model.js";
 import { CAMERA_FEED, cameraConcerns, loadRidgeCameras, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
 import { pointInRings } from "./power-geometry.js";
@@ -527,6 +528,7 @@ export function createCommandFeeds({
     snowpack = null,
     callsSnapshot = null,
     cityPosts = null,
+    unheard = null,
     sensorSnapshot = null,
     rangeSnapshot = null,
     basinSnapshot = null,
@@ -575,7 +577,7 @@ export function createCommandFeeds({
     const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
     const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
       ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])], outlines: mapContext?.cities }, now);
-    const all = [...assessment.rows, ...Object.values(sources).flat(), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...unheardConcerns(unheard, now), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
@@ -583,6 +585,7 @@ export function createCommandFeeds({
       features,
       cities,
       cityPosts,
+      reportsOld: unheardOld(unheard, now),
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -709,6 +712,13 @@ export function createCommandFeeds({
           if (alive) sources.waze = wazeConcerns(wazeSnapshot, { error: message });
           throw Error(message);
         }
+      }),
+      job("Waze reports compared with other records", async () => {
+        // 404: Waze reports are not published, so there is nothing to compare. A failed check keeps the last copy, which ages out.
+        const r = await fetchImpl(new URL("data/" + UNHEARD_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status !== 404 && !r.ok) throw Error(`Reports comparison HTTP ${r.status}`);
+        const next = r.status === 404 ? null : validateUnheard(await r.json());
+        if (alive) unheard = next;
       }),
       job("City website posts", async () => {
         // 404: the collector has not published yet. A failed check keeps the last copy, which carries its own check times.
@@ -925,6 +935,7 @@ export function createCommandFeeds({
         const powerMatches = careUtilityAreas(r.geometry, assessment.rows);
         return {
           ...base(r.key, "care", r.name),
+          careKind: r.kind,
           change: zs.length
             ? "Mapped in evacuation area"
             : powerMatches.length ? "Inside a published outage / PSPS area · verify backup power"

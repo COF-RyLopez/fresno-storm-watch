@@ -1504,6 +1504,10 @@ button {
 @media (max-width:389px) { .phone-nws:has(.nws-worst) { padding:0 4px; } .phone-nws .nws-worst { font-size:10px; } }
 /* Areas to watch (docs/watch-areas.md): who to bring in, cities affected, and links from a storm alert. */
 .watch-area strong { color:#ffcf94; }
+.key-report { width:26px; margin-left:-6px; } .key-report canvas { display:block; width:26px; height:26px; }
+.public-report { position:relative; padding-left:48px; } .public-report canvas { position:absolute; left:8px; top:10px; width:32px; height:32px; }
+.public-report strong { color:#b9c8ff; }
+.report-fold > summary { min-height:44px; box-sizing:border-box; padding:12px 9px; font-size:14px; color:var(--muted); cursor:pointer; }
 #attention-list > .quality { margin:0; padding:4px 9px 10px; line-height:1.45; }
 .area-rows { margin:16px 0; }
 .area-rows > h3 { margin:0 0 2px; font-size:14px; color:var(--calcite-color-brand, #7fd6c2); }
@@ -1564,6 +1568,8 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .focus-strip dd[data-level="1"] { background:#e0913a; color:#1b1b1b; }
 .focus-strip dd[data-level="2"] { background:#b93a31; color:#fff; }
 .focus-card small { display:block; margin-top:6px; font-size:13px; color:var(--muted); }
+.focus-card .focus-people { margin:14px 0 0; font-size:15px; }
+.focus-people span { color:var(--muted); } .focus-people .gaps { color:#ffcf94; }
 .focus-actions { display:flex; gap:8px; margin-top:16px; }
 .focus-actions button { flex:1; min-height:46px; padding:0 10px; border:0; border-radius:8px; background:#34474e; font-size:15px; font-weight:600; }
 .focus-actions .focus-main { flex:1.4; background:#a3eef1; color:#0c1a1f; }
@@ -1582,6 +1588,8 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
   .focus-card .focus-who { font-size:14px; }
   .focus-strip dd { padding:5px 1px; font-size:13px; }
   .focus-actions { margin-top:12px; }
+  /* The map needs the room. What was checked with nothing found is behind More. */
+  .focus-people .quiet { display:none; }
   .one-alert .maplibregl-ctrl-bottom-right { bottom:var(--card-height, 0); }
 }
 @media (max-height:520px) {

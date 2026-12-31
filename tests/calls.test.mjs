@@ -109,3 +109,18 @@ test('Command: live CHP storm calls ask for review and pulse; Fresno Fire and ad
   const missing=callConcerns(null);assert.equal(missing.length,1);assert.match(missing[0].change,/not collected/);
   assert.equal(callRows(s,at)[0].ref,'261204FR0006');
 });
+
+test('mud, debris flows and boulders on a road are storm calls, in the words dispatchers use', () => {
+  for(const text of ['MUD ON RDWY','MUDFLOW','DEBRIS FLOW','ROCKS AND MUD ACROSS RDWY','BOULDERS IN RDWY','SLIDE BLKG WB','MUDSLIDE','ROCK SLIDE'])
+    assert.equal(chpCategory('1125-Traffic Hazard',[text]),'Trees & debris',text);
+  assert.equal(chpCategory('SLIDE-Mud/Dirt/Rock',[]),'Trees & debris');
+  for(const text of ['MATTRESS IN LN 1','VEH DEBRIS IN LANES','VEH STUCK IN MUD','VEH SLID OFF RD'])assert.equal(chpCategory('1125-Traffic Hazard',[text]),null,text);
+});
+
+test('a CHP file without any Fresno calls is a failed check and keeps the last calls', async () => {
+  const first=await collect(routes(ok(xml),ok(fireBody)));
+  const next=await collect(routes(ok('<State></State>'),ok(fireBody)),first,now+15*60000);
+  assert.match(next.sources.chp.error,/no Fresno calls/);
+  assert.equal(next.sources.chp.checkedAt,first.sources.chp.checkedAt);
+  assert.deepEqual(next.calls.filter(c=>c.source==='chp'),first.calls.filter(c=>c.source==='chp'));
+});
