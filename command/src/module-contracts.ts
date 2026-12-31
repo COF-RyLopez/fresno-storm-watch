@@ -103,6 +103,7 @@ export interface Modules {
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
   "weather-readout": typeof import("../../site/lib/weather-readout.js");
   "weather-field": typeof import("../../site/lib/weather-field.js");
+  "who-affected": typeof import("../../site/lib/who-affected.js");
   "watch-regional-radar-ui": typeof import("../../site/lib/watch-regional-radar-ui.js");
   "watch-forecast-cloud-ui": typeof import("../../site/lib/watch-forecast-cloud-ui.js");
   "watch-terrain-map": typeof import("../../site/lib/watch-terrain-map.js");

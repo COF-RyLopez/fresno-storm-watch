@@ -4,7 +4,7 @@ type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => un
 const exportsByModule = {
   "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance", "amountsLine"],
   "auth": ["setupAuth"],
-  "say-it": ["sayIt", "areaFacts", "alertFacts", "alertAsk", "countyFacts", "heaviestRain"],
+  "say-it": ["sayIt", "areaFacts", "alertFacts", "alertAsk", "withPeople", "countyFacts", "heaviestRain"],
   "command-assets": ["createCommandAssets"],
   "command-data": ["createCommandFeeds", "riverConcerns", "roadConcerns", "alertConcerns", "careUtilityAreas"],
   "command-gust": ["loadGustForecast", "gustPointFeatures", "loadGustImage", "gustColor"],
@@ -45,6 +45,7 @@ const exportsByModule = {
   "weather-readout": ["rainReader","gustReader","snowReader","keyReader","radarReader","cloudReader"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
+  "who-affected": ["loadHomes", "affectedScope", "homesIn", "affected", "countyPower"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
   "watch-forecast-cloud-ui": ["installForecastClouds"],
   "watch-terrain-map": ["createWatchTerrain"],
