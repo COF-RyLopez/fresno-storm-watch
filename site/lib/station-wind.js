@@ -75,11 +75,17 @@ export function windSummary(snapshot,now=Date.now()){
  const live=snapshot.rows.filter(r=>isNow(r.gust,now)||isNow(r.wind,now));
  const best=top(usable,r=>r.doubt==='still'?null:isNow(r.gust,now)),day=top(usable,r=>recent(r.high,now,DAY));
  const sound=usable.filter(r=>r.doubt!=='still'&&isNow(r.gust,now)).map(r=>strength(r.gust[1]).word);
- return {picture:picture(sound),now:best&&{name:best.name,lon:best.lon,lat:best.lat,time:best.gust[0],mph:Math.round(best.gust[1])},day:day&&{name:day.name,time:day.high[0],mph:Math.round(day.high[1])},
+ const named=(r,p)=>r&&{name:r.name,lon:r.lon,lat:r.lat,time:p[0],mph:Math.round(p[1])};
+ // NWS sometimes stops sending gusts for nearly every station (2026-12-31, from 1:40 PM). The few left must not speak for the county.
+ const healthy=live.filter(r=>!r.doubt),missing=healthy.length-sound.length,gap=missing>healthy.length/2;
+ const steady=gap?top(healthy,r=>isNow(r.wind,now)):null,gust=named(best,best?.gust),wind=named(steady,steady?.wind);
+ const shown=gap&&!(gust&&gust.mph>=STRENGTHS[1].from&&gust.mph>=(wind?.mph??0))?wind:gust,say=(what,x)=>`${what} ${x.mph} mph, ${x.name}, ${shortTime(x.time,now)}`;
+ const line=gap?`No recent gusts from ${missing} of ${healthy.length} stations`+(shown?`. ${say(shown===wind?'Highest steady wind':'Highest gust sent',shown)}`:''):gust?`${picture(sound)}. ${say('Highest',gust)}`:'';
+ return {line,gap,shown,picture:picture(sound),now:gust,day:day&&{name:day.name,time:day.high[0],mph:Math.round(day.high[1])},
   stations:live.length,gusts:live.filter(r=>isNow(r.gust,now)).length,doubtful:live.filter(r=>r.doubt)};
 }
 /** For the Wind button: "Highest measured: 33 mph at Helms-Gregg, 7:40 AM". Empty when no station has a gust from the last two hours. */
-export const measuredLine=(snapshot,now=Date.now())=>{const top=windSummary(snapshot,now).now;return top?`Highest measured: ${top.mph} mph at ${top.name}, ${shortTime(top.time,now)}`:'';};
+export const measuredLine=(snapshot,now=Date.now())=>{const {now:top,gap,line}=windSummary(snapshot,now);return gap?`Measured: ${line[0].toLowerCase()}${line.slice(1)}`:top?`Highest measured: ${top.mph} mph at ${top.name}, ${shortTime(top.time,now)}`:'';};
 export const loadMeasuredLine=async signal=>measuredLine(await loadStationWind(signal));
 
 /** Light wind is a small quiet dot, so a calm county looks calm. Only gusts of 25 mph or more get a disc with the number, larger

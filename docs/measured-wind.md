@@ -27,6 +27,7 @@ Ryan asked (2026-12-31) for the numbers to be easier to understand on the map. T
 
 - **Now** means the last 2 hours: several mountain stations report once an hour. Every reading shows its own time.
 - **No gust reported is not calm.** Such a station is an empty ring, and its card says so.
+- **When most stations send no gusts**, the line says so and gives the highest steady wind, or a sent gust of 25 mph or more if that is higher. On 2026-12-31 NWS stopped passing on gusts from nearly every network at about 1:40 PM, and the line read "Light wind at all 9 stations" during a Blizzard Warning.
 - **Doubtful sensors** get a question mark and a reason. They are never named as the highest, and are left out of the counts. One that is only far above its neighbors keeps its number, because a real gust on a ridge can look odd. A faulty or stuck one shows only the question mark, with the number on its card. NWS's own checks let these through:
   - under a quarter of its gusts came with a wind speed (Upper Bull at 147 mph and Upper Providence at 111 on 2026-12-31);
   - 60 mph or more, and over 2.5 times the middle one of at least three stations within 12 miles and 1,500 feet of its height;
