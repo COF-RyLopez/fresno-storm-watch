@@ -1,25 +1,25 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-12-31T12:13:09.080Z",
+ "generatedAt": "2026-12-31T12:28:24.480Z",
  "minIssues": 10,
  "note": "Reference only. Stage error is forecast minus observed; baseline is the stage at issue time held flat. Pairs within one issue are hourly and not independent; read \"issues\" as the sample size.",
  "gauges": {
   "JAMC1": {
    "units": "ft",
-   "issues": 20,
+   "issues": 21,
    "peak72h": {
-    "issues": 20,
+    "issues": 21,
     "meanError": 1.83,
     "meanAbsError": 1.83,
     "meanTimingHours": 0,
-    "ranHigh": 20
+    "ranHigh": 21
    },
    "buckets": [
     {
      "fromHours": 0,
      "toHours": 24,
-     "issues": 20,
-     "pairs": 477,
+     "issues": 21,
+     "pairs": 501,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -29,8 +29,8 @@
     {
      "fromHours": 24,
      "toHours": 48,
-     "issues": 20,
-     "pairs": 480,
+     "issues": 21,
+     "pairs": 504,
      "meanError": 1.83,
      "meanAbsError": 1.83,
      "baselineMeanAbsError": 0,
@@ -40,19 +40,8 @@
     {
      "fromHours": 48,
      "toHours": 72,
-     "issues": 20,
-     "pairs": 480,
-     "meanError": 1.83,
-     "meanAbsError": 1.83,
-     "baselineMeanAbsError": 0,
-     "beatBaselineShare": 0,
-     "enough": true
-    },
-    {
-     "fromHours": 72,
-     "toHours": 96,
-     "issues": 20,
-     "pairs": 480,
+     "issues": 21,
+     "pairs": 504,
      "meanError": 1.831,
      "meanAbsError": 1.831,
      "baselineMeanAbsError": 0.001,
@@ -60,10 +49,21 @@
      "enough": true
     },
     {
+     "fromHours": 72,
+     "toHours": 96,
+     "issues": 21,
+     "pairs": 504,
+     "meanError": 1.83,
+     "meanAbsError": 1.83,
+     "baselineMeanAbsError": 0.001,
+     "beatBaselineShare": 0,
+     "enough": true
+    },
+    {
      "fromHours": 96,
      "toHours": 120,
-     "issues": 20,
-     "pairs": 376,
+     "issues": 21,
+     "pairs": 396,
      "meanError": 1.831,
      "meanAbsError": 1.831,
      "baselineMeanAbsError": 0.001,
