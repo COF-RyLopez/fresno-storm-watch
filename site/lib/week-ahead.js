@@ -149,7 +149,7 @@ function slashTime(value){
 }
 const utcDay=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
 /** CPC dates are calendar days stored at midnight UTC, so they are read in UTC. */
-export const dates=(start,end)=>`${utcDay.format(start)} to ${utcDay.format(end)}`;
+export const dates=(start,end)=>start===end?utcDay.format(start):`${utcDay.format(start)} to ${utcDay.format(end)}`;
 /** CPC 6-10 or 8-14 day outlook at Fresno. */
 export function outlook(body,words,now=Date.now()){
  const a=attributes(body)[0];
@@ -159,7 +159,7 @@ export function outlook(body,words,now=Date.now()){
  if(!word)throw Error('Outlook category changed');
  return {text:word==='near normal'?`${sentence(words[2])}: near normal favored`:`${sentence(word)} than normal favored (${Math.round(a.prob)}% chance or more)`,dates:dates(a.start_date,a.end_date)};
 }
-/** CPC and WPC hazard areas that touch the county, one line for each hazard, with the days joined. */
+/** WPC hazard areas for days 3 to 7 that touch the county, one line for each hazard, with the days joined. Days 8 to 14 are in week-two.js. */
 export function hazards(bodies,now=Date.now()){
  const found=new Map();
  for(const a of bodies.flatMap(attributes)){
@@ -185,7 +185,7 @@ export async function loadOutlooks(signal,county){
  const jobs={
   winter:days('outlooks/wpc_wssi',[1,2,3],'wssi'),snow:days('precip/wpc_prob_winter_precip',[1,6,11],'snow'),
   days6:pair('cpc_6_10_day_outlk'),days8:pair('cpc_8_14_day_outlk'),
-  hazards:Promise.all([1,4,3,6].map(l=>inCounty(`hazards/cpc_weather_hazards/MapServer/${l}`,'label,start_date,end_date'))).then(b=>hazards(b))
+  hazards:Promise.all([1,4].map(l=>inCounty(`hazards/cpc_weather_hazards/MapServer/${l}`,'label,start_date,end_date'))).then(b=>hazards(b))
  };
  const names=Object.keys(jobs),done=await Promise.allSettled(Object.values(jobs));
  return Object.fromEntries(names.map((n,i)=>[n,done[i].status==='fulfilled'?done[i].value:null]));
