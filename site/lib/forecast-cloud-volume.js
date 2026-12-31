@@ -122,9 +122,10 @@ const thicknessCases=CLOUD_BANDS.map(([base,top,count])=>`if(z<${f(top)})return 
  * forecast's edges: it never adds cloud, rain or snow where the forecast has none.
  * CLOUD_LIGHT (the 3D scene) lights each sample from the light cache instead of two extra cloud samples, and needs
  * sampler3D lightNow, lightPrevious; vec3 cloudSunlight, cloudSky, cloudRain (the tint of rain); float cloudToward (cosine from the view ray to the
- * light), cloudFall (km the streaks in rain and snow have fallen), and the coarser clouds around the detailed box:
- * sampler3D wideNow, widePrevious, wideCoarseNow, wideCoarsePrevious, wideLightNow, wideLightPrevious; float cloudWide (0 =
- * none, 1 = the point runs over the wide box) and vec4 cloudInner (the detailed box in it). It returns linear light.
+ * light), cloudFall (km the streaks in rain and snow have fallen), and CLOUD_WIDE. It returns linear light.
+ * CLOUD_WIDE adds the coarser clouds around the detailed box: sampler3D wideNow, widePrevious, wideCoarseNow, wideCoarsePrevious, wideLightNow, wideLightPrevious; float cloudWide (0 =
+ * none, 1 = the point runs over the wide box) and vec4 cloudInner (the detailed box in it); the wideCoarse samplers are for
+ * CLOUD_SKIP and the wideLight ones for CLOUD_LIGHT.
  */
 export const cloudMarch=({steps,maxAlpha,edge})=>`
 float cloudLayer(float z){
@@ -147,9 +148,9 @@ vec3 cloudExtinction(vec3 value){
  return vec3(144.7*0.20*pow(mass.x,0.88),2.24*0.16*pow(mass.y,0.75),10.36*0.03*pow(mass.z,0.78));
 }
 float cloudWater(float value){return 144.7*0.20*pow(max((exp(value*12.75)-1.0)*0.0001,0.0),0.88);}
-#ifdef CLOUD_LIGHT
-vec3 cloudDetailed(vec3 p){return vec3((p.xy-cloudInner.xy)/cloudInner.zw,p.z);}
 float cloudMargin(vec2 p){return min(min(p.x,1.0-p.x),min(p.y,1.0-p.y));}
+#ifdef CLOUD_WIDE
+vec3 cloudDetailed(vec3 p){return vec3((p.xy-cloudInner.xy)/cloudInner.zw,p.z);}
 // 1 inside the detailed box, 0 outside it, and a blend of both forecasts along its edge.
 float cloudNear(vec3 p){return cloudWide<0.5?1.0:smoothstep(0.0,0.12,cloudMargin(cloudDetailed(p).xy));}
 vec4 cloudWideCell(vec3 point){
@@ -161,6 +162,10 @@ vec4 cloudAnywhere(vec3 p,float near){
  vec4 value=near>0.0?cloudCell(cloudDetailed(p)):vec4(0.0);
  return near<1.0?mix(cloudWideCell(p),value,near):value;
 }
+#else
+vec4 cloudAnywhere(vec3 p,float near){return cloudCell(p);}
+#endif
+#ifdef CLOUD_LIGHT
 const vec3 WIDE=vec3(0.0133,0.0133,0.031),LUMP=vec3(0.047,0.047,0.083),CURL=vec3(0.19,0.19,0.28); // noise scales, per km
 const float NUDGE=3500.0,LAG=1.6; // NUDGE: metres per unit of noise; LAG: longer steps where the picture is nearly settled
 float cloudLobe(float g){float d=1.0+g*g-2.0*g*cloudToward;return (1.0-g*g)/(d*sqrt(d));}
@@ -206,13 +211,14 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   if(t>=exitAt||acc.a>=${f(maxAlpha)}-0.0001)break;
   vec3 p=cloudPoint(t);
   float thick=cloudThickness(p.z);
-#ifdef CLOUD_LIGHT
-  float near=cloudNear(p);
+  float near=1.0;
+#ifdef CLOUD_WIDE
+  near=cloudNear(p);
   cell=wideCell*mix(1.0,cloudInner.z,near);
 #endif
 #ifdef CLOUD_SKIP
   vec3 block=vec3(p.xy,cloudLayer(max(p.z,0.0)));
-#ifdef CLOUD_LIGHT
+#ifdef CLOUD_WIDE
   float busy=0.0;
   if(near>0.0){
    vec3 inner=cloudDetailed(block);
@@ -235,9 +241,12 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
 #endif
   // About a layer at a time, so shallow fog holds together; across the grid, most of a cell, or coarser with distance
   // and budget. Steps lengthen behind cloud that already hides most of the view.
-#ifdef CLOUD_LIGHT
+#ifdef CLOUD_WIDE
   // Far clouds are read in coarser layers, most of all away from the county: finer than a pixel or two is wasted work.
   thick=max(thick,min(0.0006*t*metres,mix(300.0,130.0,near))*mix(1.0,0.6,near));
+#ifndef CLOUD_LIGHT
+  thick=max(thick,130.0*(1.0-near));
+#endif
 #endif
   float ds=min(0.9*thick/max(climb,1e-6),max(cell/max(across,1e-6),max(leastStep,0.006*t)))*(1.0+1.2*acc.a+LAG*acc.a*acc.a);
   if(!started){t+=ds*jitter;started=true;p=cloudPoint(t);if(t>=exitAt)break;}
@@ -248,7 +257,7 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   vec2 wide=texture(cloudNoise,q.yxz*WIDE+0.37).rg;
   vec4 value=cloudAnywhere(vec3(p.xy+(wide-vec2(0.65,0.68))*NUDGE*mix(3.4,1.0,near)/cloudExtent,p.z),near);
 #else
-  vec4 value=cloudCell(p);
+  vec4 value=cloudAnywhere(p,near);
 #endif
   if(value.a>0.5){if(inAir)break;t+=ds;continue;} // reached the ground: do not draw what is behind the mountain
   inAir=true;
@@ -296,7 +305,7 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
   float sunlit=0.5;
   if(part.x>0.01&&acc.a<0.7){
    vec3 reach=vec3(cloudSun.xy/cloudExtent,cloudSun.z);
-   float over=0.35*cloudWater(cloudCell(p+reach*350.0).r)+1.1*cloudWater(cloudCell(p+reach*1300.0).r);
+   float over=0.35*cloudWater(cloudAnywhere(p+reach*350.0,near).r)+1.1*cloudWater(cloudAnywhere(p+reach*1300.0,near).r);
    sunlit=exp(-0.16*over);
   }
   vec3 tint=(part.x*mix(vec3(0.44,0.51,0.61),vec3(0.99,0.99,1.0),sunlit*relief)
@@ -305,6 +314,8 @@ vec4 marchClouds(float entry,float exitAt,float jitter,out float firstAt){
 #ifdef CLOUD_LIGHT
   // The wide box ends in a ragged fade, not a wall.
   float edge=cloudWide<0.5?smoothstep(0.0,0.08,cloudMargin(p.xy)):smoothstep(0.02,0.2,cloudMargin(p.xy)+0.2*(wide.r-0.65));
+#elif defined(CLOUD_WIDE)
+  float edge=cloudWide<0.5?smoothstep(0.0,0.08,cloudMargin(p.xy)):smoothstep(0.0,0.2,cloudMargin(p.xy));
 #else
   float edge=smoothstep(0.0,${f(edge)},min(min(p.x,1.0-p.x),min(p.y,1.0-p.y)));
 #endif

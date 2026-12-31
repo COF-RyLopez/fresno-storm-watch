@@ -122,8 +122,10 @@ precision highp float;
 precision highp sampler3D;
 in vec2 screen;
 out vec4 pixel;
-uniform sampler3D echoes,previousClouds;
-uniform float cloudBlend;
+uniform sampler3D echoes,previousClouds,wideNow,widePrevious;
+uniform float cloudBlend,cloudWide;
+uniform vec4 cloudInner;
+#define CLOUD_WIDE
 uniform mat4 localMatrix;
 uniform mat4 inverseMatrix;
 uniform vec4 heightMapping; // south/R, (north-south)/R, maxHeight*max(sec(latitude)), minHeight
@@ -242,7 +244,7 @@ function program(gl,cloud){
 
 function textureState(gl,cloud){
  const active=gl.getParameter(gl.ACTIVE_TEXTURE);
- const units=Array.from({length:cloud?2:1},(_,unit)=>{
+ const units=Array.from({length:cloud?4:1},(_,unit)=>{
   gl.activeTexture(gl.TEXTURE0+unit);
   return {texture:gl.getParameter(gl.TEXTURE_BINDING_3D),sampler:gl.getParameter(gl.SAMPLER_BINDING)};
  });
@@ -293,12 +295,13 @@ function restoreRender(gl,state){
  * y northward and z upward, with -999 unknown. No gap filling or weather inference.
  * Each R32F texture is <=1 MiB; at most two observed frames during an opacity fade.
  * Measured echoes use <=160 samples/pixel without scalar interpolation.
- * Forecast clouds use RGBA8 textures (cloud, rain, snow, below-ground marker; about 4 MB an hour) and blend hours in one pass.
+ * Forecast clouds use RGBA8 textures (cloud, rain, snow, below-ground marker; about 4 MB an hour) and blend hours in one pass;
+ * volume.wide, the coarser clouds around the county, doubles that.
  * Place before gauges, roads and labels. GPU failures throw for the caller's fallback.
  */
 export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
  let map,context,compiled,vao,uniforms,current={volume:null,geometry:null,minimum:20,texture:null,pending:false},previous=null,transition=null;
- const dispose=frame=>{if(frame?.texture)context.deleteTexture(frame.texture);if(frame)frame.texture=null;};
+ const dispose=frame=>{for(const key of ['texture','wideTexture'])if(frame?.[key]){context.deleteTexture(frame[key]);frame[key]=null;}};
  const release=gl=>{
   dispose(previous);dispose(current);previous=transition=null;
   if(vao)gl.deleteVertexArray(vao);if(compiled)gl.deleteProgram(compiled);
@@ -313,7 +316,7 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
     compiled=program(gl,cloud);vao=gl.createVertexArray();current.texture=gl.createTexture();
     if(!vao||!current.texture)throw Error('Hanford volume GPU allocation failed');
     uniforms=Object.fromEntries(['echoes','localMatrix','inverseMatrix','screenBounds','heightMapping','frameOpacity',
-     ...(cloud?['previousClouds','cloudBlend','cloudExtent']:['gridSize','heightSpan','minimumDbz'])]
+     ...(cloud?['previousClouds','cloudBlend','cloudExtent','wideNow','widePrevious','cloudWide','cloudInner']:['gridSize','heightSpan','minimumDbz'])]
      .map(name=>[name,gl.getUniformLocation(compiled,name)]));
     if(Object.entries(uniforms).some(([,value])=>value===null))
      throw Error('Weather volume shader uniforms unavailable');
@@ -329,13 +332,14 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
     return;
    }
    const geometry=changed&&next?volumeGeometry(next,MercatorCoordinate,cloud):current.geometry;
+   const wideGeometry=cloud&&changed&&next?.wide?volumeGeometry({...next.wide,heightRange:next.heightRange},MercatorCoordinate,true):null;
    dispose(previous);previous=transition=null;
    if(!changed){current.minimum=minDbz;}
    else{
-    const frame={volume:next,geometry:next?geometry:null,minimum:minDbz,texture:null,pending:!!next};
+    const frame={volume:next,geometry:next?geometry:null,wideGeometry,wideTexture:null,minimum:minDbz,texture:null,pending:!!next};
     if(animate&&compiled&&next&&current.volume&&minDbz===current.minimum&&(geometry.maximum>=minDbz||current.geometry.maximum>=minDbz)){
      previous=current;transition={durationMs,start:null,onTransitionEnd};
-    }else{frame.texture=current.texture;current.texture=null;}
+    }else{frame.texture=current.texture;current.texture=null;dispose(current);}
     current=frame;
    }
    map?.triggerRepaint();
@@ -345,13 +349,17 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
    const saved=renderState(gl,cloud);
    try{
     if(gl.isContextLost())throw Error('Hanford volume WebGL context lost');
-    const frames=[];
+    const frames=[],wide=cloud&&!!current.wideGeometry&&(!previous||!!previous.wideGeometry); // both hours of a blend need it
     for(const frame of [previous,current])if(frame?.volume&&(cloud||frame.geometry.maximum>=frame.minimum)){
-     const matrices=volumeMatrices(defaultProjectionData?.mainMatrix,frame.geometry),{screenBounds}=matrices;
+     const matrices=volumeMatrices(defaultProjectionData?.mainMatrix,wide?frame.wideGeometry:frame.geometry),{screenBounds}=matrices;
      if(screenBounds[0]>=screenBounds[2]||screenBounds[1]>=screenBounds[3])continue;
      if(frame.volume.shape.some(size=>size>gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)))throw Error('Hanford volume exceeds GPU texture size');
      if(!frame.texture){frame.texture=gl.createTexture();if(!frame.texture)throw Error('Hanford volume GPU allocation failed');}
-     if(frame.pending){upload(gl,frame.texture,frame.volume,cloud);frame.pending=false;}
+     if(frame.pending){
+      upload(gl,frame.texture,frame.volume,cloud);
+      if(frame.wideGeometry){frame.wideTexture=gl.createTexture();if(!frame.wideTexture)throw Error('Hanford volume GPU allocation failed');upload(gl,frame.wideTexture,frame.volume.wide,cloud);}
+      frame.pending=false;
+     }
      frames.push({frame,...matrices});
     }
     let progress=1;
@@ -372,11 +380,12 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
     gl.uniform1i(uniforms.echoes,0);
     if(cloud){
      const previousTexture=previous?.texture;
-     gl.activeTexture(gl.TEXTURE0+1);
-     gl.bindSampler(1,null);
-     gl.bindTexture(gl.TEXTURE_3D,previousTexture??current.texture);
+     const bind=(unit,texture)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindSampler(unit,null);gl.bindTexture(gl.TEXTURE_3D,texture);};
+     bind(1,previousTexture??current.texture);
+     bind(2,wide?current.wideTexture:current.texture);bind(3,wide?(previousTexture?previous.wideTexture:current.wideTexture):current.texture);
      gl.activeTexture(gl.TEXTURE0);
      gl.uniform1i(uniforms.previousClouds,1);
+     gl.uniform1i(uniforms.wideNow,2);gl.uniform1i(uniforms.widePrevious,3);gl.uniform1f(uniforms.cloudWide,wide?1:0);
      gl.uniform1f(uniforms.cloudBlend,previousTexture?progress:1);
     }
     // Observed frames composite separately so each unknown mask and dBZ stays intact.
@@ -384,12 +393,16 @@ export function createHanfordVolumeLayer(MercatorCoordinate,{cloud=false}={}){
      if(cloud&&frame!==current)continue;
      const opacity=cloud?1:frame===current?progress:1-progress;
      if(opacity<=0)continue;
-     const {volume,geometry,minimum,texture}=frame;
+     const {volume,minimum,texture}=frame,geometry=wide?frame.wideGeometry:frame.geometry;
      gl.bindTexture(gl.TEXTURE_3D,texture);gl.uniform1f(uniforms.frameOpacity,opacity);
      gl.uniformMatrix4fv(uniforms.localMatrix,false,matrix);gl.uniformMatrix4fv(uniforms.inverseMatrix,false,inverse);
      gl.uniform4f(uniforms.screenBounds,...screenBounds);
      gl.uniform4f(uniforms.heightMapping,geometry.southAngle,geometry.angleSpan,geometry.topScaledMeters,volume.heightRange[0]);
-     if(cloud)gl.uniform2f(uniforms.cloudExtent,...geometry.groundMeters);
+     if(cloud){
+      gl.uniform2f(uniforms.cloudExtent,...geometry.groundMeters);
+      const [w,s,e,n]=wide?volume.wide.bounds3857:volume.bounds3857,[west,south,east,north]=volume.bounds3857;
+      gl.uniform4f(uniforms.cloudInner,(west-w)/(e-w),(south-s)/(n-s),(east-west)/(e-w),(north-south)/(n-s));
+     }
      else{
       gl.uniform1f(uniforms.minimumDbz,minimum);
       gl.uniform3f(uniforms.gridSize,volume.shape[2],volume.shape[1],volume.shape[0]);

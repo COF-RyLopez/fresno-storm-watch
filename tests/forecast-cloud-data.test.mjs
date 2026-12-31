@@ -53,7 +53,7 @@ test('volume loading checks the exact byte count, hash and inflated shape',async
  }finally{restore();}
 });
 
-test('coarser clouds around the county load only for the 3D map, and a bad copy leaves the county clouds alone',async()=>{
+test('coarser clouds around the county load only when asked for, and a bad copy leaves the county clouds alone',async()=>{
  const doc=fixture(),far=new Uint8Array(cells*3+columns*2);far[12]=40;
  let farBytes=gzipSync(far);const near=gzipSync(values),sha=createHash('sha256').update(farBytes).digest('hex'),asked=[];
  doc.wideBounds3857=[x(-125.5),y(32),x(-113),y(42.5)];

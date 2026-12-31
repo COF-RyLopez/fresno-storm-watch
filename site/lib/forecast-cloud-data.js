@@ -70,7 +70,7 @@ function cloudBox(bundle,view){
  return {...unpackClouds(bundle.subarray(0,byteCount),terrain),terrain,shape};
 }
 
-/** One forecast hour. `around` also loads the coarser clouds for California and the ocean beside it (3D map only). */
+/** One forecast hour. `around` also loads the coarser clouds for California and the ocean beside it. */
 export async function loadForecastCloudHour(catalog,frame,signal,{around=false}={}){
  if(!catalog.frames.includes(frame))throw Error('Unknown HRRR forecast hour');
  const [bundle,far]=await Promise.all([
