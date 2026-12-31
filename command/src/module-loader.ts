@@ -46,6 +46,7 @@ const exportsByModule = {
   "weather-readout": ["rainReader","gustReader","snowReader","keyReader","radarReader","cloudReader"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
+  "week-two": ["loadWeekTwo", "weekTwoLines"],
   "who-affected": ["loadHomes", "affectedScope", "homesIn", "affected", "countyPower"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
   "watch-forecast-cloud-ui": ["installForecastClouds"],
