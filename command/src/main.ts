@@ -19,6 +19,7 @@ import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
+import { createReportView } from "./report-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -346,6 +347,8 @@ function sayPlace() {
   if (c) void sayDialog.open({ name: area?.name ?? c.name, contacts: areaContacts, area: area ?? null, form: "phone", alertsMissing: alertsUnread(),
     facts: (lib, now) => lib.withPeople(area ? lib.areaFacts(area) : lib.alertFacts(c, now), affectedBy(c)), ask: lib => area ? "" : lib.alertAsk(c) });
 }
+const reportView = createReportView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
+  ask: c => void sayDialog.open({ name: c.name, contacts: areaContacts, area: null, form: "phone", alertsMissing: false, facts: () => c.report!.say, ask: () => c.report!.sayAsk }) });
 /** The whole county, from the same lines the headline shows. */
 let countyLines = { peak: "", flood: "", until: "" };
 async function sayCounty() {
@@ -963,6 +966,9 @@ function renderList() {
     target.append(b);
   }
   if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
+  const reported = !q && (filter === "all" || filter === "waze") ? reportView.section(state.value.selected) : [];
+  target.append(...reported);
+  if (reported.length) { const covered = reportView.covered(); rows = rows.filter(c => !covered.has(c.id)); }
   const now = Date.now(), cards: Concern[][] = alertList.groupAlerts(alertList.rankAlerts(rows, now));
   let stage = "";
   for (const card of cards.slice(0, showAll || q ? cards.length : 5)) {
@@ -984,7 +990,7 @@ function renderList() {
       ...(c.kind === "city" || c.kind === "cities" ? [] : [el("span", `${c.utilityUpdate ? "Utility updated · " : ""}${c.time ? date(c.time) : "Time not supplied"}`, "when")]),
       el("span", c.quality, "quality"),
     );
-    if (shown.length && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
+    if ((shown.length || reported.length) && stage !== "Other concerns") target.append(el("h3", stage = "Other concerns", "alert-stage"));
     target.append(b);
   }
   if (q) {
@@ -1033,7 +1039,7 @@ function renderList() {
     if (feeds.errors[PLACES_CHECK]) target.append(el("p", `The ${what} could not be checked. This does not mean there are none.`, "empty"), button("Try again", loadPlaces));
     else if (!checked) target.append(el("p", `Loading ${what}. Not checked yet.`, "empty"));
     else if (!rows.length) target.append(el("p", filter === "zone" ? `No zone is marked with an evacuation order or warning. Checked ${date(checked)}. Confirm with the Sheriff.` : `No care home is inside a mapped evacuation or outage area or near a recent road record. Checked ${date(checked)}.`, "empty"));
-  } else if (!rows.length && !shown.length && !referenceMatches.length && !searchLoading)
+  } else if (!rows.length && !shown.length && !reported.length && !referenceMatches.length && !searchLoading)
     target.append(
       el(
         "p",
@@ -1294,7 +1300,7 @@ function renderEvidence() {
   const change = openedChange?.id === c.id && !area ? openedChange.change : null;
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city);
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null));
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert"
     ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
@@ -1312,6 +1318,7 @@ function renderEvidence() {
       advisoryRoadContext.unmatched, advisoryRoadContext.failed, advisoryRoadContext.limited] : null,
     c.trigger,
     glance,
+    c.report && reportView.markOf(c),
     people,
     change,
     area,
@@ -1367,7 +1374,7 @@ function renderEvidence() {
       ...(glance.rows.length ? [tableOf(glance.rows as CityRow[])] : []),
       ...(people?.rows.length ? [el("h3", people.label), tableOf(people.rows)] : []), ...(people?.gaps ? [el("p", people.gaps, "quality")] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(city || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+      ...(city || c.report || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
     for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
@@ -1375,6 +1382,7 @@ function renderEvidence() {
     ...(c.change === c.name ? [] : [el("p", c.change, "summary")]),
     el("p", c.quality, "quality"),
   );
+  if (c.report) out.append(...reportView.actions(c, c.report.ask === "Caltrans" ? areaContacts?.agencies.caltrans?.phone : undefined));
   if (change) out.prepend(...changeWords(change));
   if (city) {
     out.append(cityPanel.copyButton(c), cityPanel.pdfButton([c.id], c.name));
@@ -1709,6 +1717,7 @@ function updateMap() {
       }),
     ];
   }
+  features = [...reportView.features(c?.id ?? null), ...features];
   const featureKey = (f: any) => JSON.stringify([f.id, f.properties?.id, f.geometry]);
   features = [...new Map(features.map((f) => [featureKey(f), f])).values()];
   // Mark the selected place so a renderer can emphasise it (MapLibre ignores the property).

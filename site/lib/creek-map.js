@@ -3,13 +3,14 @@
 import {RANGE_MAX_AGE} from './creek-range-model.js';
 import {RAIN_BANDS} from './rain-presentation.js';
 
-/** All six watersheds, with room for the cards beside their gauges. */
-export const CREEK_VIEW=Object.freeze([-121.03,35.93,-118.93,37.12]);
+/** All six watersheds, with room for the cards beside their gauges. The headline panel covers the upper left of the map, so the view
+ *  reaches past the county to the west and Panoche Creek's gauge stands clear of it. */
+export const CREEK_VIEW=Object.freeze([-121.85,35.93,-118.93,37.12]);
 /** On a phone the map tools cover the upper right, so the creeks sit lower. */
 export const CREEK_VIEW_PHONE=Object.freeze([-121.03,36.05,-118.93,37.62]);
 const FILE='creek-watersheds.json';
 /** Where each card sits on its pointer, so neighbours do not cover each other: 0 left, 1 right. */
-const POINTER={MLPC1:.12,LTDC1:.88,LGCC1:.12,WARC1:.88,LGAC1:.12,PNEC1:.62};
+const POINTER={MLPC1:.12,LTDC1:.88,LGCC1:.12,WARC1:.88,LGAC1:.12,PNEC1:.12};
 /** Three-day totals need wider steps than the six-hour rain map; the colours are the same, dark blue to pale yellow. */
 export const CREEK_RAIN=Object.freeze([[0,'0–<1'],[1,'1–<2'],[2,'2–<3'],[3,'3–<4'],[4,'4–<6'],[6,'6+']]
  .map(([value,label],i)=>Object.freeze({value,label,color:RAIN_BANDS[i].color})));
@@ -41,7 +42,16 @@ export function creekLevel(display,now=Date.now()){
   // The main forecast can sit above that level; then the card gives the forecast alone.
   reach:tenth!==null&&(forecast===null||tenth>forecast+.05)?tenth:null,
   stage:stages[0]?.value??null,
+  chance:creekChance(range,current,stages[0]?.value,now),
   state:passed.some(t=>FLOOD.has(t.level))?'flood':passed.length?'action':'quiet'};
+}
+
+/** How many model runs reach the first published stage, once at least 1 in 10 do. Not given when the creek is already there, when the
+ *  runs were counted against another stage, or when their highest hours have passed. */
+function creekChance(range,current,stage,now){
+ const a=range?.action;
+ if(!a||a.stage!==stage||!(a.runs*10>=range.runs)||current!==null&&current>=stage||range.peak&&range.peak.to<now)return null;
+ return {runs:a.runs,of:range.runs};
 }
 
 /** The nearest mapped height to the snow line: a shape at 5,500 ft stands for 5,250 to 5,750 ft. */
@@ -75,7 +85,7 @@ export function creekLayer(shapes,concerns,gauges,now=Date.now()){
   if(high)snow.push({type:'Feature',geometry:high,properties:{creek:id}});
   labels.push({type:'Feature',geometry:{type:'Point',coordinates:label},properties:{...properties,title:name.startsWith('Lower')?'Lower Los Gatos\nCreek watershed':`${name}\nwatershed`,amount:basin?`${basin.total} rain`:'No rain forecast',short:basin?.total??''}});
   cards.push({type:'Feature',geometry:gauge.geometry,properties:{id:gauge.properties.id,creek:id,name,hoverText:levelText(name,level),
-   color:CREEK_COLORS[level.state],rank:level.state==='quiet'?1:0,card:{name,level,pointer:POINTER[id]??.5}}});
+   color:CREEK_COLORS[level.state],rank:level.state!=='quiet'?0:level.chance?1:2,card:{name,level,pointer:POINTER[id]??.5}}});
  }
  return {areas,lines,snow,labels,cards,creeks};
 }
@@ -84,7 +94,8 @@ const ft=v=>`${v.toFixed(1)} ft`.replace('-','−');
 export function levelText(name,level){
  return [name,level.current===null?'No current reading':`${ft(level.current)} now`,level.forecast===null?'No level forecast':`Forecast high ${ft(level.forecast)}`,
   ...(level.reach===null?[]:[`Could reach ${ft(level.reach)}: about 1 in 10 CNRFC model runs go above that`]),
-  level.stage===null?'No published action stage':`Action stage ${ft(level.stage)}`].join('\n');
+  level.stage===null?'No published action stage':`Action stage ${ft(level.stage)}`,
+  ...(level.chance?[`${level.chance.runs} of ${level.chance.of} CNRFC model runs reach that stage in the next 5 days`]:[])].join('\n');
 }
 
 /** The Creeks button's answer: a creek forecast past a published stage first, then the watershed with the most rain. */
@@ -103,6 +114,8 @@ export function creekAnswer(creeks){
 
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 export const CARD_SCALE=2;
+/** A card that says how many runs reach the stage is wider, and keeps that line on a phone too. */
+const cardSize=(level,small)=>level.chance?{W:small?264:280,B:small?116:126}:{W:small?212:250,B:small?88:126};
 /** The box and pointer every level card is drawn in, `B` high with 26 more for the pointer, which is above the box when it hangs `below` its place. `text` returns the width it used. */
 export function cardFrame({W,B,pointer,edge,strong=false,below=false,createCanvas=()=>document.createElement('canvas')}){
  const P=W*pointer,canvas=createCanvas();canvas.width=W;canvas.height=B+26;
@@ -119,10 +132,11 @@ export function cardFrame({W,B,pointer,edge,strong=false,below=false,createCanva
  return {c,box,text};
 }
 /** Creek level card, drawn at 2x: a column of water on the left (white now, tinted to the forecast high, faint to the 1 in 10 high,
- *  red mark at the action stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size. */
-export function creekCard({name,level,pointer},{small=false,createCanvas=()=>document.createElement('canvas')}={}){
- const W=small?212:250,B=small?88:126,H=B+26,edge=CREEK_COLORS[level.state],{current,forecast,reach,stage}=level;
- const {c,box,text}=cardFrame({W,B,pointer,edge,strong:level.state!=='quiet',createCanvas});
+ *  red mark at the action stage) and the numbers beside it. `small` leaves out the last line, for a phone at county size, unless it says
+ *  how many model runs reach the stage. */
+export function creekCard({name,level,pointer,below=false},{small=false,createCanvas=()=>document.createElement('canvas')}={}){
+ const {W,B}=cardSize(level,small),H=B+26,edge=CREEK_COLORS[level.state],{current,forecast,reach,stage,chance}=level;
+ const {c,box,text}=cardFrame({W,B,pointer,edge,strong:level.state!=='quiet',below,createCanvas});
  const L=17,w=small?16:20,T=18,D=B-16,values=[current,forecast,reach,stage].filter(v=>v!==null);
  const lo=Math.min(0,...values),hi=Math.max(...values,lo+1),y=v=>D-(v-lo)/(hi-lo)*(D-T);
  c.save();box(L,T,w,D-T,5);c.clip();
@@ -144,8 +158,44 @@ export function creekCard({name,level,pointer},{small=false,createCanvas=()=>doc
   x+=text(num(forecast),x,71,32,700,strong)+5;text('ft',x,71,21,600,strong);
  }else if(current!==null){x+=text(num(current),x,71,32,700,strong)+5;text('ft now',x,71,21,600,'#b8cad3');}
  else text('No level data',X,68,21,600,'#b8cad3');
- if(!small)text(reach!==null?`could reach ${num(reach)}`:forecast===null?'no forecast':'forecast high',X,102,20,500,'#b8cad3');
+ if(chance)text(`${chance.runs} of ${chance.of} runs hit ${Number(stage.toFixed(1))} ft`,X,102,20,600,'#ffcf94');
+ else if(!small)text(reach!==null?`could reach ${num(reach)}`:forecast===null?'no forecast':'forecast high',X,102,20,500,'#b8cad3');
  return c.getImageData(0,0,W,H);
 }
-/** Pixels to move a card sideways so its pointer stands on the gauge. */
-export const cardOffset=(pointer,small=false)=>[(small?212:250)/CARD_SCALE*(.5-pointer),0];
+/** Pixels to move a card sideways so its pointer stands on the gauge. @param {{level:any,pointer:number}} card */
+export const cardOffset=(card,small=false)=>[cardSize(card.level,small).W/CARD_SCALE*(.5-card.pointer),0];
+/** The room a card takes on screen when it points at `x`, `y`: its box, and the thin pointer between the box and the place. */
+const cardRoom=(x,y,w,h,pointer,below)=>{
+ const STEM=14,left=x-w*pointer;
+ return [{left,right:left+w,top:below?y+STEM:y-h,bottom:below?y+h:y-STEM},{left:x-5,right:x+5,top:below?y:y-STEM,bottom:below?y+STEM:y}];
+};
+export const areaRoom=(x,y,image,{pointer,below})=>cardRoom(x,y,image.width/CARD_SCALE,image.height/CARD_SCALE,pointer,below);
+const GAP=2,hits=(a,b)=>a.left<b.right+GAP&&b.left<a.right+GAP&&a.top<b.bottom+GAP&&b.top<a.bottom+GAP;
+const dot=({x,y},r)=>({left:x-r,right:x+r,top:y-r,bottom:y+r});
+/** The side an area's label hangs to: its usual one, or a free side that covers fewer creek gauges. A creek past its stage counts most,
+ *  then one whose model runs reach it.
+ * @param {{x:number,y:number,rank:number}[]} gauges @param {{left:number,right:number,top:number,bottom:number}[]} taken other areas' labels */
+export function placeLabel(x,y,size,below,usual,gauges,taken,width=Infinity){
+ const covers=p=>gauges.reduce((sum,g)=>sum+(hits(areaRoom(x,y,size,{pointer:p,below})[0],dot(g,4))?100/10**g.rank:0),0);
+ const free=p=>{const room=areaRoom(x,y,size,{pointer:p,below});return room[0].left>=0&&room[0].right<=width&&!taken.some(t=>room.some(r=>hits(r,t)));};
+ return [usual,...[.5,.07,.93].filter(free)].reduce((best,p)=>covers(p)<covers(best)?p:best);
+}
+/** Where each creek card can stand without covering another label: its usual side first, then the other sides, then below its gauge.
+ *  Creeks past their stage choose first, then those whose model runs reach it. The first one takes another side when that leaves room for
+ *  more of the rest. A creek with no free place has no entry, and the map shows its dot.
+ * @param {{creek:string,x:number,y:number,rank:number,card:any}[]} cards gauges on screen @param {{left:number,right:number,top:number,bottom:number}[]} taken labels that stay put
+ * @param {{width:number,height:number,small:boolean}} view @returns {Map<string,{pointer:number,below:boolean}>} */
+export function placeCards(cards,taken,{width,height,small}){
+ const order=[...cards].sort((a,b)=>a.rank-b.rank);
+ /** Free sides in order of preference. Another creek's gauge should stay in sight, but a card over its dot is better than no card. */
+ const sides=({creek,x,y,card},full)=>{
+  const {W,B}=cardSize(card.level,small),others=cards.filter(c=>c.creek!==creek).map(c=>dot(c,4));
+  return [false,true].flatMap(below=>[...new Set([card.pointer,.5,.88,.12,.93,.07])].map(pointer=>({pointer,below,room:cardRoom(x,y,W/CARD_SCALE,(B+26)/CARD_SCALE,pointer,below)})))
+   .filter(({room:[box,stem]})=>box.left>=0&&box.right<=width&&box.top>=0&&box.bottom<=height&&!full.some(t=>hits(box,t)||hits(stem,t)))
+   .map(s=>({...s,covers:others.some(d=>hits(s.room[0],d))})).sort((a,b)=>Number(a.covers)-Number(b.covers));
+ };
+ const fill=(places,full,rest)=>{for(const c of rest){const [best]=sides(c,full);if(best){places.set(c.creek,{pointer:best.pointer,below:best.below});full.push(...best.room);}}return places;};
+ const [first,...rest]=order;if(!first)return new Map();
+ const tries=sides(first,taken).map(s=>fill(new Map([[first.creek,{pointer:s.pointer,below:s.below}]]),[...taken,...s.room],rest));
+ return tries.length?tries.reduce((best,t)=>t.size>best.size?t:best):fill(new Map(),[...taken],rest);
+}

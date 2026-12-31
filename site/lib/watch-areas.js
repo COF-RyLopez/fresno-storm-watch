@@ -161,12 +161,16 @@ export function areaLayer(areas,shapes=null,open=null,changed=[]){
    return geometry?[{type:'Feature',geometry,properties:{id:a.id,color:CREEK_COLORS[a.state]}}]:[];})};
 }
 const FONT='system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+/** How big areaCard() is, in the picture's own pixels. @param {{name:string,line?:string,changed?:boolean}} card */
+export function areaCardSize({name,line='',changed=false},{createCanvas=()=>document.createElement('canvas')}={}){
+ const probe=createCanvas().getContext('2d');if(!probe)throw Error('Area card rendering unavailable');
+ const measure=(text,weight,size)=>{probe.font=`${weight} ${size}px ${FONT}`;return probe.measureText(text).width;};
+ return {width:Math.ceil(Math.max(measure(name,700,27),line?measure(line,600,23):0))+44+(changed?36:0),height:(line?88:58)+26};
+}
 /** The place's name, over one short reason when it is given, in the frame every level card uses.
  *  @param {{name:string,line?:string,state:'action'|'flood',pointer?:number,below?:boolean,changed?:boolean}} card */
 export function areaCard({name,line='',state,pointer=.5,below=false,changed=false},{createCanvas=()=>document.createElement('canvas')}={}){
- const probe=createCanvas().getContext('2d');if(!probe)throw Error('Area card rendering unavailable');
- const measure=(text,weight,size)=>{probe.font=`${weight} ${size}px ${FONT}`;return probe.measureText(text).width;};
- const W=Math.ceil(Math.max(measure(name,700,27),line?measure(line,600,23):0))+44+(changed?36:0),B=line?88:58;
+ const {width:W,height}=areaCardSize({name,line,changed},{createCanvas}),B=height-26;
  const {c,text}=cardFrame({W,B,pointer,edge:CREEK_COLORS[state],strong:true,below,createCanvas});
  text(name,22,39,27,700,'#fff');if(line)text(line,22,69,23,600,state==='flood'?'#ffb3a8':'#ffcf94');
  if(changed){

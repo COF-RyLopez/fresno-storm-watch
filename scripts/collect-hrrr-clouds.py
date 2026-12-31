@@ -37,6 +37,10 @@ RADIUS = 6378137
 CLOUD_PATH = 1.  # g/m2 overhead
 FOG_WATER = .017  # g/m3 at the ground
 BOUNDS = (-121.5, 35.5, -117.7, 38.65)
+# California and the ocean beside it, for the 3D map only: the same number of cells, each about 12 km across, so the clouds
+# around the county do not stop at the edge of the detailed box.
+WIDE_BOUNDS = (-125.5, 32., -113., 42.5)
+WIDE_SAMPLES = 4  # each wide cell averages 4 x 4 points of the 3 km model
 HOURS = range(1, 13)
 MAX_MESSAGE = 6_000_000
 WIND_LEVEL = "10 m above ground"
@@ -77,12 +81,12 @@ def download(cycle: datetime, hour: int) -> tuple[str, dict]:
     return url, ranges
 
 
-def region_grid() -> tuple[list[float], tuple[np.ndarray, np.ndarray]]:
-    west, south, east, north = BOUNDS
+def region_grid(limits=BOUNDS, samples=1) -> tuple[list[float], tuple[np.ndarray, np.ndarray]]:
+    west, south, east, north = limits
     project = Transformer.from_crs(4326, 3857, always_xy=True)
     xmin, ymin = project.transform(west, south)
     xmax, ymax = project.transform(east, north)
-    _, rows, columns = SHAPE
+    rows, columns = SHAPE[1] * samples, SHAPE[2] * samples
     x = xmin + (np.arange(columns) + .5) * (xmax - xmin) / columns
     y = ymin + (np.arange(rows) + .5) * (ymax - ymin) / rows
     grid_x, grid_y = np.meshgrid(x, y)
@@ -227,14 +231,31 @@ class Sampler:
                 + (values[y + 1, x] * (1 - fx) + values[y + 1, x + 1] * fx) * fy)
 
 
-def collect_frame(cycle: datetime, hour: int,
-                  grid: tuple[np.ndarray, np.ndarray], pool: ThreadPoolExecutor, county: np.ndarray) -> dict:
+def block_mean(values: np.ndarray, size: int = WIDE_SAMPLES) -> np.ndarray:
+    rows, columns = values.shape
+    return values.reshape(rows // size, size, columns // size, size).mean(axis=(1, 3))
+
+
+def save_volume(stem: str, fields: dict, wind: bytes = b"") -> dict:
+    cells = water_volumes(fields)
+    terrain = np.rint(fields["HGT", "surface"]).astype("<i2")
+    body = gzip.compress(pack(cells) + terrain.tobytes() + wind, mtime=0)
+    checksum = sha256(body).hexdigest()
+    name = f"{stem}-{checksum[:12]}.gz"
+    (OUTPUT / name).write_bytes(body)
+    LOG.info("HRRR clouds %s, %s bytes, %s occupied cells", name, len(body), np.count_nonzero(cells))
+    return {"file": name, "sha256": checksum, "bytes": len(body)}
+
+
+def collect_frame(cycle: datetime, hour: int, grid: tuple[np.ndarray, np.ndarray], pool: ThreadPoolExecutor,
+                  county: np.ndarray, wide_grid: tuple[np.ndarray, np.ndarray]) -> dict:
     url, ranges = download(cycle, hour)
     valid = cycle + timedelta(hours=hour)
     first = read(url, MAX_MESSAGE, ranges["HGT", "surface"])
-    sample = Sampler(gribberish.parse_grib_message_metadata(first, 0), grid)
+    surface = gribberish.parse_grib_message_metadata(first, 0)
+    sample, wide_sample = Sampler(surface, grid), Sampler(surface, wide_grid)
 
-    def field(key: tuple[str, str]) -> tuple[np.ndarray, str, bool | None]:
+    def field(key: tuple[str, str]) -> tuple[np.ndarray, str, bool | None, np.ndarray | None]:
         variable, level = key
         data = read(url, MAX_MESSAGE, ranges[key])
         meta = gribberish.parse_grib_message_metadata(data, 0)
@@ -250,29 +271,26 @@ def collect_frame(cycle: datetime, hour: int,
             raise ValueError(f"HRRR field metadata changed for {key}")
         values = gribberish.parse_grib_array(data, 0).reshape(meta.grid_shape)
         relative = grid_relative_wind(data) if level == WIND_LEVEL else None
-        return sample(values), meta.proj, relative
+        wide = None if level == WIND_LEVEL else block_mean(wide_sample(values))
+        return sample(values), meta.proj, relative, wide
 
     cloud_keys = [key for key in ranges if key not in WIND_FIELDS]
-    fields = {key: result[0] for key, result in zip(cloud_keys, pool.map(field, cloud_keys))}
-    cells = water_volumes(fields)
-    terrain = np.rint(fields["HGT", "surface"]).astype("<i2")
+    results = dict(zip(cloud_keys, pool.map(field, cloud_keys)))
+    fields = {key: result[0] for key, result in results.items()}
     wind = b""
     try:
         if not all(key in ranges for key in WIND_FIELDS):
             raise ValueError("10 m wind fields missing from the run")
-        (u, crs, relative), (v, v_crs, v_relative) = pool.map(field, WIND_FIELDS)
+        (u, crs, relative, _), (v, v_crs, v_relative, _) = pool.map(field, WIND_FIELDS)
         if crs != v_crs or relative != v_relative:
             raise ValueError("Wind axes differ between components")
         wind = projected_wind(u, v, crs, grid, bool(relative))
     except (OSError, ValueError) as error:
         LOG.warning("HRRR %s +%dh wind unavailable: %s", cycle, hour, error)
-    body = gzip.compress(pack(cells) + terrain.tobytes() + wind, mtime=0)
-    checksum = sha256(body).hexdigest()
-    name = f"{cycle:%Y%m%d%H}-f{hour:02d}-{checksum[:12]}.gz"
-    (OUTPUT / name).write_bytes(body)
-    LOG.info("HRRR %s +%dh, %s bytes, %s occupied cells", cycle, hour, len(body), np.count_nonzero(cells))
-    return {"file": name, "sha256": checksum, "bytes": len(body), "lead": hour,
-            "valid": valid.isoformat(), "wind": bool(wind), "sky": sky_summary(fields, county)}
+    stem = f"{cycle:%Y%m%d%H}-f{hour:02d}"
+    return {**save_volume(stem, fields, wind), "lead": hour, "valid": valid.isoformat(), "wind": bool(wind),
+            "sky": sky_summary(fields, county),
+            "wide": save_volume(f"{stem}-wide", {key: result[3] for key, result in results.items()})}
 
 
 def save_manifest(manifest: dict) -> None:
@@ -290,17 +308,20 @@ def reuse_snapshot(url: str, manifest: dict, cycle: datetime, bounds: list[float
             or [frame["lead"] for frame in manifest["frames"]] != list(HOURS)):
         raise ValueError("Prior forecast grid or run changed")
     for frame in manifest["frames"]:
-        digest, lead = frame["sha256"], frame["lead"]
-        if not re.fullmatch(r"[a-f0-9]{64}", digest):
-            raise ValueError("Invalid prior forecast checksum")
-        name = f"{cycle:%Y%m%d%H}-f{lead:02d}-{digest[:12]}.gz"
-        if (frame["file"] != name
-                or frame["valid"] != (cycle + timedelta(hours=lead)).isoformat()):
+        lead = frame["lead"]
+        if frame["valid"] != (cycle + timedelta(hours=lead)).isoformat():
             raise ValueError("Invalid prior forecast record")
-        body = read(url + name, MAX_FRAME)
-        if len(body) != frame["bytes"] or sha256(body).hexdigest() != digest:
-            raise ValueError("Prior forecast frame integrity check failed")
-        (OUTPUT / name).write_bytes(body)
+        for record, part in ((frame, ""), (frame["wide"], "-wide")):
+            digest = record["sha256"]
+            if not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise ValueError("Invalid prior forecast checksum")
+            name = f"{cycle:%Y%m%d%H}-f{lead:02d}{part}-{digest[:12]}.gz"
+            if record["file"] != name:
+                raise ValueError("Invalid prior forecast record")
+            body = read(url + name, MAX_FRAME)
+            if len(body) != record["bytes"] or sha256(body).hexdigest() != digest:
+                raise ValueError("Prior forecast frame integrity check failed")
+            (OUTPUT / name).write_bytes(body)
     save_manifest(manifest)
     LOG.info("Reused verified HRRR cloud snapshot for %s", cycle)
 
@@ -311,6 +332,7 @@ def collect(reuse_url: str | None) -> None:
     cycle -= timedelta(hours=cycle.hour % 3)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     bounds, grid = region_grid()
+    wide_bounds, wide_grid = region_grid(WIDE_BOUNDS, WIDE_SAMPLES)
     county = county_mask(grid)
     previous = None
     if reuse_url:
@@ -322,14 +344,14 @@ def collect(reuse_url: str | None) -> None:
         for candidate in (cycle, cycle - timedelta(hours=3)):
             if (reuse_url and isinstance(previous, dict) and previous.get("run") == candidate.isoformat()
                     and previous.get("version") == OUTPUT_VERSION
-                    and all(frame.get("wind") and frame.get("sky") for frame in previous.get("frames", ()))):
+                    and all(frame.get("wind") and frame.get("sky") and frame.get("wide") for frame in previous.get("frames", ()))):
                 try:
                     reuse_snapshot(reuse_url, previous, candidate, bounds)
                     return
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     LOG.info("Prior HRRR cloud snapshot did not verify: %s", error)
             try:
-                frames = [collect_frame(candidate, hour, grid, pool, county) for hour in HOURS]
+                frames = [collect_frame(candidate, hour, grid, pool, county, wide_grid) for hour in HOURS]
                 break
             except (OSError, ValueError) as error:
                 LOG.info("HRRR run %s unavailable; checking the earlier run: %s", candidate, error)
@@ -340,7 +362,8 @@ def collect(reuse_url: str | None) -> None:
                 return
             raise ValueError("No complete recent HRRR cloud forecast")
     manifest = {"version": OUTPUT_VERSION, "run": candidate.isoformat(), "shape": SHAPE,
-                "channels": CHANNELS, "bands": BANDS, "bounds3857": bounds, "heightRange": [0, HEIGHT],
+                "channels": CHANNELS, "bands": BANDS, "bounds3857": bounds, "wideBounds3857": wide_bounds,
+                "heightRange": [0, HEIGHT],
                 "frames": frames}
     save_manifest(manifest)
 

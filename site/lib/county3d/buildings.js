@@ -30,13 +30,14 @@ async function inflate(response) {
 }
 
 /**
- * @param {{county: ReturnType<typeof import('./core.js').createCountyScene>, baseUrl: string|URL}} options
+ * @param {{county: ReturnType<typeof import('./core.js').createCountyScene>, baseUrl: string|URL, shade?: ReturnType<typeof import('./cloud-shade.js').createCloudShade>}} options
  */
-export function createBuildings({ county, baseUrl }) {
+export function createBuildings({ county, baseUrl, shade = null }) {
   const { scene, camera, controls, frame } = county, k = frame.k, base = new URL(baseUrl, location.href);
   const material = facadeMaterial(county.uniforms);
   const group = new THREE.Group(); scene.add(group);
   const tree = treeGeometry(1), farTree = treeGeometry(0), treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
+  for (const m of [material, treeMaterial]) shade?.attach(m);
   // compile the building shader up front: its first draw otherwise stalls a frame for ~180 ms
   county.renderer.compileAsync?.(new THREE.Mesh(new THREE.BoxGeometry(), material), camera, scene).catch(() => {});
   const tiles = new Map(); // 'x/y' -> {state, mesh, used}

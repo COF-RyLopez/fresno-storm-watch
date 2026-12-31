@@ -19,7 +19,7 @@ Its map card is dashed and shows the forecast high.
 
 - Each run's highest flow over the 5 days after the run time is kept. The runs are sorted, and the 1 in 2, 1 in 4 and 1 in 10 levels taken.
 - Heights come from the NWPS rating table. Above the top of the table no height is given (Mill Creek's table ends near 12,300 cfs).
-- For a creek with a published action stage, the job counts how many runs reach it.
+- For a creek with a published action stage, the job counts how many runs reach it. The Creeks card shows the count from 1 in 10 up ([creeks-layer.md](creeks-layer.md)).
 - If a check fails, the last good runs stay with their own time. Command drops them once the run is 36 hours old.
 
 ## Limits

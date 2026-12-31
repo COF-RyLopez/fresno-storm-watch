@@ -82,6 +82,7 @@ export interface Modules {
   "city-sheet": typeof import("../../site/lib/city-sheet.js");
   "agency-sheet": typeof import("../../site/lib/agency-sheet.js");
   "creek-map": typeof import("../../site/lib/creek-map.js");
+  "report-icon": typeof import("../../site/lib/report-icon.js");
   "watch-areas": typeof import("../../site/lib/watch-areas.js");
   "report-picture": typeof import("../../site/lib/report-picture.js");
   "agency-report": typeof import("../../site/lib/agency-report.js");
@@ -102,6 +103,7 @@ export interface Modules {
   "storm-peak": typeof import("../../site/lib/storm-peak.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
+  "week-two": typeof import("../../site/lib/week-two.js");
   "weather-readout": typeof import("../../site/lib/weather-readout.js");
   "weather-field": typeof import("../../site/lib/weather-field.js");
   "who-affected": typeof import("../../site/lib/who-affected.js");
