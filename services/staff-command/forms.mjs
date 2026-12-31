@@ -1,6 +1,6 @@
-// Practice ICS forms. Block names and numbers follow FEMA's NIMS ICS Forms Booklet (FEMA 502-2). The 209 keeps only its main
-// blocks, so it is titled as adapted, which the booklet asks for. Nothing typed here is sent or saved.
-// Each block: [number and name, kind, what fills it]. Kinds: line, text, day, sign.
+// Practice ICS forms. Block names and numbers follow FEMA's NIMS ICS Forms Booklet (FEMA 502-2). The 209 and 211 keep only
+// their main blocks, so they are titled as adapted, which the booklet asks for. Nothing typed here is sent or saved.
+// Each block: [number and name, kind, what fills it, columns]. Kinds: line, text, day, sign, rows. A column is [name, what fills its first row].
 const period = [['Operational period: from', 'day', 'from'], ['Operational period: to', 'day', 'to']];
 export const forms = {
   201: { title: 'Incident Briefing', by: 'First incident commander', blocks: [
@@ -22,10 +22,20 @@ export const forms = {
     ['25. Areas affected', 'text', 'areas'], ['28. Significant events for the time period', 'text'], ['30. Damage assessment', 'text'],
     ['35. Weather concerns', 'text', 'situation'], ['36. Projected activity in the next 12, 24, 48 and 72 hours', 'text'],
     ['37. Strategic objectives', 'text', 'objectives'], ['12. Prepared by', 'sign', 'me'], ['14. Approved by', 'sign']] },
+  211: { title: 'Check-In List, adapted: main blocks only', by: 'Check-in recorder', blocks: [
+    ['1. Incident name', 'line', 'name'], ['2. Incident number', 'line', 'number'], ['3. Check-in location', 'line', 'place'], ['4. Start date and time', 'day', 'arrived'],
+    ['Who checked in', 'rows', 'person', [['5. Name', 'person'], ['7. Date and time checked in', 'arrived'], ['10. Work phone or radio'], ['11. Home agency', 'agency'], ['14. Assignment', 'position']]],
+    ['17. Prepared by', 'sign']] },
   213: { title: 'General Message', by: 'Anyone', blocks: [
     ['1. Incident name (optional)', 'line', 'name'], ['2. To (name and position)', 'line'], ['3. From (name and position)', 'line', 'sender'],
     ['4. Subject', 'line'], ['5 and 6. Date and time', 'day', 'now'], ['7. Message', 'text'], ['8. Approved by', 'sign'],
     ['9. Reply', 'text'], ['10. Replied by', 'sign']] },
+  214: { title: 'Activity Log', by: 'Anyone, for themselves or their unit', blocks: [
+    ['1. Incident name', 'line', 'name'], ...period.map(([a, b, c]) => ['2. ' + a, b, c]),
+    ['3. Name', 'line', 'person'], ['4. ICS position', 'line', 'position'], ['5. Home agency and unit', 'line', 'agency'],
+    ['6. Resources assigned', 'rows', null, [['Name'], ['ICS position'], ['Home agency']]],
+    ['7. Activity log', 'rows', 'log', [['Date and time', 'arrived'], ['Notable activity', 'checkin']]],
+    ['8. Prepared by', 'sign', 'me']] },
 };
 
 // The wording came from trial runs in County Copilot on Dec 31, 2026. Try it there again after changing it.
@@ -53,6 +63,7 @@ export const setup = [
   ['from', 'This shift starts', 'day', ''], ['to', 'This shift ends', 'day', ''],
   ['lead', 'Incident commander or EOC director, and agency', 'line', 'Sample Person E, Sample County OES'],
   ['person', 'Your name', 'line', 'Sample Person F'], ['position', 'Your position', 'line', 'Planning Section Chief'],
+  ['agency', 'Your home agency', 'line', 'Sample County Public Works'], ['place', 'Where you checked in', 'line', 'Sample EOC'], ['arrived', 'When you checked in', 'day', ''],
   ['objectives', 'Objectives', 'text', '1. Keep people and responders safe.\n2. Keep Sample Highway open, or tell people quickly if it closes.\n3. Send one update to all partners every 4 hours.'],
   ['roster', 'Who is in each position', 'text', 'Operations: Sample Person A\nPlanning: Sample Person F\nLogistics: Sample Person C\nPublic information: Sample Person D'],
 ];
@@ -107,12 +118,13 @@ const grow = box => { box.style.height = 'auto'; box.style.height = box.scrollHe
 const typed = {};
 let found, failed = false, shown;
 const shift = Object.fromEntries(setup.map(([key, , , value]) => [key, value]));
-shift.from = stamp(Date.now());
+shift.from = shift.arrived = stamp(Date.now());
 shift.to = stamp(Date.now() + 432e5);
 function filled(key) {
   if (key in shift) return shift[key];
   if (key === 'sender') return [shift.person, shift.position].filter(Boolean).join(', ');
   if (key === 'now') return stamp(Date.now());
+  if (key === 'checkin') return 'Checked in at ' + (shift.place || 'the EOC') + (shift.position ? ' as ' + shift.position : '') + '.';
   if (key === 'county') return 'California, Fresno County';
   if (key === 'map') return 'Attach the map printed from Command.';
   if (!key) return '';
@@ -143,13 +155,36 @@ function draw(number) {
   typed[number] ??= {};
   press(number);
   sheet.append(el('p', 'PRACTICE. Not an official record.', 'mark'), el('h2', 'ICS ' + number + ': ' + form.title), el('p', 'Usually prepared by: ' + form.by, 'by'));
-  form.blocks.forEach(([name, kind, key], index) => {
+  form.blocks.forEach(([name, kind, key, columns], index) => {
     const row = el('div', null, 'block ' + kind);
     if (kind === 'sign') {
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', name);
       row.append(el('b', name));
       for (const what of ['Name', 'Position', 'Signature', 'Date and time']) field(row, what, 'line', key === 'me' ? { Name: shift.person, Position: shift.position }[what] ?? '' : '', index + what);
+    } else if (kind === 'rows') {
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', name);
+      const log = key === 'log', count = index + 'rows', list = el('div');
+      const line = at => {
+        const entry = el('div', null, log ? 'entry log' : 'entry');
+        columns.forEach(([what, fill], column) => field(entry, what, log && column ? 'text' : 'line', at ? '' : filled(fill), index + '.' + at + '.' + column));
+        list.append(entry);
+        return entry;
+      };
+      typed[number][count] ??= 1;
+      for (let at = 0; at < typed[number][count]; at++) line(at);
+      const more = Object.assign(el('button', log ? 'Add an entry' : 'Add a person', 'more'), { type: 'button' });
+      more.addEventListener('click', () => {
+        const at = typed[number][count]++;
+        // A new row starts with the time now, and the person can change it.
+        const when = columns.findIndex(([, fill]) => fill === 'arrived');
+        if (when >= 0) typed[number][index + '.' + at + '.' + when] = stamp(Date.now());
+        const entry = line(at);
+        entry.querySelectorAll('textarea').forEach(grow);
+        entry.querySelector(log ? 'textarea' : 'input').focus();
+      });
+      row.append(el('b', name), list, more);
     } else {
       field(row, name, kind, filled(key), index);
       if (FROM_NWS.includes(key)) row.append(el('small', failed ? 'Could not reach the Weather Service. Type this in, and do not read it as no alerts.' : 'Filled in from the Weather Service. Check it before you use it.', failed ? 'bad' : ''));
@@ -170,6 +205,12 @@ function draw(number) {
   document.querySelector('main').replaceChildren(sheet);
   sheet.querySelectorAll('textarea').forEach(grow);
 }
+// The entries on the activity log, one line each, oldest first as typed.
+function activity() {
+  const at = forms[214].blocks.findIndex(([, , key]) => key === 'log'), mine = typed[214] ?? {};
+  return Array.from({ length: mine[at + 'rows'] ?? 1 }, (_, row) => [0, 1].map(column =>
+    (mine[at + '.' + row + '.' + column] ?? (row ? '' : filled(['arrived', 'checkin'][column]))).trim()).filter(Boolean).join(': ')).filter(Boolean).join('\\n');
+}
 let task = 'handoff', notes = '';
 function copilot() {
   shown = 'copilot';
@@ -184,6 +225,8 @@ function copilot() {
   }
   const mine = el('label'), box = el('textarea'), out = el('label'), all = el('textarea');
   mine.append(el('span', about.notes), box);
+  const log = Object.assign(el('button', 'Add my ICS 214 log'), { type: 'button' });
+  log.addEventListener('click', () => { notes = [notes.trim(), activity()].filter(Boolean).join('\\n'); box.value = notes; grow(box); write(); });
   out.append(el('span', 'What Copilot will get'), all);
   all.readOnly = true;
   const facts = found ? found.situation + '\\n\\n' + found.areas : failed
@@ -200,7 +243,7 @@ function copilot() {
     catch { all.select(); state.textContent = 'This browser blocked copying. The text is selected, so copy it from there.'; }
   });
   sheet.append(el('h2', 'Use County Copilot'), el('p', 'Copilot cannot see Command or the web. This gives it the storm facts, the task and the rules in one paste.', 'by'),
-    picks, mine, el('small', 'Do not put in medical details or anything your department has not cleared for Copilot.'), copy, state, out,
+    picks, mine, ...(task === 'handoff' ? [log] : []), el('small', 'Do not put in medical details or anything your department has not cleared for Copilot.'), copy, state, out,
     el('p', 'Copilot can be wrong. A person checks every draft, and a Spanish speaker checks the Spanish.', 'mark'));
   document.querySelector('main').replaceChildren(sheet);
   write();
@@ -249,6 +292,11 @@ article { margin-top: 16px; padding: 20px; border-radius: 6px; background: #fff;
 .block { padding: 8px; border: 1px solid #6b7580; margin-top: -1px; }
 .block.sign { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .sign b { grid-column: 1 / -1; }
+.entry { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; padding: 8px 0; border-bottom: 1px solid #b9c3cd; }
+.entry label { align-content: start; }
+.entry textarea { min-height: 44px; }
+.more { margin-top: 8px; }
+@media screen and (min-width: 600px) { .entry.log { grid-template-columns: 180px 1fr; } }
 label { display: grid; gap: 4px; }
 label span { font-weight: 600; font-size: 14px; }
 .sign label span { font-weight: 400; }
@@ -265,10 +313,15 @@ article > label { margin-top: 8px; }
 .print { background: #14181d; color: #fff; }
 @media print {
   body { padding: 0; max-width: none; background: #fff; font-size: 11pt; }
-  header, .print { display: none; }
+  header, .print, .more { display: none; }
+  .block.rows { break-inside: auto; }
+  .entry { break-inside: avoid; }
   article { margin: 0; padding: 0; }
   .block { break-inside: avoid; padding: 4px 6px; }
   input, textarea { min-height: 24px; padding: 2px 0; border: 0; background: none; }
   textarea { min-height: 60px; }
+  .entry { grid-template-columns: repeat(3, 1fr); }
+  .entry textarea { min-height: 24px; }
+  .entry.log { grid-template-columns: 180px 1fr; }
 }
 `;

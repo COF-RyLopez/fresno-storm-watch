@@ -8,12 +8,14 @@ sample data only**. The public site is unchanged.
 - Signed-in staff see the live public Command, passed through, plus a **Staff** button. The sign-in cookie is never sent to the public site.
 - The panel is a demo with eight closed sections: ICS forms, Copilot, a road plan, who to call, pumps and drainage, private creek sensors, a partner briefing, and
   shared notes. Everything is invented except the briefing column marked "real", which is the public NWS forecast.
-- `/staff/forms.html` has practice ICS forms 201, 202, 208, 209 (main blocks only) and 213, using the block names in FEMA's NIMS ICS Forms
-  Booklet. A one-time shift setup (incident, times, objectives,
+- `/staff/forms.html` has practice ICS forms 201, 202, 208, 209 and 211 (main blocks only), 213 and 214, using the block names in FEMA's NIMS ICS Forms
+  Booklet. A one-time shift setup (incident, times, check-in, objectives,
   who is in each position) fills the same blocks on every form, and active Weather Service alerts fill in the weather blocks. Approvals and
   signatures are never filled in. Nothing is saved or sent; people print the form. If the alerts cannot be
-  read, the form says so instead of looking like there are none. Activity logs, shelters, damage estimates and after action reports are left
-  out because Cal EOC360 has them. Requests to the state belong in its Resource Request System.
+  read, the form says so instead of looking like there are none. The check-in also starts
+  the first line of the activity log, and the Copilot handoff can take that log as its notes. Cal EOC360 keeps the official activity
+  logs, so the 214 here is for practice. Shelters, damage estimates and after action reports are left
+  out because Cal EOC360 has them too. Requests to the state belong in its Resource Request System.
 - **Copilot** copies text for staff to paste into County Copilot: a task, rules, the active Weather Service alerts and the person's own notes.
   Copilot has web access turned off, so it cannot open Command. This site has no AI key and sends nothing to any AI. A person checks each draft.
 - Notes are not saved or shared yet. They stay on one screen and clear on reload.

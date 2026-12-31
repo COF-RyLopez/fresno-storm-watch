@@ -84,10 +84,10 @@ test('practice forms say they are not saved, and a failed weather check never re
   assert.equal(answer.headers.get('cache-control'), 'private, no-store');
   assert.match(formsPage, /Nothing here is saved or sent/);
   assert.match(formsScript, /do not read it as no alerts/);
-  assert.match(forms[209].title, /adapted/);
+  for (const id of [209, 211]) assert.match(forms[id].title, /adapted/);
   // Approvals and signatures stay with a person.
   for (const form of Object.values(forms)) for (const [name, kind, key] of form.blocks) if (kind === 'sign' && !/Prepared by/.test(name)) assert.equal(key, undefined, name);
-  for (const key of ['name', 'lead', 'person', 'roster']) assert.match(setup.find(one => one[0] === key)[3], /Sample/);
+  for (const key of ['name', 'lead', 'person', 'agency', 'place', 'roster']) assert.match(setup.find(one => one[0] === key)[3], /Sample/);
   // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
   assert.equal(formsScript.match(/fetch\(/g).length, 1);
   assert(!/localStorage|sessionStorage|method:|sendBeacon/.test(formsScript));
