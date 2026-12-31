@@ -46,7 +46,7 @@ export function createForecastClouds({ county, frame, reduced, shade }) {
   Object.assign(march.textures[1], { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const material = new THREE.ShaderMaterial({
     blending: THREE.NoBlending, depthWrite: false, depthTest: false, side: THREE.BackSide, uniforms, glslVersion: THREE.GLSL3,
-    defines: { CLOUD_SKIP: 1, CLOUD_LIGHT: 1, CLOUD_WIDE: 1 },
+    defines: { CLOUD_SKIP: 1, CLOUD_LIGHT: 1 },
     vertexShader: BOX_VERTEX,
     fragmentShader: `precision highp sampler3D;
       layout(location = 0) out vec4 outColor;

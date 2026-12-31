@@ -37,7 +37,7 @@ RADIUS = 6378137
 CLOUD_PATH = 1.  # g/m2 overhead
 FOG_WATER = .017  # g/m3 at the ground
 BOUNDS = (-121.5, 35.5, -117.7, 38.65)
-# California and the ocean beside it: the same number of cells, each about 12 km across, so the clouds
+# California and the ocean beside it, for the 3D map only: the same number of cells, each about 12 km across, so the clouds
 # around the county do not stop at the edge of the detailed box.
 WIDE_BOUNDS = (-125.5, 32., -113., 42.5)
 WIDE_SAMPLES = 4  # each wide cell averages 4 x 4 points of the 3 km model
