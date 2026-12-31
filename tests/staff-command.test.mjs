@@ -99,4 +99,5 @@ test('what goes to Copilot carries its own rules and never leaves by itself', ()
   assert.match(formsScript, /could not be read. This does not mean there are none/);
   assert.equal(Object.keys(tasks).length, 4);
   assert.match(tasks.message.ask, /DRAFT/);
+  for (const id of Object.keys(forms)) assert.match(tasks.check.ask, new RegExp(`ICS ${id} `));
 });
