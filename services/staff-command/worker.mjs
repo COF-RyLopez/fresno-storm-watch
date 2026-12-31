@@ -1,6 +1,7 @@
 // Staff copy of Command. Cloudflare Access signs people in; this Worker refuses anything Access did not check.
 // It passes the public site through, so staff always see the current Command, and adds a Staff panel that the
 // public site never receives. See docs/staff-command.md.
+import { roleOf, seeRecord, seeSamples } from './access.mjs';
 import { samples } from './samples.mjs';
 import { formsPage, formsScript, formsStyle } from './forms.mjs';
 import { Refused, addEntry, readRecord } from './record.mjs';
@@ -23,11 +24,11 @@ const reply = (body, type, status = 200) =>
 
 const json = (value, status) => reply(JSON.stringify(value), 'application/json', status);
 
-async function record(request, ctx, db, origin) {
+async function record(request, ctx, db, origin, role) {
   const email = (await ctx.access.getIdentity())?.email?.toLowerCase();
   if (!email) return json({ error: 'Sign-in required.' }, 403);
   if (!db) return json({ on: false });
-  if (request.method !== 'POST') return json({ on: true, ...await readRecord(db, email) });
+  if (request.method !== 'POST') return json({ on: true, ...seeRecord(await readRecord(db, email), role) });
   // Only this site's own page may write, never a form or script on another site.
   if (request.headers.get('origin') !== origin || request.headers.get('content-type') !== 'application/json') return json({ error: 'Not allowed.' }, 403);
   const text = await request.text();
@@ -44,8 +45,11 @@ async function record(request, ctx, db, origin) {
 export async function handle(request, ctx, fetcher = fetch, env = {}) {
   // First, for every address: no Access check means no page, even if Access is switched off by mistake.
   if (!ctx.access) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
-  const { pathname, search, origin } = new URL(request.url);
-  if (pathname === '/staff/record.json' && ['GET', 'POST'].includes(request.method)) return record(request, ctx, env.RECORD, origin);
+  const { pathname, search, searchParams, origin } = new URL(request.url);
+  // Demo only: the browser says which role to show. An unknown role gets nothing.
+  const role = roleOf(searchParams.get('as') ?? 'director');
+  if (pathname.startsWith('/staff/') && pathname.endsWith('.json') && !role) return json({ error: 'Unknown role.' }, 400);
+  if (pathname === '/staff/record.json' && ['GET', 'POST'].includes(request.method)) return record(request, ctx, env.RECORD, origin, role);
   if (!['GET', 'HEAD'].includes(request.method)) return reply('Not allowed.', 'text/plain; charset=utf-8', 405);
 
   if (pathname === '/' || pathname === '/index.html' || pathname === '/command/') {
@@ -61,7 +65,7 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
     if (pathname === '/staff/data.json') {
       const who = await ctx.access.getIdentity();
       if (!who?.email) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
-      return reply(JSON.stringify({ email: who.email, ...samples }), 'application/json');
+      return reply(JSON.stringify({ email: who.email, ...seeSamples(samples, role) }), 'application/json');
     }
     return reply('Not found.', 'text/plain; charset=utf-8', 404);
   }

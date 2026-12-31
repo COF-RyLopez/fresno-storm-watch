@@ -1,4 +1,4 @@
-import { samples } from './samples.mjs';
+import { ROLES } from './access.mjs';
 
 // Practice ICS forms. Block names and numbers follow FEMA's NIMS ICS Forms Booklet (FEMA 502-2). The 209 and 211 keep only
 // their main blocks, so they are titled as adapted, which the booklet asks for. Nothing typed here is sent or saved.
@@ -72,17 +72,17 @@ export const setup = [
 
 export const formsPage = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ICS practice forms and Copilot</title><link rel="stylesheet" href="/staff/forms.css"></head>
-<body><header><a href="/command/index.html">Back to Command</a><h1>ICS practice forms and Copilot</h1>
-<p class="warn">Practice only. Nothing here is saved or sent. Print it or save it as a PDF to keep it.</p>
-<nav aria-label="Forms"></nav></header><main></main><script type="module" src="/staff/forms.js"></script></body></html>`;
+<title>Staff workspace</title><link rel="stylesheet" href="/staff/forms.css"></head>
+<body><header><div class="top"><h1>Staff workspace</h1><label class="as"><span>View as</span><select id="as"></select></label></div>
+<p class="warn">Practice only. Nothing here is saved or sent. Print a form or save it as a PDF to keep it.</p>
+<p id="can"></p><nav aria-label="Staff workspace"><a id="map" href="/command/index.html">Map</a></nav></header><main></main><script type="module" src="/staff/forms.js"></script></body></html>`;
 
 export const formsScript = `
 const forms = ${JSON.stringify(forms)};
 const setup = ${JSON.stringify(setup)};
 const tasks = ${JSON.stringify(tasks)};
 const rules = ${JSON.stringify(RULES)};
-const sample = ${JSON.stringify(samples.record)};
+const roles = ${JSON.stringify(Object.fromEntries(Object.entries(ROLES).map(([key, { label, who, first, forms: mine, sees }]) => [key, { label, who, first, forms: mine, sees }])))};
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -138,8 +138,9 @@ function filled(key) {
 const press = name => { for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-pressed', String(button.dataset.form === name)); };
 function start() {
   shown = 'shift';
-  press('shift');
+  press('forms');
   const sheet = el('article');
+  sheet.append(back());
   sheet.append(el('h2', 'Set up the shift'), el('p', 'Enter this once. It fills the same blocks on every form. The names here are samples.', 'by'));
   for (const [key, name, kind] of setup) {
     const row = el('div', null, 'block'), label = el('label'), box = el(kind === 'text' ? 'textarea' : 'input');
@@ -154,14 +155,23 @@ function start() {
   sheet.querySelectorAll('textarea').forEach(grow);
 }
 // The shared record. 'on' stays false on a copy with no database, and then rows are typed on the page.
-let saved = { on: false, entries: [] }, savedFailed = false;
+let saved = { on: false, entries: [] }, savedFailed = false, plans = { record: { people: [], events: [], items: [] } };
+// The role being tried. The server leaves out what that role may not see.
+let as = new URLSearchParams(location.search).get('as');
+if (!Object.hasOwn(roles, as ?? '')) as = 'director';
+const role = () => roles[as];
 const of = kind => saved.entries.filter(one => one.kind === kind);
 const latest = one => of('fix').findLast(fix => fix.ref === one.id)?.text ?? one.text;
 async function load() {
   try {
-    const answer = await fetch('/staff/record.json', { signal: AbortSignal.timeout(15000) });
-    if (!answer.ok) throw Error(String(answer.status));
-    saved = { entries: [], ...await answer.json() };
+    const asked = as, get = { signal: AbortSignal.timeout(15000) };
+    const answers = await Promise.all([fetch('/staff/record.json?as=' + asked, get), fetch('/staff/data.json?as=' + asked, get)]);
+    for (const answer of answers) if (!answer.ok) throw Error(String(answer.status));
+    const [entries, data] = await Promise.all(answers.map(answer => answer.json()));
+    // Someone may have switched roles while this was on its way.
+    if (asked !== as) return;
+    saved = { entries: [], ...entries };
+    plans = data;
     savedFailed = false;
   } catch { savedFailed = true; }
   if (saved.on) document.querySelector('.warn').textContent = 'Practice only. Use made-up names. The event record is saved and signed-in staff can see it. Forms are not saved, so print them or save them as a PDF.';
@@ -177,7 +187,7 @@ async function save(entry) {
 }
 // The rows a list starts with: everyone who checked in, or this person's own log.
 function starts(key, columns) {
-  if (saved.on && key === 'person') return of('in').map(one => [one.name, stamp(one.at), '', one.agency, one.position]);
+  if (saved.on && key === 'person') return of('in').map(one => [one.name, one.at ? stamp(one.at) : '', '', one.agency, one.position]);
   if (saved.on && key === 'log') return [...of('in').filter(one => one.mine).map(one => [one.at, 'Checked in at ' + one.place + ' as ' + one.position + '.']),
     ...of('log').filter(one => one.mine).map(one => [one.when, latest(one)]), ...of('out').filter(one => one.mine).map(one => [one.at, 'Checked out.'])]
     .sort((a, b) => Math.floor(a[0] / 6e4) - Math.floor(b[0] / 6e4)).map(([at, text]) => [stamp(at), text]);
@@ -188,8 +198,8 @@ function draw(number) {
   shown = number;
   const form = forms[number], sheet = el('article');
   typed[number] ??= {};
-  press(number);
-  sheet.append(el('p', 'PRACTICE. Not an official record.', 'mark'), el('h2', 'ICS ' + number + ': ' + form.title), el('p', 'Usually prepared by: ' + form.by, 'by'));
+  press('forms');
+  sheet.append(back(), el('p', 'PRACTICE. Not an official record.', 'mark'), el('h2', 'ICS ' + number + ': ' + form.title), el('p', 'Usually prepared by: ' + form.by, 'by'));
   form.blocks.forEach(([name, kind, key, columns], index) => {
     const row = el('div', null, 'block ' + kind);
     if (kind === 'sign') {
@@ -210,8 +220,8 @@ function draw(number) {
       // With the shared record on, these rows come from it and are added there.
       const shared = key && saved.on;
       if (shared) {
-        const go = Object.assign(el('button', 'Add on the event record', 'more'), { type: 'button' });
-        go.addEventListener('click', record);
+        const go = Object.assign(el('button', 'Add on My work', 'more'), { type: 'button' });
+        go.addEventListener('click', () => board('work'));
         const lines = el('div');
         for (const values of start) {
           const entry = el('div', null, log ? 'entry log' : 'entry');
@@ -262,7 +272,7 @@ function activity() {
 let task = 'handoff', notes = '';
 function copilot() {
   shown = 'copilot';
-  press('copilot');
+  press('forms');
   const sheet = el('article'), picks = el('div', null, 'picks'), state = el('p', '', 'state'), about = tasks[task];
   state.setAttribute('role', 'status');
   for (const [key, one] of Object.entries(tasks)) {
@@ -290,7 +300,7 @@ function copilot() {
     try { await navigator.clipboard.writeText(all.value); state.textContent = 'Copied. Paste it into your County Copilot.'; }
     catch { all.select(); state.textContent = 'This browser blocked copying. The text is selected, so copy it from there.'; }
   });
-  sheet.append(el('h2', 'Use County Copilot'), el('p', 'Copilot cannot see Command or the web. This gives it the storm facts, the task and the rules in one paste.', 'by'),
+  sheet.append(back(), el('h2', 'Use County Copilot'), el('p', 'Copilot cannot see Command or the web. This gives it the storm facts, the task and the rules in one paste.', 'by'),
     picks, mine, ...(task === 'handoff' ? [log] : []), el('small', 'Do not put in medical details or anything your department has not cleared for Copilot.'), copy, state, out,
     el('p', 'Copilot can be wrong. A person checks every draft, and a Spanish speaker checks the Spanish.', 'mark'));
   document.querySelector('main').replaceChildren(sheet);
@@ -329,7 +339,7 @@ function entryBox() {
       if (problem) { state.textContent = problem; return; }
       if (values !== shift) for (const key of Object.keys(values)) delete values[key]; else delete values.id;
       if (values === draft.fix) delete draft.fix;
-      record();
+      board('work');
     });
     return made;
   };
@@ -340,7 +350,7 @@ function entryBox() {
     out.addEventListener('click', async () => {
       out.disabled = true;
       const problem = await save({ kind: 'out', id: crypto.randomUUID(), ref: mine.id });
-      if (problem) { state.textContent = problem; out.disabled = false; } else record();
+      if (problem) { state.textContent = problem; out.disabled = false; } else board('work');
     });
     const top = el('p', 'You are checked in as ' + mine.name + ', ' + mine.position + '. ');
     top.append(out);
@@ -366,21 +376,34 @@ function blanks(number) {
     return !cell(number, index, filled(key));
   }).map(([name, kind]) => kind === 'sign' ? name + ' (signature)' : name);
 }
-function record() {
-  shown = 'record';
-  press('record');
-  const sheet = el('article'), now = Date.now(), clock = when(stamp(now)), minute = 6e4;
+const toForm = (number, text) => { const go = Object.assign(el('button', text ?? 'ICS ' + number), { type: 'button' }); go.addEventListener('click', () => draw(number)); return go; };
+const back = () => { const go = Object.assign(el('button', 'All forms', 'more'), { type: 'button' }); go.addEventListener('click', library); return go; };
+const show = at => at !== null && Number.isFinite(at) ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time not clear';
+function table(heads, rows, none = 'Nothing here yet.') {
+  if (!rows.length) return el('p', none, 'by');
+  const made = el('table'), head = el('tr'), body = el('tbody'), top = el('thead');
+  head.append(...heads.map(text => Object.assign(el('th', text), { scope: 'col' })));
+  top.append(head);
+  body.append(...rows.map(row => { const line = el('tr'); line.append(...row.map((text, at) => { const one = el('td', text instanceof Node ? null : text); if (text instanceof Node) one.append(text); one.dataset.head = heads[at]; return one; })); return line; }));
+  made.append(top, body);
+  return made;
+}
+// 'My work' and 'Event record' show parts of the same record. The role decides which parts come first.
+function board(name) {
+  shown = name;
+  press(name);
+  const sheet = el('article'), now = Date.now(), clock = when(stamp(now)), minute = 6e4, { sees, first } = role();
   // Sample rows are for looking around. With a shared record they can be hidden.
-  const demo = samplesShown ? sample : { people: [], events: [], items: [] };
-  const local = ms => when(stamp(ms)), left = one => of('out').find(out => out.ref === one.id);
-  const people = [...demo.people.map(([name, position, agency, at]) => [name, position, agency, clock + at * minute]),
-    ...(saved.on ? of('in').map(one => [one.name, one.position, one.agency, local(one.at), left(one) && local(left(one).at)])
+  const demo = samplesShown ? plans.record : { people: [], events: [], items: [] };
+  const local = ms => ms === null ? null : when(stamp(ms)), left = one => of('out').find(out => out.ref === one.id);
+  const people = [...demo.people.map(([name, position, agency, at]) => [name, position, agency, at === null ? null : clock + at * minute]),
+    ...(saved.on ? of('in').map(one => [one.name, one.position, one.agency, local(one.at), left(one) && (local(left(one).at) ?? 'Left')])
       : rowsOf(211, 'person').filter(row => row[0]).map(([name, at, , agency, position]) => [name, position, agency, when(at)]))];
-  const hours = (at, end = clock) => Number.isFinite(at) ? Math.max(0, (end - at) / 36e5) : null;
+  const hours = (at, end = clock) => at !== null && Number.isFinite(at) ? Math.max(0, (end - at) / 36e5) : null;
   const closed = item => of('done').find(one => one.ref === item.id);
   const fixer = one => {
     const line = el('span', latest(one) + (latest(one) === one.text ? ' ' : ' (corrected) ')), fix = Object.assign(el('button', 'Correct'), { type: 'button' });
-    fix.addEventListener('click', () => { draft.fix = { ref: one.id, text: latest(one) }; record(); document.querySelector('.add textarea')?.focus(); });
+    fix.addEventListener('click', () => { draft.fix = { ref: one.id, text: latest(one) }; board('work'); document.querySelector('.add textarea')?.focus(); });
     line.append(fix);
     return line;
   };
@@ -388,32 +411,23 @@ function record() {
     ...of('in').map(one => [local(one.at), 'Check-in', 'Checked in at ' + one.place + ' as ' + one.position + '.', one.name]),
     ...of('out').map(one => [local(one.at), 'Check-out', 'Checked out.', one.name]),
     ...of('log').map(one => [local(one.when), 'Log', one.mine ? fixer(one) : latest(one) + (latest(one) === one.text ? '' : ' (corrected)'), one.name]),
-    ...of('item').map(one => [local(one.at), 'New item', one.text + ' Owner: ' + one.owner + '.', one.name]),
-    ...of('done').map(one => [local(one.at), 'Item closed', of('item').find(item => item.id === one.ref)?.text + (one.text ? ' ' + one.text : ''), one.name]),
-  ] : rowsOf(214, 'log').filter(row => row[1]).map(([at, text]) => [when(at), 'My log', text, shift.person]);
+    ...of('item').map(one => [local(one.at), 'New item', one.text + '. Owner: ' + one.owner + '.', one.name]),
+    ...of('done').map(one => [local(one.at), 'Item closed', of('item').find(item => item.id === one.ref)?.text + (one.text ? '. ' + one.text : ''), one.name]),
+  ].filter(one => one[0] !== null) : rowsOf(214, 'log').filter(row => row[1]).map(([at, text]) => [when(at), 'My log', text, shift.person]);
   const events = [...demo.events.map(([at, ...rest]) => [clock + at * minute, ...rest]), ...log,
     ...(found?.issued ?? []).map(([at, ...rest]) => [when(stamp(at)), ...rest])].reverse().sort((a, b) => (Number.isFinite(b[0]) ? b[0] : clock) - (Number.isFinite(a[0]) ? a[0] : clock));
   const open = [...demo.items.filter(one => !one[3]).map(([what, owner, due]) => [what, owner, clock + due * minute]),
     ...of('item').filter(one => !closed(one)).map(one => [one.text, one.owner, local(one.due), one])].sort((a, b) => a[2] - b[2]), late = open.filter(one => one[2] < clock);
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const mine = open.filter(one => same(one[1], shift.person) || same(one[1], shift.agency));
   const boxes = Object.keys(forms).map(number => [number, blanks(number), forms[number].blocks.length]);
   const total = boxes.reduce((sum, one) => sum + one[2], 0), empty = boxes.reduce((sum, one) => sum + one[1].length, 0);
   const facts = [
-    ['People here now', people.filter(one => !one[4]).length],
-    ['Staff hours so far', people.reduce((sum, one) => sum + (hours(one[3], one[4]) ?? 0), 0).toFixed(1)],
-    ['Open items', open.length], ['Overdue items', late.length], ['Entries in the record', events.length],
+    ...(sees.people ? [['People here now', people.filter(one => !one[4]).length]] : []),
+    ...(sees.hours ? [['Staff hours so far', people.reduce((sum, one) => sum + (hours(one[3], one[4]) ?? 0), 0).toFixed(1)]] : []),
+    ['Open items', open.length], ['Overdue items', late.length], ['Timeline entries', events.length],
     ['Form boxes filled in', total - empty + ' of ' + total],
   ];
-  const show = at => Number.isFinite(at) ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time not clear';
-  const table = (heads, rows) => {
-    const made = el('table'), head = el('tr'), body = el('tbody'), top = el('thead');
-    head.append(...heads.map(text => Object.assign(el('th', text), { scope: 'col' })));
-    top.append(head);
-    body.append(...rows.map(row => { const line = el('tr'); line.append(...row.map((text, at) => { const one = el('td', text instanceof Node ? null : text); if (text instanceof Node) one.append(text); one.dataset.head = heads[at]; return one; })); return line; }));
-    made.append(top, body);
-    return made;
-  };
-  const stats = el('dl');
-  for (const [name, value] of facts) { const one = el('div'); one.append(el('dt', name), el('dd', String(value))); stats.append(one); }
   const state = el('p', '', 'state'), copy = Object.assign(el('button', 'Copy the numbers for a report', 'more'), { type: 'button' });
   state.setAttribute('role', 'status');
   copy.addEventListener('click', async () => {
@@ -426,77 +440,130 @@ function record() {
     done.addEventListener('click', async () => {
       done.disabled = true;
       const problem = await save({ kind: 'done', id: crypto.randomUUID(), ref: item.id });
-      if (problem) { state.textContent = problem; done.disabled = false; state.scrollIntoView({ block: 'center' }); } else record();
+      if (problem) { state.textContent = problem; done.disabled = false; state.scrollIntoView({ block: 'center' }); } else board(name);
     });
     return done;
   };
   const hide = Object.assign(el('button', samplesShown ? 'Hide the samples' : 'Show the samples', 'more'), { type: 'button' });
-  hide.addEventListener('click', () => { samplesShown = !samplesShown; record(); });
+  hide.addEventListener('click', () => { samplesShown = !samplesShown; board(name); });
   const download = Object.assign(el('button', 'Download the saved record', 'more'), { type: 'button' });
   download.addEventListener('click', () => {
     // A leading = + - or @ would run as a formula when the file opens in Excel.
     const safe = text => '"' + String(text ?? '').replace(/^[=+\\-@\\t\\r]/, "'$&").replace(/"/g, '""') + '"';
     const lines = [['PRACTICE recorded at', 'Happened at', 'Kind', 'Name', 'Position', 'Agency', 'Text', 'Owner', 'Due', 'Entry', 'Refers to'],
-      ...saved.entries.map(one => [stamp(one.at), stamp(one.when ?? one.at), one.kind, one.name, one.position, one.agency, one.text, one.owner, one.due && stamp(one.due), one.id, one.ref])];
+      ...saved.entries.map(one => [one.at && stamp(one.at), (one.when ?? one.at) && stamp(one.when ?? one.at), one.kind, one.name, one.position, one.agency, one.text, one.owner, one.due && stamp(one.due), one.id, one.ref])];
     const link = Object.assign(el('a'), { href: URL.createObjectURL(new Blob(['\\ufeff' + lines.map(line => line.map(safe).join(',')).join('\\r\\n')], { type: 'text/csv' })), download: 'practice-event-record.csv' });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
-  const needs = el('ul');
-  for (const [number, names] of boxes) if (names.length) {
-    const line = el('li'), go = Object.assign(el('button', 'ICS ' + number), { type: 'button' });
-    go.addEventListener('click', () => draw(number));
-    line.append(go, el('span', names.join('; ')));
-    needs.append(line);
-  }
-  sheet.append(el('p', 'PRACTICE. Sample people and events. Only Weather Service alerts are real.', 'mark'), el('h2', 'Event record: ' + shift.name),
-    el('p', saved.on ? 'Everyone signed in sees the same record. Entries can be corrected but not erased.' : 'Check-ins, logs and alerts land here on their own. Real events would need approved storage first.', 'by'),
+  const items = (list, none) => table(['What', 'Owner', 'Due', ...(saved.on ? ['Close'] : [])], list.map(([what, owner, due, item]) => [what, owner, show(due) + (due < clock ? ' (overdue)' : ''), ...(saved.on ? [item ? closer(item) : 'Sample'] : [])]), none);
+  const lines = (list, none) => table(['Time', 'Type', 'What happened', 'From'], list.map(([at, ...rest]) => [show(at), ...rest]), none);
+  const byForm = rows => { const list = el('ul'); for (const [number, text] of rows) { const line = el('li'); line.append(toForm(number), el('span', text)); list.append(line); } return list; };
+  // Each part: its heading, then what is under it.
+  const parts = {
+    late: () => ['Overdue items', items(late, 'Nothing is overdue.')],
+    open: () => ['Open items', items(open, 'Nothing is open.')],
+    mine: () => ['My open items', items(mine, 'Nothing is waiting on you.')],
+    theirs: () => ['Requests for your agency', items(mine, 'The County has no open requests for your agency.')],
+    approvals: () => ['Forms that need an approval', byForm(boxes.filter(([, names]) => names.some(text => text.includes('Approved by'))).map(([number]) => [number, forms[number].title]))],
+    needs: () => ['Forms with empty boxes', byForm(boxes.filter(one => one[1].length).map(([number, names]) => [number, names.join('; ')]))],
+    field: () => ['Latest from the field', lines(events.filter(one => ['Road', 'Field report', 'Pump', 'Log'].includes(one[1])).slice(0, 6), 'No reports yet.')],
+    checked: () => ['Checked and ready to share', lines(events.filter(one => ['Verified', 'Weather Service'].includes(one[1])), 'Nothing has been checked yet.')],
+    pumps: () => ['Pumps', table(['Pump', 'Status', 'Last checked'], (plans.pumps ?? []).map(one => [one.name, one.status, one.checked]))],
+    people: () => [sees.hours ? 'Who is here, with hours' : 'Who is here', table(['Name', 'Position', 'Agency', ...(sees.hours ? ['In', 'Out', 'Hours'] : ['Status'])], people.map(([name, position, agency, at, end]) => [name, position, agency,
+      ...(sees.hours ? [show(at), end ? show(end) : 'Here now', hours(at, end)?.toFixed(1) ?? 'Not clear'] : [end ? 'Left' : 'Here now'])]))],
+  };
+  const put = key => { const [title, ...rest] = parts[key](); sheet.append(el('h3', title), ...rest); };
+  const missed = failed ? [el('p', 'Weather Service alerts could not be read, so they are missing here. This does not mean there are none.', 'by')] : [];
+  sheet.append(el('p', 'PRACTICE. Sample people and events. Only Weather Service alerts are real.', 'mark'), el('h2', (name === 'work' ? 'My work: ' + role().label : 'Event record: ' + shift.name)),
     ...(savedFailed ? [el('p', 'The saved record could not be read, so this page may be missing entries. Reload to try again.', 'mark bad')] : []),
-    ...(saved.full ? [el('p', 'The practice record is full, so new entries are refused.', 'mark bad')] : []),
-    ...(saved.on ? [entryBox(sheet)] : []), stats, copy, ...(saved.on ? [download, hide] : []), state,
-    el('h3', 'Still needs a person'), needs,
-    el('h3', 'Open items'), table(['What', 'Owner', 'Due', ...(saved.on ? ['Close'] : [])], open.map(([what, owner, due, item]) => [what, owner, show(due) + (due < clock ? ' (overdue)' : ''), ...(saved.on ? [item ? closer(item) : 'Sample'] : [])])),
-    el('h3', 'Who checked in'), table(['Name', 'Position', 'Agency', 'In', 'Out', 'Hours'], people.map(([name, position, agency, at, end]) => [name, position, agency, show(at), end ? show(end) : 'Here now', hours(at, end)?.toFixed(1) ?? 'Not clear'])),
-    el('h3', 'Timeline, newest first'), ...(failed ? [el('p', 'Weather Service alerts could not be read, so they are missing here. This does not mean there are none.', 'by')] : []),
-    table(['Time', 'Type', 'What happened', 'From'], events.map(([at, ...rest]) => [show(at), ...rest])));
+    ...(saved.full ? [el('p', 'The practice record is full, so new entries are refused.', 'mark bad')] : []));
+  if (name === 'work') {
+    first.forEach(put);
+    if (first.includes('checked')) sheet.append(...missed);
+    sheet.append(state, el('h3', 'My shift'), saved.on ? entryBox() : el('p', 'This copy does not save. Use ICS 211 to check in and ICS 214 for your log.', 'by'));
+    if (!first.includes('theirs')) put('mine');
+    const help = Object.assign(el('button', 'Get help from Copilot'), { type: 'button' }), picks = el('div', null, 'picks');
+    help.addEventListener('click', copilot);
+    picks.append(...role().forms.map(number => toForm(number, 'ICS ' + number + ' ' + forms[number].title.split(',')[0])), help);
+    sheet.append(el('h3', 'My forms'), picks);
+  } else {
+    const stats = el('dl');
+    for (const [name, value] of facts) { const one = el('div'); one.append(el('dt', name), el('dd', String(value))); stats.append(one); }
+    sheet.append(el('p', saved.on ? 'Entries can be corrected but not erased. Add yours on My work.' : 'Check-ins, logs and alerts land here on their own.', 'by'), stats, copy, ...(saved.on ? [download, hide] : []), state);
+    put('open');
+    if (sees.people) put('people');
+    sheet.append(el('h3', 'Timeline, newest first'), ...missed, lines(events));
+  }
   document.querySelector('main').replaceChildren(sheet);
 }
-const first = Object.assign(el('button'), { type: 'button' });
-first.dataset.form = 'shift';
-first.append(el('b', 'Start here'), el('span', 'Set up the shift'));
-first.addEventListener('click', start);
-document.querySelector('nav').append(first);
-for (const [number, form] of Object.entries(forms)) {
-  const button = Object.assign(el('button'), { type: 'button' });
-  button.dataset.form = number;
-  button.append(el('b', 'ICS ' + number), el('span', form.title.split(',')[0]));
-  button.addEventListener('click', () => draw(number));
+// Every form, with this role's own first.
+function library() {
+  shown = 'forms';
+  press('forms');
+  const sheet = el('article'), mine = role().forms, begin = el('div', null, 'picks');
+  const list = numbers => { const all = el('div', null, 'cards'); for (const number of numbers) { const go = toForm(number); go.append(el('span', forms[number].title)); all.append(go); } return all; };
+  for (const [text, act] of [['Set up the shift', start], ['Get help from Copilot', copilot]]) { const go = Object.assign(el('button', text), { type: 'button' }); go.addEventListener('click', act); begin.append(go); }
+  sheet.append(el('h2', 'Forms'), el('p', 'Set up the shift once and it fills the same boxes on every form.', 'by'), begin,
+    el('h3', 'Usual forms for ' + role().label), list(mine), el('h3', 'All other forms'), list(Object.keys(forms).filter(number => !mine.includes(number))));
+  document.querySelector('main').replaceChildren(sheet);
+}
+function reference() {
+  shown = 'plans';
+  press('plans');
+  const sheet = el('article'), { road, contacts, pumps, sensors } = plans;
+  sheet.append(el('p', 'PRACTICE. Every name, number and place here is made up.', 'mark'), el('h2', 'Plans and contacts'));
+  if (savedFailed) sheet.append(el('p', 'This page could not be read. Reload to try again.', 'mark bad'));
+  if (road) sheet.append(el('h3', 'Road plan: ' + road.name), el('p', road.status + '. Checked ' + road.checked + '.', 'by'), table(['Question', 'Plan'], road.plan), ...(road.call.length ? [el('h3', 'Call in this order'), table(['Order', 'Who', 'Phone'], road.call)] : []), el('p', 'Gets the same update: ' + road.told + '.', 'by'));
+  if (contacts) sheet.append(el('h3', 'Who to call'), table(['For', 'Who', 'Phone'], contacts));
+  if (pumps) sheet.append(el('h3', 'Pumps'), table(['Pump', 'Status', 'Last checked'], pumps.map(one => [one.name, one.status, one.checked])));
+  if (sensors) sheet.append(el('h3', 'Creek sensors'), table(['Sensor', 'Status', 'Level'], sensors.map(one => [one.name, one.status, one.reading])));
+  if (!savedFailed && !road && !contacts && !pumps && !sensors) sheet.append(el('p', 'Nothing is shared with this role.', 'by'));
+  document.querySelector('main').replaceChildren(sheet);
+}
+const tabs = { work: ['My work', () => board('work')], record: ['Event record', () => board('record')], forms: ['Forms', library], plans: ['Plans and contacts', reference] };
+for (const [key, [text, act]] of Object.entries(tabs)) {
+  const button = Object.assign(el('button', text), { type: 'button' });
+  button.dataset.form = key;
+  button.addEventListener('click', act);
   document.querySelector('nav').append(button);
 }
-const book = Object.assign(el('button'), { type: 'button' });
-book.dataset.form = 'record';
-book.append(el('b', 'Event record'), el('span', 'People, times, numbers'));
-book.addEventListener('click', record);
-document.querySelector('nav').append(book);
-const helper = Object.assign(el('button'), { type: 'button' });
-helper.dataset.form = 'copilot';
-helper.append(el('b', 'Copilot'), el('span', 'Get help with a draft'));
-helper.addEventListener('click', copilot);
-document.querySelector('nav').append(helper);
+const redraw = () => { if (shown === 'copilot') copilot(); else if (tabs[shown]) tabs[shown][1](); else if (shown !== 'shift') draw(shown); };
+const picker = document.querySelector('#as');
+picker.append(...Object.entries(roles).map(([key, one]) => Object.assign(el('option', one.label), { value: key })));
+picker.value = as;
+// The sample name follows the role until someone types their own.
+function play() {
+  ['person', 'position', 'agency'].forEach((key, at) => { if (Object.values(roles).some(one => one.who[at] === shift[key])) shift[key] = role().who[at]; });
+  const { sees } = role(), not = [!sees.people && 'who is here', !sees.hours && 'staff hours', sees.items !== 'all' && "other people's items", sees.types && 'most of the timeline', !sees.plans.includes('contacts') && 'contacts'].filter(Boolean);
+  document.querySelector('#can').textContent = (not.length ? 'This role does not see: ' + not.join(', ') + '.' : 'This role sees everything.') + ' Anyone can switch in this preview. For real use, an administrator would set the role.';
+  document.querySelector('#map').href = '/command/index.html?as=' + as;
+}
+picker.addEventListener('change', async () => {
+  as = picker.value;
+  // Nothing the last role could see stays on the page while the new one loads.
+  saved = { ...saved, entries: [] };
+  plans = { record: { people: [], events: [], items: [] } };
+  play();
+  history.replaceState(null, '', '?as=' + as + location.hash);
+  if (shown !== 'record' && shown !== 'plans') board('work'); else redraw();
+  await load();
+  redraw();
+});
+play();
 // Paper is narrower or wider than the screen, so the boxes are measured again for it.
 const again = () => document.querySelectorAll('textarea').forEach(grow);
 addEventListener('beforeprint', again);
 addEventListener('afterprint', again);
 addEventListener('resize', again);
-if (location.hash === '#copilot') copilot(); else if (location.hash === '#record') record(); else start();
-const show = () => { if (shown === 'copilot') copilot(); else if (shown === 'record') record(); else if (shown !== 'shift') draw(shown); };
-weather().then(got => { found = got; }, () => { failed = true; }).then(show);
-load().then(show);
+if (location.hash === '#copilot') copilot(); else (tabs[location.hash.slice(1)] ?? tabs.work)[1]();
+weather().then(got => { found = got; }, () => { failed = true; }).then(redraw);
+load().then(redraw);
 // Other people's entries show up on their own, unless someone is typing here.
 setInterval(async () => {
-  if (!saved.on || shown !== 'record' || document.hidden) return;
+  if (!saved.on || !['work', 'record'].includes(shown) || document.hidden) return;
   await load();
-  if (shown === 'record' && !document.activeElement?.matches('main input, main textarea, main button')) record();
+  if (['work', 'record'].includes(shown) && !document.activeElement?.matches('main input, main textarea, main button')) redraw();
 }, 30000);
 `;
 
@@ -507,9 +574,16 @@ a { display: inline-block; padding: 10px 0; color: #8cc8ff; }
 h1 { margin: 0; font-size: 22px; }
 h2 { margin: 0; font-size: 20px; }
 button { min-height: 44px; padding: 6px 12px; border: 1px solid #46505c; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-nav button { display: grid; text-align: left; }
-nav span { font-size: 14px; color: #aab6c2; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+nav a { min-height: 44px; padding: 10px 12px; border: 1px solid #46505c; border-radius: 6px; color: inherit; text-decoration: none; }
+.top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.as { display: flex; align-items: center; gap: 8px; }
+select { min-height: 44px; padding: 8px; border: 1px solid #46505c; border-radius: 6px; background: #171c22; color: inherit; font: inherit; }
+#can { margin: 0 0 12px; font-size: 14px; color: #aab6c2; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.cards button { display: grid; align-content: start; text-align: left; font-weight: 600; }
+.cards span { font-size: 14px; font-weight: 400; color: #4a545f; }
+:focus-visible { outline: 3px solid #1f7ae0; outline-offset: 2px; }
 nav [aria-pressed="true"] { border-color: #e0b040; background: #2a2517; }
 .warn { padding: 8px 12px; border-left: 4px solid #e0b040; background: #2a2517; }
 article { margin-top: 16px; padding: 20px; border-radius: 6px; background: #fff; color: #14181d; }
@@ -550,6 +624,7 @@ article li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; align-it
 .add h3 { grid-column: 1 / -1; margin: 12px 0 0; }
 .add textarea { min-height: 44px; }
 .add .print { margin: 0; justify-self: start; }
+td:first-child { min-width: 120px; }
 .entry p { display: grid; margin: 0; }
 .entry p b { font-size: 14px; }
 .more + .more { margin-left: 8px; }

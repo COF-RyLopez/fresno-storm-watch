@@ -57,11 +57,8 @@ export const samples = {
     items: [
       ['Check Sample Road again', 'Sample Person A', -25, false],
       ['Deliver 500 sandbags to Sample Yard', 'Sample Person C', 150, false],
+      ['Have a plow ready at Sample Road', 'Sample Highway Agency', 90, false],
       ['Refuel Sample Pump 2', 'Sample Person C', -40, true],
     ],
   },
-  notes: [
-    { time: '8:20 AM', who: 'Sample Person A', text: 'Water over Sample Road. Signs are up.', done: false },
-    { time: '7:55 AM', who: 'Sample Person C', text: 'Fuel ordered for Sample Pump 2.', done: true },
-  ],
 };

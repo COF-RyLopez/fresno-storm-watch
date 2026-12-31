@@ -49,6 +49,15 @@ const show = () => { box.showModal(); load(); };
 document.querySelector('#views-menu').before(button('Staff', show, 'staff-open'));
 document.querySelector('.mobile-panes').append(button('Staff', show, 'staff-open-phone'));
 document.body.append(box);
+// The role being tried, carried over from the staff pages. The server decides what it gets.
+const as = encodeURIComponent(new URLSearchParams(location.search).get('as') ?? 'director');
+const pages = [['My work', 'work'], ['Event record', 'record'], ['Forms', 'forms'], ['Plans and contacts', 'plans']]
+  .map(([text, key]) => Object.assign(el('a', text, 'staff-link'), { href: '/staff/forms.html?as=' + as + '#' + key }));
+// Work and Briefing need the County ArcGIS sign-in, which is not set up for this address, so the staff pages take their place.
+const main = document.querySelector('nav[aria-label="Main destinations"]');
+for (const key of ['work', 'briefing']) main.querySelector('[data-view="' + key + '"]').hidden = true;
+main.querySelector('[data-view="watch"]').textContent = 'Map';
+main.append(...pages.map(link => Object.assign(link.cloneNode(true), { className: 'staff-tab' })));
 // The 3D views are set up only for the public address.
 for (const link of document.querySelectorAll('#renderer-toggle, .views-panel a[href*="3d"], .views-panel a[href*="3js"]')) link.hidden = true;
 
@@ -133,38 +142,11 @@ function briefing(data) {
     table(['', 'Briefing (made up)', 'NWS forecast now (real)'], rows.map(([name, key]) => [name, data.rows[key], now[key]])));
 }
 
-// Notes stay in this page's memory: nothing is sent or saved, so reloading brings back the samples.
-let notes;
-function log(email) {
-  const list = el('ul', null, 'staff-notes');
-  const draw = () => list.replaceChildren(...notes.map(note => {
-    const row = el('li', null, note.done ? 'staff-done' : '');
-    const words = el('div');
-    words.append(el('p', note.text), el('small', note.time + ', ' + note.who));
-    row.append(words, button(note.done ? 'Reopen' : 'Mark handled', () => { note.done = !note.done; draw(); }));
-    return row;
-  }));
-  const form = el('form');
-  const field = Object.assign(el('input'), { type: 'text', maxLength: 200, required: true, ariaLabel: 'Practice note', placeholder: 'Type a practice note', autocomplete: 'off' });
-  form.append(field, Object.assign(el('button', 'Add'), { type: 'submit' }));
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    const text = field.value.trim();
-    if (!text) return;
-    const time = new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
-    notes.unshift({ time, who: email, text, done: false });
-    field.value = '';
-    draw();
-  });
-  draw();
-  return part('Shared notes', el('p', 'Practice only. Your notes stay on this screen and clear when you reload.'), form, list);
-}
-
 function roadPlan(road) {
   const state = el('p', null, 'staff-state');
   state.append(el('b', road.status), el('span', 'Checked ' + road.checked));
   return part('Road plan', el('h3', road.name), state, table(null, road.plan),
-    el('h3', 'Call in this order'), table(null, road.call), el('h3', 'Who gets the same update'), el('p', road.told));
+    ...(road.call.length ? [el('h3', 'Call in this order'), table(null, road.call)] : []), el('h3', 'Who gets the same update'), el('p', road.told));
 }
 
 async function load() {
@@ -172,29 +154,25 @@ async function load() {
   top.append(el('h2', 'Staff'), button('Close', () => box.close()));
   box.replaceChildren(top);
   try {
-    const answer = await fetch('/staff/data.json', { cache: 'no-store', redirect: 'error' });
+    const answer = await fetch('/staff/data.json?as=' + as, { cache: 'no-store', redirect: 'error' });
     if (!answer.ok) throw Error(String(answer.status));
     const data = await answer.json();
-    notes ??= data.notes;
     const say = el('p', '', 'staff-say');
     say.setAttribute('role', 'status');
+    const links = el('p', null, 'staff-pages');
+    links.append(...pages);
     box.replaceChildren(top,
       el('p', 'Demo with made-up data. Only Weather Service information is real.', 'staff-sample'),
-      part('ICS forms', el('p', 'Check in, keep an activity log, or fill in a practice briefing, objectives, safety, status or message form. Weather Service alerts are filled in for you.'),
-        Object.assign(el('a', 'Open the forms', 'staff-link'), { href: '/staff/forms.html' }), ' ',
-        Object.assign(el('a', 'See the event record', 'staff-link'), { href: '/staff/forms.html#record' })),
-      part('Copilot', el('p', 'Your County Copilot cannot see Command. This copies the storm facts, a task and the rules for you to paste in.'),
-        Object.assign(el('a', 'Choose a task', 'staff-link'), { href: '/staff/forms.html#copilot' })),
-      roadPlan(data.road),
-      part('Who to call', table(['For', 'Who', 'Phone'], data.contacts)),
-      part('Pumps and drainage',
+      links,
+      ...(data.road ? [roadPlan(data.road)] : []),
+      ...(data.contacts ? [part('Who to call', table(['For', 'Who', 'Phone'], data.contacts))] : []),
+      ...(data.pumps ? [part('Pumps and drainage',
         table(['Pump', 'Status', 'Last checked'], data.pumps.map(one => [one.name, badge(one.status), one.checked])),
-        button('Show on map', () => pin(data.pumps, say), 'staff-map')),
-      part('Private creek sensors',
+        button('Show on map', () => pin(data.pumps, say), 'staff-map'))] : []),
+      ...(data.sensors ? [part('Private creek sensors',
         table(['Sensor', 'Status', 'Level'], data.sensors.map(one => [one.name, badge(one.status), one.reading])),
-        button('Show on map', () => pin(data.sensors, say), 'staff-map')),
-      briefing(data.briefing),
-      log(data.email),
+        button('Show on map', () => pin(data.sensors, say), 'staff-map'))] : []),
+      ...(data.briefing ? [briefing(data.briefing)] : []),
       say);
     const who = el('p', 'Signed in as ' + data.email + '. ', 'staff-who');
     who.append(Object.assign(el('a', 'Sign out'), { href: '/cdn-cgi/access/logout' }));
@@ -234,12 +212,6 @@ export const panelStyle = `
 .staff-badge.staff-unknown { color: #b9c3cd; }
 .staff-panel form { display: flex; gap: 8px; }
 .staff-panel input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #46505c; border-radius: 6px; background: #0f1317; color: inherit; font: inherit; }
-.staff-notes { margin: 8px 0 0; padding: 0; list-style: none; }
-.staff-notes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
-.staff-notes p { margin: 0; overflow-wrap: anywhere; }
-.staff-notes small { color: #aab6c2; font-size: 14px; }
-.staff-notes button { flex: none; }
-.staff-done p { color: #aab6c2; text-decoration: line-through; }
 .staff-say:empty { display: none; }
 .staff-who { margin: 0; padding-top: 12px; border-top: 1px solid #36404b; color: #aab6c2; overflow-wrap: anywhere; }
 .staff-panel a { color: #8cc8ff; }
@@ -252,5 +224,12 @@ export const panelStyle = `
 .staff-pin.staff-unknown { border-color: #b9c3cd; color: #b9c3cd; border-style: dashed; }
 .staff-strip { position: absolute; z-index: 6; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 14px; border: 1px solid #e0b040; border-radius: 6px; background: #2a2517; color: #eef2f6; font-size: 14px; white-space: nowrap; }
 @media (max-width: 700px) { .staff-strip { top: 6px; bottom: auto; left: 6px; transform: none; gap: 6px; padding-left: 8px; font-size: 13px; } }
+.staff-pages { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+.staff-tab { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: inherit; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.staff-tab ~ .staff-tab ~ .staff-tab { display: none; }
+@media (min-width: 1500px) { .staff-tab ~ .staff-tab ~ .staff-tab { display: inline-flex; } }
+@media (max-width: 700px) { .staff-tab ~ .staff-tab { display: none; } .staff-tab { padding: 0 8px; } }
+.staff-tab:hover { text-decoration: underline; }
+nav [data-view][hidden] { display: none; }
 .staff-strip[hidden] { display: none; }
 `;

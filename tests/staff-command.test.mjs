@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { handle } from '../services/staff-command/worker.mjs';
 import { forms, formsPage, formsScript, setup, tasks } from '../services/staff-command/forms.mjs';
 import { bootScript, panelScript } from '../services/staff-command/panel.mjs';
+import { ROLES } from '../services/staff-command/access.mjs';
 import { samples } from '../services/staff-command/samples.mjs';
 
 const base = 'https://staff.example';
@@ -52,7 +53,7 @@ test('the Command page gets the Staff panel and the real page has the places it 
   // The file-request fix must run before any of the page's own scripts.
   assert(page.indexOf('/staff/boot.js') > 0 && page.indexOf('/staff/boot.js') === page.indexOf('<script src=') + '<script src="'.length);
   assert.equal(answer.headers.get('etag'), null);
-  for (const place of ['id="views-menu"', 'class="mobile-panes"', 'class="map-viewport"', 'data-pane="map"']) assert(html.includes(place), place);
+  for (const place of ['id="views-menu"', 'class="mobile-panes"', 'class="map-viewport"', 'data-pane="map"', 'aria-label="Main destinations"', 'data-view="work"', 'data-view="briefing"', 'data-view="watch"']) assert(html.includes(place), place);
   assert(!html.includes('/staff/'), 'The public page must not mention the staff panel');
   const other = await (await handle(ask('/how-to.html'), signedIn, site)).text();
   assert(other.includes('/staff/boot.js') && !other.includes('/staff/panel.js'));
@@ -74,7 +75,7 @@ test('sample data stays visibly invented', () => {
   const text = JSON.stringify(samples);
   for (const phone of text.match(/\d{3}-\d{3}-\d{4}/g)) assert.match(phone, /^559-555-01\d\d$/);
   assert(!/@/.test(text));
-  for (const list of [samples.contacts, samples.pumps, samples.sensors, samples.notes]) for (const one of list) assert.match(JSON.stringify(one), /Sample/);
+  for (const list of [samples.contacts, samples.pumps, samples.sensors]) for (const one of list) assert.match(JSON.stringify(one), /Sample/);
   assert.match(samples.briefing.title, /Sample/);
   for (const words of [samples.road.name, samples.road.checked, samples.road.told, ...samples.road.call.map(String)]) assert.match(words, /Sample/);
 });
@@ -90,9 +91,9 @@ test('practice forms say they are not saved, and a failed weather check never re
   for (const form of Object.values(forms)) for (const [name, kind, key] of form.blocks) if (kind === 'sign' && !/Prepared by/.test(name)) assert.equal(key, undefined, name);
   for (const key of ['name', 'lead', 'person', 'agency', 'place', 'roster']) assert.match(setup.find(one => one[0] === key)[3], /Sample/);
   // Everyone and everything in the practice event record is a sample.
-  for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items]) assert.match(JSON.stringify(one), /Sample Person/);
+  for (const one of [...samples.record.people, ...samples.record.events, ...samples.record.items]) assert.match(JSON.stringify(one), /Sample (Person|Highway Agency)/);
   // Only the public Weather Service is contacted, and nothing is posted or kept in the browser.
-  assert.deepEqual(formsScript.match(/fetch\('[^']*'/g), ["fetch('https://api.weather.gov/alerts/active?zone=CAC019'", "fetch('/staff/record.json'", "fetch('/staff/record.json'"]);
+  assert.deepEqual(formsScript.match(/fetch\('[^']*'/g), ["fetch('https://api.weather.gov/alerts/active?zone=CAC019'", "fetch('/staff/record.json?as='", "fetch('/staff/data.json?as='", "fetch('/staff/record.json'"]);
   assert(!/localStorage|sessionStorage|sendBeacon/.test(formsScript));
   assert.match(formsScript, /may be missing entries/);
   new Function(formsScript);
@@ -156,4 +157,33 @@ test('the event record names people from their sign-in, keeps corrections, and n
   assert(text.includes('Sample Road') && text.includes('Sample Lane'), 'A correction keeps the first version');
   assert.throws(() => sql.exec('DELETE FROM entries'), /never removed/);
   assert.throws(() => sql.exec("UPDATE entries SET body = '{}'"), /never changed/);
+});
+
+test('the server leaves out what a role may not see', async () => {
+  const { env } = await store(), a = person('a@example.com'), viewer = person('v@example.com');
+  const get = async (path, ctx = viewer) => handle(ask(path), ctx, never, env);
+  const data = async as => (await get('/staff/data.json?as=' + as)).json(), entries = async (as, ctx) => (await (await get('/staff/record.json?as=' + as, ctx)).json()).entries;
+  await add(env, a, checkIn);
+  const theirs = crypto.randomUUID(), ours = crypto.randomUUID(), log = crypto.randomUUID();
+  await add(env, a, { kind: 'log', id: log, text: 'Private log', when: Date.now() });
+  await add(env, a, { kind: 'fix', ref: log, text: 'Private correction' });
+  for (const [id, owner] of [[theirs, 'sample highway agency '], [ours, 'Sample Person C']]) await add(env, a, { kind: 'item', id, text: 'Item for ' + owner, owner, due: Date.now() + 36e5 });
+  await add(env, a, { kind: 'done', ref: ours, text: 'Private closing' });
+  assert.equal((await entries('director')).length, 6);
+  // An outside agency gets the shared road plan and its own requests, and nothing else.
+  const agency = await data('agency');
+  assert.deepEqual(Object.keys(agency).sort(), ['email', 'record', 'road', 'sample']);
+  assert(!JSON.stringify(agency).includes('559-555'), 'No phone numbers');
+  assert.deepEqual([agency.record.people, agency.record.events, agency.record.items.map(one => one[1])], [[], [], ['Sample Highway Agency']]);
+  assert.deepEqual((await entries('agency')).map(one => one.id), [theirs]);
+  assert.equal((await entries('agency', a)).length, 6, 'People see what they entered themselves');
+  // Staff hours come from check-in times, so those are left out too.
+  for (const [as, role] of Object.entries(ROLES)) {
+    const got = await entries(as), sample = (await data(as)).record;
+    if (!role.sees.hours) assert(got.filter(one => one.kind === 'in').every(one => one.at === null) && sample.people.every(one => one[3] === null), as);
+    if (role.sees.types) assert(!JSON.stringify(got).includes('Private log') && !JSON.stringify(got).includes('Private correction'), as);
+  }
+  for (const as of ['nobody', 'constructor', '']) for (const file of ['data', 'record']) assert.equal((await get('/staff/' + file + '.json?as=' + as)).status, 400, as);
+  // The page itself carries no sample records, so it cannot give away what the server left out.
+  assert(!formsScript.includes(samples.record.events[0][2]) && !panelScript.includes('559-555'));
 });
