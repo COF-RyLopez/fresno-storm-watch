@@ -62,7 +62,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  for(const kind of ['Flooding','Road closed']){const icon=reportIcon(kind);map.addImage('report-'+kind,icon.getContext('2d').getImageData(0,0,icon.width,icon.height),{pixelRatio:2});}
  map.addLayer({id:'watch-reports',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'report']],
   layout:{'icon-image':['concat','report-',['get','report']],'icon-allow-overlap':true,'icon-size':['interpolate',['linear'],['zoom'],7,.8,10,1.05],'text-field':['step',['zoom'],'',10,['case',['==',['get','selected'],true],'',['get','label']]],'text-size':12,'text-anchor':'left','text-offset':[1.9,0],'text-optional':true,...(fonts?{'text-font':fonts}:{})},
-  paint:{'text-color':'#dfe6ff','text-halo-color':'#172126','text-halo-width':2}});
+  paint:{'icon-opacity':['case',['all',['==',['get','left'],true],['!=',['get','selected'],true]],.55,1],'text-color':'#dfe6ff','text-halo-color':'#172126','text-halo-width':2}});
  for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones','watch-satellite-water','watch-flood-areas','watch-power-network'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],

@@ -104,7 +104,7 @@ export function unheardConcerns(snapshot,now=Date.now()){
   const row=key=>key==='chp'&&!covered?{label:CHECKS.chp,value:'Not on city streets',note:'City police take these calls, and theirs are not public'}
    :failed(key)?{label:CHECKS[key],value:'Could not check',hot:true}:{label:CHECKS[key],value:'None match',note:`Checked ${clock(snapshot.checks[key].checkedAt)}`};
   return {id,kind:'report',group:3,review:false,name,change:reason,time:Date.parse(r.reportedAt),timeLabel:'Reported',quality:'Not confirmed',nextAction:`Ask ${ask}.`,evidence:[],links:LINKS,
-   features:[{type:'Feature',id,geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{id,name,label:r.street??r.city??r.town??'',kind:'report',report:r.kind,color:'#b9c8ff',hoverText:`${name}\n${reason}`}}],
+   features:[{type:'Feature',id,geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{id,name,label:r.street??r.city??r.town??'',kind:'report',report:r.kind,left,color:'#b9c8ff',hoverText:`${name}\n${reason}${left?`\nNo longer on Waze since about ${clock(r.lastSeen)}. The road may still be bad.`:''}`}}],
    details:[UNHEARD_NOTE,'A match is a record of the same kind of trouble within half a mile (one mile for the Weather Service) and two hours.','Data provided by Waze App. Learn more at Waze.com.'],
    report:{kind:r.kind,ask,left,members:r.members,headline:`${count(r)} of ${noun(r)} at ${when}, ${r.city?`in ${r.city}`:'outside city limits'}. Not confirmed.`,
     rows:[...['chp','nws','caltrans'].map(row),{label:'County road closures',value:'Can’t tell',note:'The public list is out of date',hot:true},
