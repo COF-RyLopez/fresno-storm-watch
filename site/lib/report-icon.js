@@ -18,7 +18,46 @@ function closed(c){
  c.fillStyle=RED;c.beginPath();c.arc(21.5,22.5,8.6,0,Math.PI*2);c.fill();
  c.fillStyle='#fff';c.fillRect(15.8,20.8,11.4,3.4);
 }
-/** @param {string} kind "Flooding" or "Road closed" @param {number} [scale] pixels for each of the 44 units @returns {HTMLCanvasElement} */
+/** @param {CanvasRenderingContext2D} c */
+function snow(c){
+ c.strokeStyle=WATER;c.lineWidth=2.1;c.lineCap='round';
+ for(let k=0;k<6;k++){
+  const a=k*Math.PI/3+Math.PI/6,at=(r,turn=0)=>[21.5+r*Math.cos(a+turn),22.5+r*Math.sin(a+turn)];
+  c.beginPath();c.moveTo(21.5,22.5);c.lineTo(...at(10.4));c.moveTo(...at(9.6,.42));c.lineTo(...at(6));c.lineTo(...at(9.6,-.42));c.stroke();
+ }
+}
+/** A dark signal: no lamp lit, and struck through. It sits low and left, clear of the "?". @param {CanvasRenderingContext2D} c */
+function signal(c){
+ c.fillStyle=INK;c.beginPath();c.roundRect(15.8,13.6,8.6,20,2.4);c.fill();
+ c.fillStyle='#aab5bb';for(const y of [17.2,23.6,30]){c.beginPath();c.arc(20.1,y,2.3,0,Math.PI*2);c.fill();}
+ for(const [color,width] of [['#fff',5.2],[RED,2.8]]){c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.beginPath();c.moveTo(12.4,28.6);c.lineTo(28.6,20);c.stroke();}
+}
+/** Two cars, nose to nose, and the bang above them. @param {CanvasRenderingContext2D} c */
+function crashes(c){
+ c.fillStyle=INK;
+ for(const flip of [1,-1]){
+  c.save();c.translate(21.5,0);c.scale(flip,1);
+  c.beginPath();c.moveTo(-12.8,28.6);c.lineTo(-12.8,24.6);c.lineTo(-10.6,24);c.lineTo(-9,20.6);c.lineTo(-4.6,20.6);c.lineTo(-3,24);c.lineTo(-.7,24.8);c.lineTo(-.7,28.6);c.closePath();c.fill();
+  c.beginPath();c.arc(-9.8,28.8,1.9,0,Math.PI*2);c.arc(-3.6,28.8,1.9,0,Math.PI*2);c.fill();c.restore();
+ }
+ c.fillStyle=RED;c.beginPath();for(let k=0;k<14;k++){const a=k*Math.PI/7-Math.PI/2,r=k%2?2.7:5.6;c.lineTo(21.5+r*Math.cos(a),15.6+r*Math.sin(a));}c.closePath();c.fill();
+}
+/** @param {CanvasRenderingContext2D} c */
+function fog(c){
+ c.fillStyle='#6b7a82';c.beginPath();c.arc(17.6,19.3,3.9,0,Math.PI*2);c.arc(22.4,16.6,5,0,Math.PI*2);c.arc(26.6,19.6,3.6,0,Math.PI*2);c.rect(17.6,18.6,9,4.6);c.fill();
+ c.strokeStyle='#6b7a82';c.lineWidth=2.2;c.lineCap='round';
+ for(const [y,from,to] of [[26.4,13,30],[30.4,16.5,26.5]]){c.beginPath();c.moveTo(from,y);c.lineTo(to,y);c.stroke();}
+}
+/** A lump on the road. What it is, Waze does not say. @param {CanvasRenderingContext2D} c */
+function object(c){
+ c.fillStyle='#8a5a2b';c.beginPath();c.moveTo(12.6,27.4);c.lineTo(14.6,20.6);c.lineTo(19.4,15.6);c.lineTo(25,17);c.lineTo(29.4,22);c.lineTo(30.6,27.4);c.closePath();c.fill();
+ c.strokeStyle='#fff';c.lineWidth=1.3;c.beginPath();c.moveTo(19.4,15.6);c.lineTo(20.6,21.4);c.lineTo(17.4,27.4);c.moveTo(20.6,21.4);c.lineTo(29.4,22);c.stroke();
+ c.fillStyle=INK;c.fillRect(11,27.8,21,2.6);
+}
+const DRAW={Flooding:flooding,'Road closed':closed,'Ice, snow or hail':snow,'Signal out':signal,Crashes:crashes,Fog:fog,'Object on road':object};
+/** Every kind with a picture: the same list as KINDS in unheard-model.js (tests/unheard-reports.test.mjs). */
+export const REPORT_KINDS=Object.keys(DRAW);
+/** @param {string} kind one of REPORT_KINDS @param {number} [scale] pixels for each of the 44 units @returns {HTMLCanvasElement} */
 export function reportIcon(kind,scale=2){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE*scale;
  const c=canvas.getContext('2d');c.scale(scale,scale);c.lineJoin='round';
@@ -26,7 +65,7 @@ export function reportIcon(kind,scale=2){
  diamond(20);c.fillStyle=INK;c.fill();
  diamond(18.4);c.strokeStyle=REPORT_COLOR;c.lineWidth=2.4;c.setLineDash([4.6,2.9]);c.stroke();c.setLineDash([]);
  diamond(16);c.fillStyle='#fff';c.fill();
- (kind==='Road closed'?closed:flooding)(c);
+ (DRAW[kind]??flooding)(c);
  c.beginPath();c.arc(34.5,9.5,8,0,Math.PI*2);c.fillStyle=REPORT_COLOR;c.fill();c.lineWidth=1.8;c.strokeStyle=INK;c.stroke();
  c.fillStyle=INK;c.font='800 13px Inter, system-ui, sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('?',34.5,10.2);
  return canvas;

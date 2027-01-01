@@ -19,12 +19,13 @@ const tempOutput=async()=>{const dir=await mkdtemp(join(tmpdir(),'waze-'));retur
 test('keeps only allowlisted storm alerts inside Fresno County and counts what it drops',async()=>{
   const s=await collect(feed());
   assert.equal(s.error,null);assert.equal(s.checkedAt,new Date(now).toISOString());
-  assert.deepEqual(s.alerts.map(a=>a.subtype).sort(),['','HAZARD_ON_ROAD_OBJECT','HAZARD_WEATHER_FLOOD','HAZARD_WEATHER_FOG','HAZARD_WEATHER_HEAVY_RAIN','ROAD_CLOSED_HAZARD']);
-  assert.deepEqual(s.counts,{alerts:12,kept:6,notStormRelevant:4,outsideCounty:2,duplicates:0,jams:2,irregularities:1,irregularitiesKept:1,irregularityDrops:{},irregularityFields:['alertsCount','causeType','city','country','delaySeconds','detectionDate','detectionDateMillis','driversCount','endNode','highway','id','jamLevel','length','line','nComments','nImages','nThumbsUp','regularSpeed','seconds','severity','speed','startNode','street','trend','type','updateDateMillis'],byCategory:{Flooding:1,'Road closed':2,'Hazard on road':3},
+  assert.deepEqual(s.alerts.map(a=>a.subtype).sort(),['','ACCIDENT_MINOR','HAZARD_ON_ROAD_OBJECT','HAZARD_WEATHER_FLOOD','HAZARD_WEATHER_FOG','HAZARD_WEATHER_HEAVY_RAIN','ROAD_CLOSED_HAZARD']);
+  assert.deepEqual(s.counts,{alerts:12,kept:7,notStormRelevant:3,outsideCounty:2,duplicates:0,jams:2,irregularities:1,irregularitiesKept:1,irregularityDrops:{},irregularityFields:['alertsCount','causeType','city','country','delaySeconds','detectionDate','detectionDateMillis','driversCount','endNode','highway','id','jamLevel','length','line','nComments','nImages','nThumbsUp','regularSpeed','seconds','severity','speed','startNode','street','trend','type','updateDateMillis'],byCategory:{Flooding:1,'Road closed':2,'Hazard on road':3,Crash:1},
     byType:{'ACCIDENT:ACCIDENT_MINOR':1,'JAM:JAM_HEAVY_TRAFFIC':1,'ROAD_CLOSED:NO_SUBTYPE':1,'ROAD_CLOSED:ROAD_CLOSED_CONSTRUCTION':1,'ROAD_CLOSED:ROAD_CLOSED_HAZARD':2,'WEATHERHAZARD:HAZARD_ON_ROAD_OBJECT':1,'WEATHERHAZARD:HAZARD_ON_ROAD_POT_HOLE':1,'WEATHERHAZARD:HAZARD_WEATHER_FLOOD':2,'WEATHERHAZARD:HAZARD_WEATHER_FOG':1,'WEATHERHAZARD:HAZARD_WEATHER_HEAVY_RAIN':1}});
   assert.deepEqual(s.feed,{startTime:'2026-11-01T17:58:00.000Z',endTime:'2026-11-01T17:59:00.000Z'});
   assert.equal(s.possiblyTruncated,false);
   assert.equal(wazeCategory('ROAD_CLOSED','ROAD_CLOSED_CONSTRUCTION'),null);assert.equal(wazeCategory('ACCIDENT','HAZARD_WEATHER_FLOOD'),null);
+  assert(!wazeReports(s,now).some(r=>r.category==='Crash'),'one crash is never listed');
 });
 
 test('minimises each alert: hashed id, rounded point, no uuid, description or reporter fields',async()=>{
@@ -66,13 +67,13 @@ test('missing secret is a clean skip and publish gate off writes nothing',async(
     assert.equal(fetched,0);assert.match(lines[0],/WAZE_FEED_URL not set/);
     for(const WAZE_PUBLISH of [undefined,'','false','TRUE','1']){
       const s=await run({env:{WAZE_FEED_URL:URL_WITH_KEY,WAZE_PUBLISH},output,fetchImpl:ok(feed()),now,log:l=>lines.push(l)});
-      assert.equal(s.counts.kept,6);
+      assert.equal(s.counts.kept,7);
     }
     assert.deepEqual(await readdir(dir),[]);
     const log=lines.at(-1);assert.match(log,/"published":false/);
     for(const leak of ['E Shaw Ave','36.7378','-119.7871','Fresno, CA'])assert(!log.includes(leak),leak);
     await run({env:{WAZE_FEED_URL:URL_WITH_KEY,WAZE_PUBLISH:'true'},output,fetchImpl:ok(feed()),now,log:()=>{}});
-    assert.equal(validateWazeSnapshot(JSON.parse(await readFile(output,'utf8')),now).counts.kept,6);
+    assert.equal(validateWazeSnapshot(JSON.parse(await readFile(output,'utf8')),now).counts.kept,7);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
@@ -81,7 +82,7 @@ test('published gate keeps the previous file when the next feed is invalid',asyn
   try{
     await run({env:{WAZE_FEED_URL:URL_WITH_KEY,WAZE_PUBLISH:'true'},output,fetchImpl:ok(feed()),now,log:()=>{}});
     await run({env:{WAZE_FEED_URL:URL_WITH_KEY,WAZE_PUBLISH:'true'},output,fetchImpl:ok({alerts:'nope'}),now:now+60000,log:()=>{}});
-    const s=JSON.parse(await readFile(output,'utf8'));assert.equal(s.alerts.length,6);assert.match(s.error,/alerts is not an array/);assert.equal(s.checkedAt,new Date(now).toISOString());
+    const s=JSON.parse(await readFile(output,'utf8'));assert.equal(s.alerts.length,7);assert.match(s.error,/alerts is not an array/);assert.equal(s.checkedAt,new Date(now).toISOString());
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 

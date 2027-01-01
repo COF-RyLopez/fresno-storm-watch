@@ -1,10 +1,11 @@
 /**
  * Emails one person about the county's burn scars: when an official NWS warning covers one, and when our own estimate rises.
+ * Also about storm trouble drivers report that no public record shows (docs/unheard-reports.md, "Emails"), always last, so it can never hold up a warning.
  * An extra copy, never the only one: NWS and County alerting come first. What it sends and why: docs/burn-scar-alerts.md.
  *
  * Secrets: RESEND_KEY (sending) and ALERT_TO (the one address it may write to). This repository is public, so the address is never in it.
  * Storage: the KV namespace STATE remembers what was already sent.
- * Cloudflare's free plan allows 10 ms of computing per run, so the site build works out our estimate and this only reads it, and the
+ * Cloudflare's free plan allows 10 ms of computing per run, so the site build works out our estimate and which reports matter, this only reads them, and the
  * scar shapes come ready to use (both from scripts/build-scar-estimate.mjs). Keep heavy imports out of this file.
  */
 import scars from './scars.json' with { type: 'json' };
@@ -13,6 +14,8 @@ import { bounds, overlaps, pointInRings, powerScope } from '../../site/lib/power
 const APP = 'https://cof-rylopez.github.io/fresno-storm-watch/', DATA = `${APP}data/`;
 const NWS = `https://api.weather.gov/alerts/active?area=CA&event=${encodeURIComponent('Flash Flood Warning,Flash Flood Statement,Debris Flow Warning')}`;
 const MINUTE = 60000, FAILING = 10 * MINUTE, MORNING = 7;
+/** Reports wait from 10 PM until 6 AM, unless one is near a burn scar or a creek forecast to rise. */
+const QUIET_FROM = 22, QUIET_TO = 6, REPORTS_OLD = 60 * MINUTE;
 const LEVEL = ['Low', 'Raised', 'High'];
 const pacific = options => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...options });
 const clock = pacific({ weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -80,6 +83,21 @@ export function rises(current, told) {
 }
 const dayLines = days => days.map(d => `- ${dayName(d.date)}: ${d.level === null ? 'not checked' : LEVEL[d.level]}`);
 
+/** Reports to send now, or none when the comparison is old: what it says may no longer hold. @param {any} file @param {Record<string, number>} sent */
+export function dueReports(file, sent, now, hour) {
+  const made = Date.parse(file?.generatedAt), night = hour >= QUIET_FROM || hour < QUIET_TO;
+  if (file?.schemaVersion !== 1 || !(made <= now + 2 * MINUTE && now - made <= REPORTS_OLD)) return [];
+  return file.reports.filter(r => !sent[`report|${r.id}${r.urgent ? '|urgent' : ''}`] && !sent[`report|${r.id}|urgent`] && (r.urgent || !night));
+}
+/** One email for everything new, so a wet morning is not ten emails. */
+export function reportsEmail(reports, creekError) {
+  const first = reports.find(r => r.urgent) ?? reports[0], more = reports.length - 1;
+  return { key: `reports|${reports.map(r => r.id.slice(0, 8) + Number(r.urgent)).join('|')}`, subject: `Reported, not confirmed: ${first.name}${more ? ` and ${more} more` : ''}`,
+    lines: ['REPORTED BY DRIVERS ON WAZE, NOT CONFIRMED', 'Someone may already know. Sheriff, city police and County Roads calls are not public.', '',
+      ...[first, ...reports.filter(r => r !== first)].flatMap(r => [r.name.toUpperCase(), ...r.why.map(w => `- ${w}`), ...r.lines, r.link, '']),
+      ...(creekError ? ['Creek forecasts could not be checked, so a report near a rising creek may not say so.', ''] : []), 'Data provided by Waze App. Learn more at Waze.com.'] };
+}
+
 /** One pass. Each email is saved as sent before the next, so a failure part way repeats nothing. */
 export async function check(env, now = Date.now(), fetchImpl = fetch) {
   if (!env.RESEND_KEY || !env.ALERT_TO) throw Error('RESEND_KEY and ALERT_TO are not set');
@@ -136,6 +154,10 @@ export async function check(env, now = Date.now(), fetchImpl = fetch) {
     subject: `Storm Watch is running: ${watching.length ? `watching ${watching.map(s => s.name).join(', ')}` : 'our estimate is missing'}`,
     lines: [state.failingSince ? 'NWS warnings could not be checked just now.' : `NWS warnings checked at ${clock.format(now)}. ${covered.size ? 'A warning covers a burn scar now.' : 'None covers a burn scar now.'}`, '',
       ...(current ? current.flatMap(({ scar, days }) => [scar.name, ...dayLines(days), '']) : ['Our own estimate could not be updated in the last six hours.', '']), OURS, APP] }, () => { state.morning = today; });
+  try {
+    const file = await getJson(`${DATA}report-alerts.json`, fetchImpl), due = dueReports(file, state.sent, now, hour);
+    if (due.length) await deliver(reportsEmail(due, file.creekError), () => { for (const r of due) state.sent[`report|${r.id}${r.urgent ? '|urgent' : ''}`] = now; });
+  } catch (error) { console.error('Driver reports were skipped:', error.message); }
   if (JSON.stringify(state) !== before) await save();
 }
 

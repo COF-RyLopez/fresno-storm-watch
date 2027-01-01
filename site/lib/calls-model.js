@@ -6,6 +6,8 @@ import {fresh} from './source-health-model.js';
 export const CALLS_SOURCE='CHP public dispatch log and Fresno Fire public incident layer';
 export const CALLS_NOTE='Dispatch records, not field confirmation. A call shows where help was sent, not how big the problem is, and a call that drops off the CHP log may only mean CHP cleared it.';
 export const CHP_FEED='https://media.chp.ca.gov/sa_xml/sa.xml';
+/** The same calls as Caltrans QuickMap passes them on: read when CHP's own file comes without Fresno (collect-calls.mjs). */
+export const CHP_BACKUP='https://quickmap.dot.ca.gov/data/chp-only.kml';
 export const CHP_PAGE='https://cad.chp.ca.gov/';
 /** CHP Fresno Communications Center in the statewide log. */
 export const CHP_CENTER='FRCC';
