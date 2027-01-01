@@ -19,13 +19,13 @@ export const COMPARE_MAX_AGE=45*60000;
 export const NEAR={waze:.5,chp:.5,nws:1,caltrans:.5,power:.5};
 /** Fog hangs over miles of road, so reports of it that far apart are one. */
 export const SPREAD={Fog:3};
-export const CHECKS={chp:'CHP calls',nws:'Weather Service reports',caltrans:'Caltrans closures',power:'PG&E and SCE outages'};
+export const CHECKS={chp:'CHP calls',nws:'Weather Service reports',caltrans:'Caltrans closures',power:'PG&E and SCE outages',chains:'Chain controls'};
 /** Each kind: how its name ends, what it is in a sentence, and the public records that could already show it. `minor` kinds are common and seldom
  *  storm damage, so they get a smaller symbol and a closed line in the list. */
 const ABOUT={
  Flooding:{name:'flooding',noun:'flooding',checks:['chp','nws','caltrans']},
  'Road closed':{name:'closed',noun:'a closed road',checks:['chp','nws','caltrans']},
- 'Ice, snow or hail':{name:'ice or snow',noun:'ice, snow or hail on the road',checks:['chp','nws','caltrans']},
+ 'Ice, snow or hail':{name:'ice or snow',noun:'ice, snow or hail on the road',checks:['chp','nws','caltrans','chains']},
  'Signal out':{name:'signal out',noun:'a traffic signal out',checks:['chp','power'],note:'A signal out can be the first sign of a power outage.'},
  Crashes:{name:'crashes',noun:'crashes close together in bad weather',checks:[],note:'Listed only when three or more crashes are reported within a mile and an hour, in bad weather.'},
  Fog:{name:'fog',noun:'fog',checks:[],minor:true},
@@ -54,7 +54,7 @@ const SPEAKS={
  power:kind=>kind==='Signal out',
 };
 /** @typedef {{by:'chp'|'nws'|'caltrans'|'power',what:string,at:string|null}} Known
- *  @typedef {{id:string,members:string[],kind:string,street:string|null,town:string|null,city:string|null,lon:number,lat:number,reportedAt:string,lastSeen:string,rain24:number|null,known:Known|null,slow?:{mph:number,usual:number}|null}} Report
+ *  @typedef {{id:string,members:string[],kind:string,street:string|null,town:string|null,city:string|null,lon:number,lat:number,reportedAt:string,lastSeen:string,rain24:number|null,known:Known|null,slow?:{mph:number,usual:number}|null,beside?:{by:string,what:string,at:string|null,miles:number}[]}} Report
  *  `slow` is traffic Waze sees crawling at that spot: what drivers do there, apart from what they report. */
 
 /** The first public record that already covers a report, or null. Records are near in place and time; a CHP log or a Caltrans closure is live, so it
@@ -74,16 +74,31 @@ export function matchReport(report,records,now=Date.now()){
  return dark?{by:'power',what:dark.what.slice(0,60),at:dark.at}:null;
 }
 
+/** CHP's crash types say whether anyone is hurt. That is left out: a crash is a crash here. */
+const crash=type=>/^(1179|1180|1181|1182|1183|20001|20002)/.test(type);
+const besideWhat=type=>crash(type)?'Crash':/^(1125|1166|SIG|SLIDE|FLOOD|CLOSURE)/i.test(type)?chpLabel(type).slice(0,60):null;
+/** Official records close to a report that are not the same kind of trouble. They do not settle it, but a crash call beside a flooding report
+ *  makes it easier to believe. Chain controls are posted at points along a road, so they reach further. At most one of each.
+ * @returns {{by:'chp'|'chains',what:string,at:string|null,miles:number}[]} */
+export function nearbyRecords(report,{chp=null,chains=null}){
+ const p=[report.lon,report.lat],from=Date.parse(report.reportedAt)-MATCH_HOURS,to=Date.parse(report.lastSeen)+MATCH_HOURS;
+ const nearest=(list,limit)=>list.map(c=>({...c,miles:Math.round(milesTo(p,[c.point])*10)/10})).filter(c=>c.miles<=limit).sort((a,b)=>a.miles-b.miles)[0];
+ const call=nearest((chp??[]).filter(c=>c.point&&besideWhat(c.type)&&Date.parse(c.at)>=from&&Date.parse(c.at)<=to),NEAR.chp);
+ const chain=report.kind==='Ice, snow or hail'?nearest(chains??[],3):null;
+ return [...(call?[{by:'chp',what:besideWhat(call.type),at:call.at,miles:call.miles}]:[]),...(chain?[{by:'chains',what:chain.what.slice(0,60),at:null,miles:chain.miles}]:[])];
+}
+const BESIDE=v=>Array.isArray(v)&&v.length<=2&&v.every(b=>Object.keys(b).join()==='by,what,at,miles'&&['chp','chains'].includes(b.by)&&words(b.what)&&(b.at===null||Number.isFinite(Date.parse(b.at)))&&b.miles>=0&&b.miles<=3);
+
 const iso=(v,now)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=now+120000;
 const REPORT_KEYS='id,members,kind,street,town,city,lon,lat,reportedAt,lastSeen,rain24,known',SLOW=v=>v===null||Object.keys(v).join()==='mph,usual'&&[v.mph,v.usual].every(n=>Number.isInteger(n)&&n>=0);
 const words=v=>v===null||typeof v==='string'&&v.length<=120,hash=v=>/^[0-9a-f]{16}$/.test(v);
 /** Exact keys, so nothing about the person who reported can ever be published. */
 export function validateUnheard(d,now=Date.now()){
  if(d?.schemaVersion!==1||d.source!==UNHEARD_SOURCE||d.note!==UNHEARD_NOTE||!iso(d.generatedAt,now)||!Array.isArray(d.reports)||d.reports.length>2000)throw new Error('Invalid reports snapshot');
- for(const key of ['waze',...Object.keys(CHECKS)]){const s=d.checks?.[key];if(key==='power'&&s===undefined)continue;if(!s||!(s.checkedAt===null||iso(s.checkedAt,now))||!(s.error===null||typeof s.error==='string')||!s.checkedAt&&!s.error)throw new Error(`Reports ${key} check invalid`);}
+ for(const key of ['waze',...Object.keys(CHECKS)]){const s=d.checks?.[key];if((key==='power'||key==='chains')&&s===undefined)continue;if(!s||!(s.checkedAt===null||iso(s.checkedAt,now))||!(s.error===null||typeof s.error==='string')||!s.checkedAt&&!s.error)throw new Error(`Reports ${key} check invalid`);}
  const seen=new Set();
  for(const r of d.reports){
-  if(![REPORT_KEYS,REPORT_KEYS+',slow'].includes(Object.keys(r).join())||!SLOW(r.slow??null)||!hash(r.id)||seen.has(r.id)||!KINDS.includes(r.kind)||!Array.isArray(r.members)||!r.members.length||!r.members.every(hash))throw new Error('Report identity invalid');
+  if(![REPORT_KEYS,REPORT_KEYS+',slow',REPORT_KEYS+',slow,beside'].includes(Object.keys(r).join())||!SLOW(r.slow??null)||!BESIDE(r.beside??[])||!hash(r.id)||seen.has(r.id)||!KINDS.includes(r.kind)||!Array.isArray(r.members)||!r.members.length||!r.members.every(hash))throw new Error('Report identity invalid');
   if(!validPoint([r.lon,r.lat])||![r.street,r.town,r.city].every(words)||!iso(r.reportedAt,now)||!iso(r.lastSeen,now)||!(r.rain24===null||Number.isFinite(r.rain24)&&r.rain24>=0))throw new Error('Report fields invalid');
   if(r.known!==null&&(Object.keys(r.known).join()!=='by,what,at'||!CHECKS[r.known.by]||!words(r.known.what)||!(r.known.at===null||iso(r.known.at,now))))throw new Error('Report match invalid');
   seen.add(r.id);
@@ -123,20 +138,23 @@ export function unheardConcerns(snapshot,now=Date.now(),keep=EARLIER){
  return [...open.current,...open.earlier].map(r=>{
   const id='report:'+r.id,left=!open.current.includes(r),ask=whoToAsk(r),about=ABOUT[r.kind],chp=about.checks.includes('chp'),covered=chpCovers(r);
   const name=`${r.street??(r.city??r.town??'Unnamed road')} ${about.name}`,when=clock(r.reportedAt);
-  const compared=!chp?'':!covered?' City police calls are not public.':failed('chp')?' CHP calls could not be checked.':' No matching CHP call.';
+  const call=r.beside?.find(b=>b.by==='chp'),chain=r.beside?.find(b=>b.by==='chains'),distance=b=>b.miles<.1?'At the same spot':`${b.miles} mi away`;
+  const compared=call?` CHP has a ${call.what.toLowerCase()} call ${call.miles<.1?'at the same spot':'nearby'}.`:!chp?'':!covered?' City police calls are not public.':failed('chp')?' CHP calls could not be checked.':' No matching CHP call.';
   const reason=`${count(r)} at ${when}.${r.slow?` Traffic ${left?'was':'is'} crawling there too.`:''}${compared}`;
-  const row=key=>key==='chp'&&!covered?{label:CHECKS.chp,value:'Not on city streets',note:'City police take these calls, and theirs are not public'}
+  const row=key=>key==='chp'&&call?{label:'CHP call nearby',value:`${call.what}, ${clock(call.at)}`,note:`${distance(call)}. It may be about the same thing`,hot:true}
+   :key==='chains'&&chain?{label:CHECKS.chains,value:chain.what,note:`${distance(chain)}. Caltrans already knows of ice or snow near here`,hot:true}
+   :key==='chp'&&!covered?{label:CHECKS.chp,value:'Not on city streets',note:'City police take these calls, and theirs are not public'}
    :failed(key)?{label:CHECKS[key],value:'Could not check',hot:true}:{label:CHECKS[key],value:'None match',note:`Checked ${clock(snapshot.checks[key].checkedAt)}`};
   return {id,kind:'report',group:3,review:false,name,change:reason,time:Date.parse(r.reportedAt),timeLabel:'Reported',quality:'Not confirmed',nextAction:`Ask ${ask}.`,evidence:[],links:LINKS,
    features:[{type:'Feature',id,geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{id,name,label:r.street??r.city??r.town??'',kind:'report',report:r.kind,left,minor:!!about.minor,color:'#b9c8ff',hoverText:`${name}\n${reason}${left?`\nNo longer on Waze since about ${clock(r.lastSeen)}. The road may still be bad.`:''}`}}],
    details:[UNHEARD_NOTE,...(about.note?[about.note]:[]),...(about.checks.length?['A match is a record of the same kind of trouble within half a mile (one mile for the Weather Service) and two hours.']:['Command does not compare this kind with other records.']),'Data provided by Waze App. Learn more at Waze.com.'],
    report:{kind:r.kind,minor:!!about.minor,ask,left,members:r.members,headline:`${count(r)} of ${noun(r)} at ${when}, ${r.city?`in ${r.city}`:'outside city limits'}. Not confirmed.${about.note&&r.kind!=='Crashes'?` ${about.note}`:''}`,
     rows:[...(r.slow?[{label:'Traffic there',value:`${r.slow.mph} mph, usually ${r.slow.usual}`,note:'Measured by Waze, so drivers really are slowing',hot:true}]:[]),
-     ...about.checks.map(row),...(r.kind==='Flooding'||r.kind==='Road closed'?[{label:'County road closures',value:'Can’t tell',note:'The public list is out of date',hot:true}]:[]),
+     ...(call&&!chp?['chp']:[]).concat(about.checks).map(row),...(r.kind==='Flooding'||r.kind==='Road closed'?[{label:'County road closures',value:'Can’t tell',note:'The public list is out of date',hot:true}]:[]),
      {label:'Rain here, last 24 hours',value:r.rain24===null?'Not available':r.rain24<.05?'Little or none':`About ${r.rain24.toFixed(1)} in`},
      {label:'Still on Waze',value:left?`No, last seen ${clock(r.lastSeen)}`:'Yes',...(left?{note:'That does not mean the road is clear'}:{})}],
     say:{what:`We have a report of ${noun(r)}. It is not confirmed`,where:`${r.street??'A road with no name given'}${r.city?` in ${r.city}`:r.town?` near ${r.town}, outside city limits`:', outside city limits'}. Map point ${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`,
-     when:`Reported at ${when}`,source:`${r.members.length>1?`${r.members.length} reports`:'One report'} on Waze.${!chp?'':covered&&!failed('chp')?' We found no matching CHP call.':' We could not compare it with police calls.'}`},
+     when:`Reported at ${when}`,source:`${r.members.length>1?`${r.members.length} reports`:'One report'} on Waze.${!chp?'':call?` CHP has a ${call.what.toLowerCase()} call ${call.miles<.1?'at the same spot':`${call.miles} miles away`}.`:covered&&!failed('chp')?' We found no matching CHP call.':' We could not compare it with police calls.'}`},
     sayAsk:'Tell us if you already know about this. If not, please have someone check it when it is safe.'}};
  });
 }

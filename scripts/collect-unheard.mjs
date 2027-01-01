@@ -3,15 +3,16 @@
  * never as "no match". Runs after the waze, power and mrms steps. Rules: docs/unheard-reports.md. */
 import {countyGeometry} from '../site/lib/model.js';
 import {pointInRings,validPoint} from '../site/lib/power-geometry.js';
-import {CHP_FEED,chpCategory} from '../site/lib/calls-model.js';
+import {chpCategory} from '../site/lib/calls-model.js';
 import {validateWazeSnapshot,wazeKind} from '../site/lib/waze-model.js';
-import {CHECKS,HOUR,KEEP,KINDS,MATCH_HOURS,NEAR,SPREAD,UNHEARD_FILE,UNHEARD_NOTE,UNHEARD_SOURCE,matchReport,milesTo,validateUnheard} from '../site/lib/unheard-model.js';
-import {chpTime,fresnoLogs} from './collect-calls.mjs';
+import {CHECKS,HOUR,KEEP,KINDS,MATCH_HOURS,NEAR,SPREAD,UNHEARD_FILE,UNHEARD_NOTE,UNHEARD_SOURCE,matchReport,milesTo,nearbyRecords,validateUnheard} from '../site/lib/unheard-model.js';
+import {chpTime,readChp} from './collect-calls.mjs';
 import {bounded,fresnoCounty,loadPrevious,siteJson,writeAtomic} from './lib/snapshot-io.mjs';
 
 const OUTPUT=new URL('../site/data/'+UNHEARD_FILE,import.meta.url);
 const PUBLISHED='https://cof-rylopez.github.io/fresno-storm-watch/data/'+UNHEARD_FILE;
 export const LSR_LIST='https://api.weather.gov/products/types/LSR/locations/HNX';
+export const CHAINS='https://quickmap.dot.ca.gov/data/cc.kml';
 export const CLOSURES='https://quickmap.dot.ca.gov/data/lcs2way.kml';
 const MAX_BYTES=12_000_000,TIMEOUT_MS=30_000,LSR_LIMIT=20,LSR_WINDOW=12*HOUR;
 /** A closure this old is a long job, not something new to check. */
@@ -55,6 +56,15 @@ export function parseClosures(kml){
   }
   if(!out.length)throw new Error('Caltrans sent no closures at all; not checked');
   return out.map(({drawn,...c})=>c);
+}
+
+/** Chain controls in effect. None at all is normal in summer. @param {string} kml @returns {{what:string,point:number[]}[]} */
+export function parseChains(kml){
+  if(!/<name>Caltrans Chain Controls<\/name>/.test(String(kml)))throw new Error('Caltrans chain controls are not the expected KML');
+  return kml.split('<Placemark>').slice(1).flatMap(b=>{
+    const level=/Chain Control level ([\w-]+)/.exec(b)?.[1],road=/class="iw-title">([^<]*)</.exec(b)?.[1].trim(),p=b.match(/<coordinates>\s*([-\d.]+),([-\d.]+)/)?.slice(1).map(Number);
+    return /^R-[123]$/.test(level??'')&&road&&validPoint(p)?[{what:`${level} on ${road}`,point:p}]:[];
+  });
 }
 
 const cell=(grid,rain,p)=>{
@@ -106,10 +116,10 @@ export function gather(previous,waze,{cities=[],rain=()=>null},now){
 
 /** @returns {Promise<object>} Validated snapshot. */
 export async function collectUnheard({county,waze,cities=[],rain,power=null,previous=null,fetchImpl=fetch,now=Date.now()}){
-  const at=new Date(now).toISOString(),rings=countyGeometry(county.geometry).rings,records={chp:null,nws:null,caltrans:null,power:null};
+  const at=new Date(now).toISOString(),rings=countyGeometry(county.geometry).rings,records={chp:null,nws:null,caltrans:null,power:null,chains:null};
   const get=async(url,label)=>(await bounded(await fetchImpl(url,{cache:'no-store',headers:{'User-Agent':'fresno-storm-watch'},signal:AbortSignal.timeout(TIMEOUT_MS)}),MAX_BYTES,label,`${label} response too large`)).toString('utf8');
   const read={
-    chp:async()=>fresnoLogs(await get(CHP_FEED,'CHP log')).map(l=>({type:l.type,category:chpCategory(l.type,l.details),point:l.point,at:chpTime(l.time)})),
+    chp:async()=>(await readChp(url=>get(url,'CHP log'),now)).map(l=>({type:l.type,category:chpCategory(l.type,l.details),point:l.point,at:chpTime(l.time)})),
     nws:async()=>{
       const list=JSON.parse(await get(LSR_LIST,'NWS storm report list'))['@graph'];
       if(!Array.isArray(list))throw new Error('NWS storm report list has no products');
@@ -117,6 +127,7 @@ export async function collectUnheard({county,waze,cities=[],rain,power=null,prev
       return (await Promise.all(recent.map(async p=>parseLsr(JSON.parse(await get('https://api.weather.gov/products/'+p.id,'NWS storm report')).productText)))).flat();
     },
     caltrans:async()=>parseClosures(await get(CLOSURES,'Caltrans closures')),
+    chains:async()=>parseChains(await get(CHAINS,'Caltrans chain controls')),
     power:async()=>{const {checkedAt,outages}=powerOutages(power);checks.power={checkedAt,error:null};return outages;},
   };
   const checks={waze:{checkedAt:waze.checkedAt,error:waze.error}};
@@ -125,9 +136,9 @@ export async function collectUnheard({county,waze,cities=[],rain,power=null,prev
     catch(error){checks[key]={checkedAt:previous?.checks?.[key]?.checkedAt??null,error:String(error?.message||'Not checked').slice(0,180)};}
   }));
   const reports=gather(previous?.reports??[],waze,{cities,rain},now).filter(r=>pointInRings([r.lon,r.lat],rings))
-    .map(r=>({...r,known:r.known??matchReport(r,records,now)}));
-  const {waze:first,chp,nws,caltrans,power:outages}=checks;
-  return validateUnheard({schemaVersion:1,source:UNHEARD_SOURCE,note:UNHEARD_NOTE,generatedAt:at,checks:{waze:first,chp,nws,caltrans,power:outages},reports},now);
+    .map(r=>({...r,known:r.known??matchReport(r,records,now),beside:r.lastSeen===waze.checkedAt?nearbyRecords(r,records):r.beside??[]}));
+  const {waze:first,chp,nws,caltrans,power:outages,chains}=checks;
+  return validateUnheard({schemaVersion:1,source:UNHEARD_SOURCE,note:UNHEARD_NOTE,generatedAt:at,checks:{waze:first,chp,nws,caltrans,power:outages,chains},reports},now);
 }
 
 const optional=async name=>{try{return await siteJson(name);}catch(error){if(error.code!=='ENOENT')throw error;return null;}};

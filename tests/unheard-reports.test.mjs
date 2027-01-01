@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CLOSURES,LSR_LIST,collectUnheard,gather,parseClosures,parseLsr,rainReader} from '../scripts/collect-unheard.mjs';
+import {CHAINS,CLOSURES,LSR_LIST,collectUnheard,gather,parseClosures,parseLsr,rainReader} from '../scripts/collect-unheard.mjs';
 import {fresnoCounty} from '../scripts/lib/snapshot-io.mjs';
 import {CHP_FEED} from '../site/lib/calls-model.js';
 import {reportAlerts,risingCreeks} from '../scripts/build-report-alerts.mjs';
@@ -18,12 +18,13 @@ const lsr=(type,at='36.82N 119.65W')=>`Preliminary Local Storm Report\n\n0633 AM
 const mark=(title,why,id,point)=>`<Placemark><description><![CDATA[<h2 class="iw-title">${title}</h2><p class="iw-text"> Due to ${why}</p>Closure ID: ${id}, Log Number: 1</div>]]></description><Point><coordinates>${point},0</coordinates></Point></Placemark>`;
 const kml=(...marks)=>`<?xml version="1.0"?><kml xmlns="x">${marks.join('')}</kml>`;
 const elsewhere=mark('Northbound 5 Lane Closure','Bridge Work','C5AA','-122.1,40.1');
-const site=({log=chp('1182-Trfc Collision-No Inj',FAR),storm=null,closures=kml(elsewhere),fail=''}={})=>async url=>{
+const site=({log=chp('1182-Trfc Collision-No Inj',FAR),storm=null,closures=kml(elsewhere),chains='',fail=''}={})=>async url=>{
   const u=String(url),id='1889802d-01f9-4917-ad13-f6847caca968';
   if(fail&&u.includes(fail))return new Response('nope',{status:503});
   if(u===CHP_FEED)return new Response(log);
   if(u===LSR_LIST)return Response.json({'@graph':storm?[{id,issuanceTime:iso(now-20*MIN)}]:[]});
   if(u.endsWith(id))return Response.json({productText:storm});
+  if(u===CHAINS)return new Response(`<kml><Document><name>Caltrans Chain Controls</name>${chains}</Document></kml>`);
   if(u===CLOSURES)return new Response(closures);
   throw Error('Unexpected address '+u);
 };
@@ -190,7 +191,7 @@ test('crawling traffic at the spot is shown, and traffic elsewhere is not', asyn
 });
 
 test('reports saved before these kinds existed still read', async () => {
-  const s=structuredClone(await collect());delete s.checks.power;for(const r of s.reports)delete r.slow;
+  const s=structuredClone(await collect());delete s.checks.power;delete s.checks.chains;for(const r of s.reports){delete r.slow;delete r.beside;}
   assert.equal(unheardConcerns(validateUnheard(s,now),now).length,1);
 });
 
@@ -220,4 +221,27 @@ test('a creek counts as rising only past a published action stage, and a failed 
   assert.deepEqual(await risingCreeks(Object.keys(all),{fetchImpl:read,now}),{ids:['AAAC1'],error:null});
   const bad=await risingCreeks(['AAAC1'],{fetchImpl:async()=>new Response('',{status:503}),now});
   assert.deepEqual(bad.ids,[]);assert.match(bad.error,/503/);
+});
+
+const chain=(level,road,point)=>`<Placemark><description><![CDATA[<h2 class="iw-title">${road}</h2><p class="iw-text"><strong>Chain Control level ${level}</strong></p>]]></description><Point><coordinates>${point},-119</coordinates></Point></Placemark>`;
+test('a CHP call of another kind beside a report is shown as support, never as a match, and says nothing about injuries', async () => {
+  const s=await collect({log:chp('1181-Trfc Collision-Minor Inj',NEAR,undefined,'DRIVER JOHN DOE')}),[c]=unheardConcerns(s,now);
+  assert.equal(s.reports[0].known,null);assert.match(c.change,/CHP has a crash call nearby\./);
+  const row=c.report.rows.find(r=>r.label==='CHP call nearby');
+  assert.equal(row.value,'Crash, 6:40 AM');assert.match(row.note,/^0\.2 mi away/);
+  assert.doesNotMatch(JSON.stringify(s),/Inj|DOE/);
+  assert.match((await collect({log:chp('1125-Traffic Hazard',NEAR,undefined,'MATTRESS')}).then(s=>unheardConcerns(s,now)))[0].change,/traffic hazard call/);
+  assert.deepEqual((await collect()).reports[0].beside,[]);
+  assert.deepEqual((await collect({log:chp('1181-Trfc Collision-Minor Inj',NEAR,'Dec 31 2026  1:40AM')})).reports[0].beside,[]);
+});
+
+test('chain controls back up an ice report and keep it out of email', async () => {
+  const ice=id=>other(id,'HAZARD','HAZARD_ON_ROAD_ICE',[-119.2414,37.16]),chains=chain('R-2','Highway 168','-119.241559,37.159063'),two=[ice('a'),ice('b')];
+  const s=await collect({chains},two),row=unheardConcerns(s,now)[0].report.rows.find(r=>r.label==='Chain controls');
+  assert.equal(row.value,'R-2 on Highway 168');
+  const email=u=>reportAlerts({unheard:u,scars:files[0],creeks:files[1],rising:{ids:[],error:null}},now).reports.length;
+  assert.equal(email(s),0);assert.equal(email(await collect({},two)),1);
+  const lost=await collect({fail:'cc.kml'},two);
+  assert.equal(unheardConcerns(lost,now)[0].report.rows.find(r=>r.label==='Chain controls').value,'Could not check');
+  assert.deepEqual((await collect({chains},[alert('a',[-119.2414,37.16],9)])).reports[0].beside,[],'chains say nothing about flooding');
 });

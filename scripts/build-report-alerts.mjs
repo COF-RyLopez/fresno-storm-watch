@@ -44,8 +44,9 @@ export function reportAlerts({unheard,scars,creeks,rising},now=Date.now()){
     const others=spots.filter(o=>o!==r&&o.kind!=='Fog'&&seen(o,r)&&seen(r,o)&&milesTo(p,[[o.lon,o.lat]])<=NEAR.waze).reduce((n,o)=>n+o.members.length,0),together=r.members.length+others;
     const why=[...(scar?[`Within ${SCAR_MILES} miles of the ${scar.name}.`]:[]),...(creek?[`Near ${creek.name}, which is forecast to pass its action stage.`]:[]),
       ...(together>1?[`${together} reports close together.`]:[]),...(['Flooding','Road closed'].includes(r.kind)?['No public record we can read shows it.']:[])];
-    if(!why.length)return [];
-    return [{id:r.id,urgent:!!(scar||creek),left:c.report.left,name:c.name,why,lines:[c.report.headline,...c.report.rows.filter(row=>row.label==='Traffic there'||row.hot&&row.value==='Could not check'||row.label.startsWith('Rain')||row.label==='Still on Waze').map(row=>`${row.label}: ${row.value}`),
+    // Two drivers reporting snow where chains are already required is not news.
+    if(!why.length||!scar&&!creek&&r.beside?.some(b=>b.by==='chains'))return [];
+    return [{id:r.id,urgent:!!(scar||creek),left:c.report.left,name:c.name,why,lines:[c.report.headline,...c.report.rows.filter(row=>['Traffic there','CHP call nearby'].includes(row.label)||row.hot&&row.value==='Could not check'||row.label.startsWith('Rain')||row.label==='Still on Waze').map(row=>`${row.label}: ${row.value}`),
       `Ask: ${c.report.ask}`],link:`${COMMAND}#/watch?${new URLSearchParams({place:c.id})}`}];
   });
   return {schemaVersion:1,generatedAt:unheard.generatedAt,creekError:rising.error,reports};
