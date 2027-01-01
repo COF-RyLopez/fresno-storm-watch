@@ -13,6 +13,17 @@ Ryan sent a recording of a weather app's map and wondered if it is the experienc
 - **No dead ends:** the list has "‹ Map", an open day has "‹ Map" and the phone's own Back, and an alert has Whole county on top of its card.
 - **The location button** asks the phone for its position and draws it on the map. The position is not sent anywhere.
 
+## What you tap is what opens (2027-01-01)
+
+Ryan, on a camera picture that needed a second tap on a link and then played further down: "These are the details that we need to try to prevent across our app." For every new control:
+
+- **The obvious thing is the button.** A picture, card or row does its main job on the first tap, with no second link below it for the same job.
+- **The result shows where the tap was,** in view. A section opened near the foot of a panel scrolls up to show what it opened. Who to call starts at its top.
+- **It keeps the name that was tapped.** The Millerton Lake card opens the San Joaquin record, and the panel says Millerton Lake.
+- **Nothing moves under the finger.** Pictures keep their room while they load.
+- **Chrome gives way to content.** On an upright phone the panel's tabs and Return to map share one row.
+- **Said once.** A card's change tag is left out when it repeats the headline.
+
 ## Calm dark opening (2026-12-28)
 
 Ryan: Command "is still really text heavy and it feels visually overwhelming", then, of two mockups, "I like that calmed down redesign in the dark mode. We can add some of the other elements slowly or as closed panels that we can open as we build this out". Where a later section disagrees with this one, this one is current.

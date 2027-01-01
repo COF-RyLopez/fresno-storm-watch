@@ -802,7 +802,10 @@ document
 document
   .querySelectorAll<HTMLButtonElement>("[data-place]")
   .forEach((b) => (b.onclick = () => select(b.dataset.place!)));
+/** What the reader tapped, where its record goes by another name. */
+let openedAs: { id: string; name: string } | null = null;
 function select(id: string) {
+  if (openedAs?.id !== id) openedAs = null;
   touched = true;
   const alone = areas.some(a => a.id === id) || feeds.concerns.some(c => c.id === id && c.kind === "alert");
   if (alone) inspector.hide();
@@ -1294,6 +1297,11 @@ function ownersFold(who: WhoToCall, open: boolean) {
   fold.append(el("p", who.lead), el("p", "From published sources, not an official County call list.", "quality"), ...who.sources.map(s => link(s.label, s.url)));
   return fold;
 }
+// A section opened near the foot of a panel would otherwise open where nobody sees it.
+for (const id of ["evidence", "attention"]) $(id).addEventListener("click", event => {
+  const fold = (event.target as Element).closest("summary")?.parentElement as HTMLDetailsElement | null;
+  if (fold && !fold.open) requestAnimationFrame(() => requestAnimationFrame(() => fold.scrollIntoView({ block: "nearest" })));
+});
 let evidenceId = "";
 const cameraPanel = createCameraPanel({ tools: referenceTools, select });
 const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), backdrop: async signal => {
@@ -1329,6 +1337,7 @@ function renderEvidence() {
   const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,
+    openedAs?.name,
     cameras,
     c.revision,
     c.change,
@@ -1362,7 +1371,7 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  inspector.name(glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
+  inspector.name((openedAs?.id === c.id ? openedAs.name : null) ?? glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
   const out = $("evidence-content");
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
@@ -1845,6 +1854,8 @@ async function ensureMap() {
         onInspect: value=>inspector.reading(value),
         onSelect: (p) => {
           if (!p.id) return;
+          // A lake opens the record of the river below it, so its panel keeps the lake's name: what was tapped is what opens.
+          openedAs = p.lake && typeof p.name === "string" ? { id: p.id, name: p.name } : null;
           if (p.kind === "power-line" && powerNetwork) {
             const network = powerNetwork;
             void referenceTools.then(tools => {

@@ -23,18 +23,31 @@ function isPlaceholder(img: HTMLImageElement) {
   return white / (w * h) > 0.55;
 }
 
-/** Camera pictures for the open side panel. A picture loads only while it is on screen, then again about once a minute. */
+/** Camera pictures for the open side panel. A picture loads only while it is on screen, then again about once a minute.
+ *  A tap acts on the picture itself: one with live video plays right there, any other grows where it is. One is large at a time. */
 export function createCameraPanel({ tools, select }: { tools: Promise<Modules["command-reference"]>; select: (id: string) => void }) {
   let shown: { key: string; node: HTMLElement; update: (cameras: LiveCamera[]) => void; stop: () => void } | null = null;
 
-  function tile(cam: LiveCamera, titled: boolean) {
-    const node = el("figure", undefined, "camera-tile"), open = el("button", undefined, "camera-picture"), img = el("img"), note = el("p");
-    open.type = "button"; open.hidden = true;
-    open.setAttribute("aria-label", `Enlarge the picture from ${cam.name}`); open.setAttribute("aria-pressed", "false");
-    open.onclick = () => open.setAttribute("aria-pressed", String(node.classList.toggle("large")));
+  let large: { shrink: () => void } | null = null;
+
+  /** `row` is the tile's own row in the two-column grid: a large one keeps it, so it grows where it was tapped and its neighbor moves down. */
+  function tile(cam: LiveCamera, titled: boolean, row: number) {
+    const node = el("figure", undefined, "camera-tile"), stage = el("div", undefined, "camera-stage"), open = el("button", undefined, "camera-picture"), img = el("img"), note = el("p");
+    let player: any;
+    const films = !!(cam.usable && cam.videoUrl);
+    open.type = "button"; open.hidden = !films; img.hidden = true;
+    open.setAttribute("aria-label", films ? `Play live video from ${cam.name}` : `Enlarge the picture from ${cam.name}`);
+    const grow = (on: boolean) => { node.classList.toggle("large", on); node.style.gridRow = on ? String(row) : ""; if (!films) open.setAttribute("aria-pressed", String(on)); };
+    let end = () => {};
+    const self = { shrink: () => { end(); grow(false); if (large === self) large = null; } };
+    const enlarge = () => { if (large !== self) large?.shrink(); large = self; grow(true); requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" })); };
+    if (!films) { open.setAttribute("aria-pressed", "false"); open.onclick = () => { if (large === self) self.shrink(); else enlarge(); }; }
     img.alt = `${PUBLISHERS[cam.publisher]} camera, ${cam.name}. The time is printed on the picture.`;
     open.append(img);
-    node.append(open);
+    stage.append(open);
+    // Its room is kept while it loads, so nothing moves under a finger.
+    stage.classList.toggle("waiting", !films && cam.usable && !!cam.imageUrl);
+    node.append(stage);
     if (titled) {
       const name = el("button", undefined, "area-row");
       name.type = "button"; name.append(el("strong", cam.name)); name.onclick = () => select(cam.record);
@@ -43,6 +56,7 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
     node.append(note);
     const say = (text: string, old = false) => { note.textContent = text; note.classList.toggle("old", old); };
     let timer: ReturnType<typeof setTimeout> | undefined, visible = false, loaded = 0, blobUrl = "", taken = 0, abort: AbortController | undefined;
+    const arrived = () => stage.classList.remove("waiting");
     const sayStatus = () => say(cam.status, !cam.status.startsWith("Online"));
     const drop = () => { if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = ""; };
     const show = async (src: string) => { const next = new Image(); next.referrerPolicy = "no-referrer"; next.src = src; await next.decode(); return next; };
@@ -54,7 +68,7 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
         // This server does not let a page read the picture's own time, so the status comes from the publisher's list.
         const next = await show(`${cam.imageUrl}?rqts=${Math.floor(Date.now() / 1000)}`);
         if (signal.aborted) return;
-        img.src = next.src; open.hidden = false; sayStatus();
+        img.src = next.src; img.hidden = open.hidden = false; sayStatus();
         return;
       }
       const r = await fetch(cam.imageUrl!, { credentials: "omit", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
@@ -63,9 +77,9 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
       try {
         const next = await show(url);
         if (signal.aborted) { URL.revokeObjectURL(url); return; }
-        if (isPlaceholder(next)) { URL.revokeObjectURL(url); drop(); open.hidden = true; say("Caltrans says this camera is temporarily unavailable.", true); return; }
+        if (isPlaceholder(next)) { URL.revokeObjectURL(url); drop(); img.hidden = true; open.hidden = true; say("Caltrans says this camera is temporarily unavailable.", true); return; }
       } catch (error) { URL.revokeObjectURL(url); throw error; }
-      drop(); blobUrl = url; img.src = url; open.hidden = false;
+      drop(); blobUrl = url; img.src = url; img.hidden = open.hidden = false;
       const modified = Date.parse(r.headers.get("last-modified") || "");
       taken = Number.isFinite(modified) ? modified : 0;
       const old = !taken || Date.now() - taken > Math.max(600_000, cam.intervalMs * 3);
@@ -76,29 +90,44 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
       if (!visible || !cam.usable || !cam.imageUrl) return;
       if (!document.hidden && Date.now() - loaded >= REFRESH - 1000) {
         loaded = Date.now();
-        await load().catch(error => {
+        await load().then(arrived, error => {
           if (error?.name === "AbortError") return;
-          say(open.hidden ? "No picture right now." : `Could not update. ${taken ? `Picture from ${clock(taken)}` : "Check the time on the picture"}`, true);
+          arrived();
+          say(img.hidden ? "No picture right now." : `Could not update. ${taken ? `Picture from ${clock(taken)}` : "Check the time on the picture"}`, true);
         });
       }
       clearTimeout(timer);
       if (visible) timer = setTimeout(refresh, Math.max(REFRESH, cam.intervalMs));
     }
 
-    let player: any;
     say(cam.usable ? "Loading…" : `${cam.status}.`, !cam.usable);
-    if (cam.usable && cam.videoUrl) {
-      const video = el("video"), play = el("button", "Play video", "text-button"), state = el("p");
-      video.controls = true; video.playsInline = true; video.hidden = true; play.type = "button"; state.hidden = true;
-      play.onclick = async () => {
-        const { createCameraVideo } = await tools;
-        player ??= createCameraVideo(video, (message: string, active: boolean) => {
-          state.textContent = message; state.hidden = !active && message === "Video stopped"; play.textContent = active ? "Stop video" : "Play video";
-          node.classList.toggle("large", active);
-        });
-        if (player.active) player.stop(); else void player.play(cam.videoUrl);
+    if (films) {
+      const video = el("video"), stop = el("button", "Stop video", "text-button"), state = el("p");
+      // The still stays behind the video until its first frame, so the picture never turns into an empty black box.
+      video.controls = true; video.playsInline = true; video.hidden = true; video.setAttribute("aria-label", `Live video, ${cam.name}`);
+      video.addEventListener("playing", () => node.classList.add("playing"));
+      open.append(el("span", undefined, "camera-play"));
+      stop.type = "button"; stop.hidden = true; state.hidden = true; state.setAttribute("role", "status");
+      const report = (message: string, active: boolean) => {
+        const held = active ? document.activeElement === open : document.activeElement === stop;
+        state.textContent = message; state.hidden = !message; stop.hidden = !active; open.inert = active;
+        // The picture's time is not the video's time.
+        note.hidden = active;
+        if (!active) { node.classList.remove("playing"); grow(false); if (large === self) large = null; }
+        if (held) (active ? stop : open).focus({ preventScroll: true });
       };
-      node.append(video, state, play);
+      open.onclick = async () => {
+        enlarge(); report("Starting the live video…", true);
+        const { createCameraVideo } = await tools.catch(() => ({ createCameraVideo: null }));
+        if (large !== self) return;
+        if (!createCameraVideo) { report("The video could not start. Tap the picture to try again.", false); return; }
+        player ??= createCameraVideo(video, report);
+        if (!img.hidden) video.poster = img.src;
+        void player.play(cam.videoUrl);
+      };
+      end = () => { if (player?.active) player.stop(); else report("", false); };
+      stop.onclick = () => end();
+      stage.append(video); node.append(state, stop);
     }
     if (cam.pageUrl) {
       const live = el("a", "Open on ALERTCalifornia");
@@ -112,7 +141,7 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
       stop() { visible = false; clearTimeout(timer); abort?.abort(); player?.stop(); drop(); } };
   }
 
-  const clear = () => { shown?.stop(); shown = null; };
+  const clear = () => { shown?.stop(); shown = null; large = null; };
   return {
     clear,
     /** The same pictures come back while the same place stays open, so a new gauge reading does not reload them. */
@@ -122,7 +151,7 @@ export function createCameraPanel({ tools, select }: { tools: Promise<Modules["c
       if (shown?.key === key) { shown.update(cameras); return shown.node; }
       clear();
       const node = el("section", undefined, "area-rows"), grid = el("div", undefined, "camera-tiles");
-      const tiles = new Map(cameras.map(cam => { const t = tile(cam, titled); return [t.node as Element, t] as const; }));
+      const tiles = new Map(cameras.map((cam, i) => { const t = tile(cam, titled, 1 + (cameras.length % 2 ? Math.ceil(i / 2) : Math.floor(i / 2))); return [t.node as Element, t] as const; }));
       grid.append(...tiles.keys());
       if (titled) node.append(el("h3", "Cameras"));
       node.append(grid, el("p", `Pictures: ${[...new Set(cameras.map(c => PUBLISHERS[c.publisher]))].join(", ")}`, "camera-credit"));

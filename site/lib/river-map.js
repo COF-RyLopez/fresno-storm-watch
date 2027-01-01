@@ -88,7 +88,7 @@ export function riverText({name,place,level}){
 export function riverLayer(lines,sources,now=Date.now()){
  const {lakes,rivers}=riverList(sources,now);
  const cards=[...lakes.map(lake=>({type:'Feature',geometry:{type:'Point',coordinates:[lake.station.longitude,lake.station.latitude]},
-   properties:{id:lake.concern,key:lake.id,name:lake.name,hoverText:lakeText(lake),color:CREEK_COLORS[lake.state],rank:0,
+   properties:{id:lake.concern,key:lake.id,name:lake.name,lake:true,hoverText:lakeText(lake),color:CREEK_COLORS[lake.state],rank:0,
     card:{kind:'lake',name:lake.name,full:lake.full,limit:lake.limitShare,change:poolTrend(lake.poolChange),release:releaseText(lake),state:lake.state,
      pointer:LAKES[lake.id].pointer,smallPointer:LAKES[lake.id].small}}})),
   ...rivers.map((river,i)=>({type:'Feature',geometry:river.gauge.geometry,
