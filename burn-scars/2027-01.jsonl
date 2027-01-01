@@ -1,3 +1,5 @@
 {"v":1,"scar":"burn-scar-garnet-2025","date":"2026-12-31","ours":[1,1,0,1],"nws":["Extreme","Moderate","Minor","Minor"],"reached":0,"of":522,"at":"2027-01-01T00:12:10.237Z"}
 {"v":1,"scar":"burn-scar-basin-2024","date":"2026-12-31","ours":[1,1,0,1],"nws":["Extreme","Moderate","Minor","Minor"],"reached":0,"of":167,"at":"2027-01-01T00:12:10.237Z"}
 {"v":1,"scar":"burn-scar-salt-2025","date":"2026-12-31","ours":[1,0,0,0],"nws":["Major","Moderate","Minor","Minor"],"reached":0,"of":164,"at":"2027-01-01T00:12:10.237Z"}
+{"v":1,"scar":"burn-scar-basin-2024","date":"2026-12-31","ours":[1,1,0,0],"nws":["Extreme","Moderate","Minor","Minor"],"reached":0,"of":167,"at":"2027-01-01T06:12:58.237Z"}
+{"v":1,"scar":"burn-scar-salt-2025","date":"2026-12-31","ours":[1,1,0,0],"nws":["Major","Moderate","Minor","Minor"],"reached":0,"of":164,"at":"2027-01-01T06:12:58.237Z"}
