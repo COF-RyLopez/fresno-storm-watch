@@ -180,6 +180,13 @@ const cardRoom=(x,y,w,h,pointer,below)=>{
 export const areaRoom=(x,y,image,{pointer,below})=>cardRoom(x,y,image.width/CARD_SCALE,image.height/CARD_SCALE,pointer,below);
 const GAP=2,hits=(a,b)=>a.left<b.right+GAP&&b.left<a.right+GAP&&a.top<b.bottom+GAP&&b.top<a.bottom+GAP;
 const dot=({x,y},r)=>({left:x-r,right:x+r,top:y-r,bottom:y+r});
+/** Whether an area's label hangs below its place. One the map's bottom edge would cut off goes above, if no label in sight is there.
+ * @param {{left:number,right:number,top:number,bottom:number}[]} taken other areas' labels in sight */
+export function hangsBelow(x,y,size,below,taken,height){
+ if(!below||areaRoom(x,y,size,{pointer:.5,below})[0].bottom<=height)return below;
+ const above=areaRoom(x,y,size,{pointer:.5,below:false});
+ return above[0].top<0||taken.some(t=>above.some(r=>hits(r,t)));
+}
 /** The side an area's label hangs to: its usual one, or a free side that covers fewer creek gauges. A creek past its stage counts most,
  *  then one whose model runs reach it.
  * @param {{x:number,y:number,rank:number}[]} gauges @param {{left:number,right:number,top:number,bottom:number}[]} taken other areas' labels */
