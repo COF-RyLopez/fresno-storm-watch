@@ -12,6 +12,7 @@ import { createAgencyReports, type ReportAgency, type Seeing } from "./agency-re
 import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { createPhoneLayout } from "./phone-layout";
 import { releaseTrendSection } from "./release-trend";
 import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
@@ -170,6 +171,8 @@ let focusId: string | null = null, focusName = "", focusDetails = false;
 /** Its forecast was asked for from its card, and is on the map now. `weatherBefore` is what the county map showed until then. */
 let focusWeather = false, forecastOn = false, weatherBefore: { mode: WeatherMode; at: number | null } | null = null;
 let weatherAt: number | null = null, openingAt: number | null = null, weatherOpened = false;
+/** Set just below, once the weather row it arranges exists. */
+let phone: ReturnType<typeof createPhoneLayout> | undefined;
 const layout = createCommandLayout({resize:()=>{placeFocus();requestAnimationFrame(()=>map?.resize());},onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
@@ -202,7 +205,7 @@ const dayCards = createDayCards({
   clear: () => openWeather("off"),
   // The storm is the first thing on the map: the heaviest six hours it can show, held still.
   ready: at => { openingAt = at; if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
-  compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
+  compact: () => matchMedia(COMPACT_VIEW_QUERY).matches, backLabel: () => phone?.on ? "‹ Map" : "‹ All days",
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
   panel: open => { if (!open || !matchMedia(COMPACT_VIEW_QUERY).matches) inspector.day(open); },
 });
@@ -217,7 +220,7 @@ function placeDayView() {
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
-  moduleAt, county, host: $("weather-answers"), layerViews: $("layer-views"),
+  moduleAt, county, host: $("weather-answers"), layerViews: $("layer-views"), line: $<HTMLButtonElement>("phone-answer"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
@@ -225,6 +228,14 @@ const weatherAnswers = createWeatherAnswers({
   },
   close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
+phone = createPhoneLayout({
+  changed: on => { weatherAnswers.phone(on); layout.refresh(); },
+  resized: () => keepHome(),
+  find: openAttention,
+  week: () => weekAhead.open(), key: () => inspector.show("key"), wide: () => setWide(true), fit: () => fitMap(),
+});
+phone.place();
+$("attention-map").onclick = () => pane("map");
 $("weather-close").onclick = () => { if (focusWeather) hideForecast(); else openWeather("off"); };
 const creekRecords = () => ({ concerns: feeds?.reference ?? [], gauges: feeds?.features.filter((f: any) => f.properties?.gaugeDisplay) ?? [] });
 /** The Creeks button's answer follows the river records, whether or not its layer is open. */
@@ -435,6 +446,8 @@ function syncFocus() {
 function placeFocus() {
   const details = focusId !== null && !$("evidence").hidden, shown = focusId !== null && !details && !$("map-panel").hidden;
   $("focus-view").hidden = !shown;
+  // On an upright phone the bar floats over the map, and sits above everything else.
+  document.body.classList.toggle("phone-map", !!phone?.on && !$("map-panel").hidden && state.value.view === "watch");
   document.body.classList.toggle("one-alert", shown);
   document.body.classList.toggle("alert-open", focusId !== null);
   document.body.classList.toggle("alert-weather", focusId !== null && forecastOn);
@@ -1680,6 +1693,7 @@ function renderCoverage() {
     () => select(changedEstimates[0].id),
   ));
   if (changes.length) important.append(changeBar());
+  phone?.news(changes.length > 0);
 }
 function renderIncident() {
   const s = privateController.state;
@@ -1873,6 +1887,12 @@ async function ensureMap() {
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
+      // On an upright phone the map runs under the bar and the panel, so what is framed goes in the clear part between them.
+      if (rendererChoice.id !== "three") {
+        const whole = map, frame = whole.focus;
+        whole.focus = (bounds, animate, padding, how) => phone?.on && typeof padding !== "object"
+          ? frame(bounds, animate, phone.room(padding), { flat: true }) : frame(bounds, animate, padding, how);
+      }
       clearTimeout(mapRetry);
       $("map-failure").hidden = true;
       showTilt();
@@ -1905,20 +1925,13 @@ async function ensureMap() {
   })();
   return mapLoading;
 }
-$("map-fit").onclick = () => {
+function fitMap() {
   if (current()) {
     focus.request(current()?.id);
     updateMap();
   } else goHome();
-};
-/** On a phone the headline has its own band above the map, where no map label can run into it. */
-const headlineBand = matchMedia("(max-width:700px) and (min-height:521px)");
-function placeHeadline() {
-  const important = $("important"), home = headlineBand.matches ? $("map-panel") : $("map-panel").querySelector(".map-words")!;
-  if (important.parentElement !== home) home.prepend(important);
 }
-placeHeadline();
-headlineBand.addEventListener("change", placeHeadline);
+$("map-fit").onclick = fitMap;
 /** The whole county, whatever the screen. The 3D scene keeps its own working view. */
 const HOME: Bounds = [-120.92, 35.9, -118.36, 37.59];
 function goHome() {
@@ -2148,6 +2161,16 @@ function renderNwsBadge() {
   badge.dataset.tone = b.tone;
   badge.setAttribute("aria-label", b.label);
   badge.title = b.label;
+  // An upright phone names the worst alert in its own button, which opens it; the count beside it opens the list.
+  const alerts = feeds.concerns.filter(c => c.kind === "alert"), worst = b.tone === "gap" ? undefined : alerts.find(c => c.name === b.worst), top = $("top-alert");
+  top.hidden = !worst;
+  if (worst) {
+    const when = alertList.alertWhen(worst).replace(/^Now until/, "until");
+    top.replaceChildren(el("b", worst.name), el("small", when));
+    top.setAttribute("aria-label", `${worst.name}, ${when}. Open it on the map`);
+    top.dataset.tone = b.tone;
+    top.onclick = () => select(worst.id);
+  }
   badge.onclick = () => {
     openAttention();
     if (b.tone === "gap") notify("NWS alerts could not be checked. See Coverage.");

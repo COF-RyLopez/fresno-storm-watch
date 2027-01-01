@@ -35,7 +35,10 @@
         <span><b data-clock="time"></b> <span data-clock="zone"></span></span><small data-clock="date"></small>
       </div>
       <span class="exercise-label">Exercise preview</span>
+      <button id="phone-menu-open" class="phone-only phone-menu-open" type="button" aria-haspopup="dialog" aria-label="Menu"><calcite-icon icon="hamburger" scale="m"></calcite-icon></button>
+      <button id="top-alert" class="phone-only top-alert" type="button" hidden></button>
       <button id="phone-nws" class="phone-nws" type="button" data-tone="neutral" aria-controls="attention-shell">NWS · checking</button>
+      <div id="header-menus" class="header-menus">
       <details class="account views" id="views-menu">
         <summary>
           Views <calcite-icon icon="apps" scale="s"></calcite-icon>
@@ -83,6 +86,7 @@
           <a href="../eoc-guide.html">Access &amp; help</a>
         </div>
       </details>
+      </div>
     </header>
     <div class="incident-strip" id="incident-strip" hidden>
       <span id="incident-context">Exercise · No incident selected</span
@@ -94,6 +98,7 @@
       <calcite-shell id="watch-view" class="watch-view" aria-label="County Watch">
         <calcite-shell-panel id="attention-shell" slot="panel-start" display-mode="dock" width="m">
         <calcite-panel id="attention" class="attention" heading="County Watch" heading-level="1" tabindex="-1">
+            <button id="attention-map" slot="header-actions-start" class="phone-only text-button" type="button">‹ Map</button>
             <button
               id="refresh"
               slot="header-actions-end"
@@ -197,11 +202,14 @@
             <calcite-action id="map-key-open" icon="legend" text="Map key" title="Map key and layers" aria-controls="evidence" aria-label="Open map key and layers"></calcite-action>
           </calcite-action-bar>
           </div>
+          <details id="phone-key" class="phone-only phone-key"><summary>Legend</summary><div id="phone-key-body"></div></details>
+          <button id="phone-fit" class="phone-only phone-fit" type="button" aria-label="Fit the map to the county or the open place"><calcite-icon icon="zoom-to-object" scale="s"></calcite-icon></button>
           <section id="focus-view" class="focus-view" aria-label="Open alert" hidden></section>
           </div>
           <section id="day-view" class="day-view" aria-labelledby="day-title" hidden></section>
           <div class="forecast-dock" id="forecast-dock">
           <nav id="weather-answers" class="weather-answers" aria-label="Weather layers"></nav>
+          <button id="phone-answer" class="phone-only phone-answer" type="button" hidden></button>
           <div class="weather-dock" id="weather-dock" hidden>
             <div class="weather-now">
               <p id="weather-time" role="status" hidden></p>
@@ -372,6 +380,22 @@
     </nav>
     </div>
     </calcite-shell>
+    <!-- Upright phones: what the one bar over the map has no room for. phone-layout.ts moves the page's own parts in here. -->
+    <calcite-sheet id="phone-menu" class="phone-menu" label="Menu" position="block-end">
+      <calcite-panel id="phone-menu-panel" heading="Menu" heading-level="2" closable>
+        <div id="phone-menu-body" class="phone-menu-body">
+          <div id="phone-menu-top"></div>
+          <div class="phone-menu-actions">
+            <button id="menu-find" type="button">Find a place</button>
+            <button id="menu-week" type="button">7-day table</button>
+            <button id="menu-key" type="button">Map key and layers</button>
+            <button id="menu-wide" type="button">Wide view</button>
+          </div>
+          <section id="phone-week" class="phone-week" aria-labelledby="phone-week-title"><h3 id="phone-week-title">Next 7 days</h3></section>
+          <div id="phone-menu-more"></div>
+        </div>
+      </calcite-panel>
+    </calcite-sheet>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

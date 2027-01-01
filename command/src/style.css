@@ -1236,23 +1236,8 @@ summary {
   .important span { font-size:15px; }
   .important small { font-size:12px; }
   .important button { margin-top:4px; font-size:13px; }
-  /* Upright phones: a band above the map, the button beside the first two lines. */
-  .map-panel > .important { grid-row:1; }
-  .map-panel:has(> .important),.map-panel:has(> .important):has(> #day-view:not([hidden])) { grid-template-rows:auto minmax(0,1fr) auto auto; }
-  .map-panel:has(> .important) > .map-viewport { grid-row:2; }
-  .map-panel:has(> .important) > .day-view { grid-row:3; }
-  .map-panel:has(> .important) > .forecast-dock { grid-row:4; }
-  .map-panel > .important:not([hidden]) { grid-template-columns:minmax(0,1fr) auto; column-gap:10px; max-width:none; margin:0; padding:8px 12px; border-radius:0; border-bottom:1px solid var(--line); background:var(--surface); }
-  .map-panel > .important > :is(strong,span,small) { grid-column:1; }
-  .map-panel > .important > small { grid-column:1/-1; line-height:1.35; }
-  .map-panel > .important > :is(button,.important-actions) { grid-column:2; grid-row:1/3; align-self:center; margin:0; }
   .important-actions button { margin:0; }
   .important .say-county { display:none; } /* in Key messages here */
-  .map-panel > .important > small.official { grid-row:3; }
-  .map-panel > .important > small.amounts { display:none; } /* one tap away on the alert's card, so the map keeps its room */
-  /* The whole width, in place of the rain line, so the map keeps its room. */
-  .map-panel > .important > .change-bar { grid-column:1/-1; grid-row:4; align-self:stretch; margin-top:6px; }
-  .map-panel > .important:has(.change-bar) > small:not(.official) { display:none; }
   #attention-shell,#evidence { --calcite-shell-panel-width:100vw; --calcite-shell-panel-max-width:100vw; }
   .map-tools[layout="horizontal"] { height:60px; }
   .map-tools :is(#attention-toggle,.desk-tool),.maplibregl-ctrl-group { display:none; } /* fingers zoom and tilt; the tab below opens the list */
@@ -1336,11 +1321,6 @@ summary {
     min-height: 44px;
     min-width: 44px;
   }
-}
-/* Upright phone: the header's one row is full, so the clock is a thin line under it. */
-@media (max-width:700px) and (min-height:521px) {
-  .command-header { position:relative; height:74px; padding-bottom:25px; }
-  .eoc-clock:not([hidden]) { position:absolute; left:12px; right:12px; bottom:5px; display:flex; justify-content:space-between; margin:0; }
 }
 @media (max-height:520px) {
   .command-header { height:48px; padding:2px 10px; }
@@ -1586,22 +1566,7 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 .focus-actions .focus-main[aria-pressed="true"],.focus-actions .focus-main[aria-expanded="true"] { background:#34474e; color:inherit; }
 .one-alert :is(.map-header,.map-back,.day-view,.maplibregl-ctrl-bottom-left) { display:none!important; }
 /* Also while its Details are open: another layer would be drawn under the dark. */
-.alert-open :is(.important,.day-view,#map-wide),.alert-open:not(.alert-weather) .forecast-dock,.alert-open .forecast-dock > :is(.weather-answers,.day-cards,.day-more) { display:none!important; }
-@media (max-width:700px) and (min-height:521px) {
-  /* The map takes the whole screen; the card is a sheet at its foot. */
-  .one-alert :is(.command-header,.mobile-panes) { display:none; }
-  .focus-top { top:calc(10px + env(safe-area-inset-top)); left:12px; right:12px; }
-  .focus-card { left:0; right:0; bottom:0; width:auto; max-height:68%; padding:15px 16px calc(14px + env(safe-area-inset-bottom)); border-radius:16px 16px 0 0; }
-  .alert-weather .focus-card { padding-bottom:12px; border-radius:16px 16px 0 0; }
-  .focus-card h2 { margin:4px 0 6px; font-size:22px; }
-  .focus-card p { margin-bottom:12px; font-size:15px; }
-  .focus-card .focus-who { font-size:14px; }
-  .focus-strip dd { padding:5px 1px; font-size:13px; }
-  .focus-actions { margin-top:12px; }
-  /* The map needs the room. What was checked with nothing found is behind More. */
-  .focus-people .quiet { display:none; }
-  .one-alert .maplibregl-ctrl-bottom-right { bottom:var(--card-height, 0); }
-}
+.alert-open :is(.map-panel .important,.day-view,#map-wide),.alert-open:not(.alert-weather) .forecast-dock,.alert-open .forecast-dock > :is(.weather-answers,.day-cards,.day-more) { display:none!important; }
 @media (max-height:520px) {
   .one-alert :is(.command-header,.mobile-panes) { display:none; }
   .focus-top { top:10px; left:12px; right:12px; }
@@ -1613,3 +1578,149 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 /* A long list of numbers scrolls under its buttons, so the way back stays in reach. */
 .focus-actions { position:sticky; bottom:0; }
 .focus-actions::before { content:""; position:absolute; z-index:-1; inset:-10px -24px -24px; background:var(--surface); }
+
+/* Parts only an upright phone has. */
+.phone-only,calcite-sheet:not(:defined) { display:none; }
+.header-menus { display:contents; }
+.timeline-ruler,.maplibregl-ctrl-top-right { display:none; }
+
+/* Upright phones (docs/command-weather-layout.md): the map fills the screen, with one bar over its top and one panel over its foot. */
+@media (max-width:700px) and (min-height:521px) {
+  .mobile-panes,.command-header > :is(.brand,.exercise-label) { display:none; }
+  .command-header { height:62px; padding:8px 10px; gap:8px; }
+  .phone-map .shell-header { position:absolute; inset:0 0 auto; z-index:3; background:none; pointer-events:none; }
+  .phone-map .command-header { border:0; }
+  .phone-map .command-header > * { pointer-events:auto; }
+  .phone-menu-open { position:relative; display:grid; place-items:center; flex:none; width:46px; height:46px; padding:0; border-radius:50%; background:var(--surface); }
+  .phone-menu-open[data-news]::after { content:""; position:absolute; top:1px; right:1px; width:13px; height:13px; border:2px solid var(--surface); border-radius:50%; background:#ffb84d; }
+  /* The worst alert and the count read as one pill with two buttons. */
+  .top-alert:not([hidden]) { display:grid; flex:1; align-content:center; min-width:0; height:46px; padding:0 8px 0 16px; border:1px solid var(--line); border-right:0; border-radius:23px 0 0 23px; background:var(--surface); line-height:1.2; text-align:left; }
+  .top-alert :is(b,small) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .top-alert b { font-size:15px; } .top-alert small { font-size:13px; color:inherit; }
+  .phone-nws,.phone-nws:has(.nws-worst) { display:flex; flex:1; align-items:center; justify-content:center; gap:8px; min-width:0; height:46px; padding:0 14px; border-radius:23px; background:var(--surface); font-size:14px; }
+  .top-alert:not([hidden]) ~ .phone-nws { flex:none; margin-left:-8px; padding:0 14px 0 12px; border-radius:0 23px 23px 0; }
+  .phone-nws:has(.nws-worst)::after { content:"›"; font-size:18px; line-height:1; margin-top:-2px; }
+  .nws-worst { display:none; }
+  .top-alert[data-tone="warning"],.phone-nws[data-tone="warning"] { border-color:#ff7a70; background:#64191a; color:#fff; }
+  .phone-nws[data-tone="gap"] { background:#392f22; }
+
+  .map-panel { display:block; }
+  .map-viewport { position:absolute; inset:0; }
+  .forecast-dock { position:absolute; left:8px; right:8px; bottom:8px; z-index:1; display:flex; flex-flow:column; align-items:stretch; gap:0; padding:8px 12px 6px; border:1px solid #ffffff1f; border-radius:18px; background:#1b262cf2; }
+  .forecast-dock > .weather-answers:not([hidden]) { flex:none; gap:6px; margin:0 -12px; padding:0 12px; }
+  .answer-card { min-height:44px; padding:0 15px; border:1px solid #ffffff2b; border-radius:22px; color:#e9eeef; font-size:15px; }
+  .answer-card[aria-pressed="true"] { background:#e9f3f5; color:#10282d; }
+  .phone-answer:not([hidden]) { display:grid; min-height:44px; padding:6px 4px 2px; border:0; background:none; line-height:1.3; text-align:left; opacity:1; }
+  .phone-answer strong { font-size:15px; color:#fff; } .phone-answer small { font-size:14px; }
+  .phone-answer .answer-when { color:#ffc978; font-weight:600; }
+  .weather-dock,.weather-dock[data-mode]:is([data-mode],#weather-dock) { flex:none; grid-template-columns:minmax(0,1fr); grid-template-areas:"views" "now" "controls"; gap:0; }
+  #layer-views { grid-area:views; margin:2px 0; } .alert-weather #layer-views { display:none; }
+  .weather-now { min-height:36px; padding-left:4px; }
+  .weather-now #weather-time { font-size:13px; }
+  #weather-details-open { flex:none; display:flex; align-items:center; gap:6px; min-height:36px; padding:0 4px; border:0; background:none; color:var(--muted); font-size:13px; }
+  .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"],[data-mode="clouds"],[data-mode="creeks"]) #weather-details-open::before { content:"Forecast"; }
+  .weather-dock:is([data-mode="radar"],[data-mode="gust-now"],[data-mode="snow-now"]) #weather-details-open::before { content:"Measured"; }
+  /* A second tap on the layer closes it. Weather opened from an alert's card keeps the button. */
+  body:not(.alert-weather) #weather-close { display:none; }
+  .weather-dock[data-mode="creeks"] #weather-controls { justify-self:start; padding-bottom:6px; }
+
+  /* Play, then the slider over its own track: what is past, a line at now, and the days. */
+  #weather-controls > .watershed-player-controls { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:0 12px; }
+  #weather-controls:has(> .forecast-timeline) { display:grid; grid-template-columns:46px minmax(0,1fr); gap:0 12px; }
+  #weather-controls:has(> .forecast-timeline) > button:first-of-type { grid-area:1/1; }
+  #weather-controls:has(> .forecast-timeline) > button:not(:first-of-type) { display:none; }
+  #weather-controls > .forecast-playback-status[data-phase="message"] { grid-column:1/-1; }
+  .weather-dock:is([data-mode="rain"],[data-mode="gust"],[data-mode="snow-forecast"]) .forecast-timeline { position:relative; grid-area:1/2; display:grid; gap:0; width:auto; height:auto; overflow:visible; clip-path:none; }
+  .forecast-timeline > :is(input,.timeline-ruler) { grid-area:1/1; }
+  .watershed-player-controls > :is(input,.timeline-ruler) { grid-area:1/2; }
+  .watershed-player-controls > button[aria-label^="Previous"],.watershed-player-controls > button[aria-label^="Next"] { display:none; }
+  #weather-controls :is(.forecast-timeline,.watershed-player-controls) > input[type="range"] { z-index:1; width:100%; height:52px; margin:0; padding:0 0 18px; border:0; background:none; appearance:none; -webkit-appearance:none; touch-action:pan-y; }
+  #weather-controls input[type="range"]::-webkit-slider-runnable-track { height:28px; background:none; }
+  #weather-controls input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; width:24px; height:24px; margin-top:2px; border:5px solid #10282d; border-radius:50%; background:#fff; box-shadow:0 0 0 2px #fff; }
+  #weather-controls input[type="range"]::-moz-range-track { height:28px; background:none; }
+  #weather-controls input[type="range"]::-moz-range-thumb { box-sizing:border-box; width:24px; height:24px; border:5px solid #10282d; border-radius:50%; background:#fff; box-shadow:0 0 0 2px #fff; }
+  .timeline-ruler { position:relative; display:block; height:52px; margin:0 12px; pointer-events:none; }
+  .timeline-ruler::before,.ruler-past { content:""; position:absolute; top:14px; left:0; height:6px; border-radius:3px; }
+  .timeline-ruler::before { left:-12px; right:-12px; background:#3a86ad; }
+  .ruler-past { margin-left:-12px; padding-left:12px; box-sizing:content-box; background:#93a5ac; }
+  .ruler-line { position:absolute; top:7px; width:2px; height:20px; margin-left:-1px; background:#fff; }
+  .ruler-name { position:absolute; top:32px; transform:translateX(-50%); font-size:12px; line-height:16px; font-weight:400; color:var(--muted); white-space:nowrap; }
+  b.ruler-name { color:#fff; font-weight:700; }
+  .ruler-name[data-edge="start"] { transform:none; margin-left:-12px; } .ruler-name[data-edge="end"] { transform:translateX(-100%); margin-left:12px; }
+  #weather-controls > button:first-of-type,.watershed-player-controls > button:first-child { position:relative; width:46px; min-width:46px; height:46px; min-height:46px; padding:0; border:0; border-radius:50%; background:#e9f3f5; font-size:0; }
+  #weather-controls > button:first-of-type::before,.watershed-player-controls > button:first-child::before { content:""; position:absolute; inset:14px 14px 14px 17px; background:#10282d; clip-path:polygon(0 0,100% 50%,0 100%); }
+  #weather-controls > button[aria-pressed="true"]:first-of-type::before,.watershed-player-controls > button[aria-pressed="true"]:first-child::before { inset:14px 15px; clip-path:polygon(0 0,35% 0,35% 100%,0 100%,0 0,65% 0,100% 0,100% 100%,65% 100%,65% 0); }
+
+  .watershed-player-controls > calcite-button { align-self:center; --calcite-button-corner-radius:16px; }
+
+  /* The colours wait on the left edge. */
+  .phone-key { position:absolute; top:76px; left:0; z-index:1; max-width:calc(100% - 70px); }
+  .phone-key summary { display:grid; place-items:center; width:30px; height:84px; border:1px solid #ffffff2b; background:var(--surface); font-size:13px; font-weight:600; writing-mode:vertical-rl; rotate:180deg; cursor:pointer; list-style:none; border-right:0; border-radius:12px 0 0 12px; }
+  .phone-key summary::-webkit-details-marker { display:none; }
+  .phone-key[open] { display:flex; align-items:start; }
+  .phone-key:not([open]) { display:block; }
+  .phone-key[open] summary { order:2; }
+  #phone-key-body { padding:12px; border:1px solid #ffffff2b; border-left:0; border-radius:0 0 12px 0; background:var(--surface); }
+  #phone-key-body #weather-legend[data-scale] { flex-wrap:wrap; padding:0; }
+  #phone-key-body #weather-legend[data-scale] .legend-band { width:34px; }
+  #phone-key-body #weather-legend[data-scale] strong { flex:1 0 100%; margin:4px 0 0; white-space:normal; }
+  .map-panel:is(:has(#weather-legend[hidden]),:has(#weather-dock[hidden]),.wide) .phone-key,.alert-open:not(.alert-weather) .phone-key { display:none; }
+
+  /* Where am I, and the whole county. */
+  #map-action-bar { display:none; }
+  .maplibregl-ctrl-top-right { top:66px; right:10px; display:block; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group { display:block; margin:10px 0 0; border-radius:50%; }
+  .maplibregl-ctrl-top-right button { width:46px; height:46px; }
+  .phone-fit { position:absolute; top:130px; right:10px; display:grid; place-items:center; width:48px; height:48px; padding:0; border-radius:50%; background:var(--surface); }
+  .maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left { bottom:calc(var(--foot,0px) + 2px); }
+  .maplibregl-ctrl-scale { display:none; }
+  .map-header { top:70px; left:42px; right:66px; }
+  .map-back { top:74px; left:10px; }
+  #map-failure { top:76px; }
+  #map-notice:not([hidden]) { bottom:calc(var(--foot,0px) + 10px); left:10px; max-width:calc(100% - 64px); z-index:1; }
+  .map-panel .map-viewport .staff-strip { top:76px; left:42px; }
+
+  .day-view { position:absolute; left:8px; right:8px; bottom:calc(var(--dock-height,0px) + 16px); z-index:1; border:1px solid #ffffff1f; border-radius:18px; background:#1b262cf2; }
+  .map-panel:has(> #day-view:not([hidden])) .phone-answer { display:none; }
+  .day-body { max-height:22dvh; }
+
+  /* One alert: its two buttons and its card at the foot, above its weather when that is on. */
+  .focus-view:not([hidden]) { display:flex; flex-flow:column; justify-content:flex-end; top:66px; }
+  .focus-top { position:static; flex:none; margin:0 10px 8px; }
+  .focus-card { position:static; width:auto; max-height:66%; padding:15px 16px 14px; border-radius:18px 18px 0 0; }
+  .alert-weather .focus-view { bottom:calc(var(--dock-height,0px) + 16px); }
+  .alert-weather .focus-card { max-height:calc(100% - 52px); margin:0 8px; border-radius:18px; }
+  .alert-open .forecast-dock > .phone-answer { display:none!important; }
+  .focus-card h2 { margin:4px 0 6px; font-size:22px; }
+  .focus-card p { margin-bottom:12px; font-size:15px; }
+  .focus-card .focus-who { font-size:14px; }
+  .focus-strip dd { padding:5px 1px; font-size:13px; }
+  .focus-actions { margin-top:12px; }
+  /* The map needs the room. What was checked with nothing found is behind More. */
+  .focus-people .quiet { display:none; }
+  .one-alert .maplibregl-ctrl-bottom-right { bottom:calc(var(--card-height,0px) + 66px); }
+  .alert-weather .maplibregl-ctrl-bottom-right { bottom:calc(var(--card-height,0px) + var(--dock-height,0px) + 82px); }
+
+  #attention-map { display:block; align-self:center; min-height:44px; padding:0 12px; font-weight:600; }
+
+  .phone-menu { --calcite-sheet-height:88dvh; --calcite-sheet-max-height:88dvh; }
+  .phone-menu-body { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; padding:14px 14px 28px; }
+  #phone-menu-top,#phone-menu-more { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+  .phone-menu nav[aria-label="Main destinations"] { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .phone-menu nav[aria-label="Main destinations"] button { min-height:46px; font-size:15px; font-weight:600; }
+  .phone-menu .important:not([hidden]) { max-width:none; margin:0; padding:12px; background:var(--raised); }
+  .phone-menu .important :is(small,small.official) { font-size:14px; line-height:1.4; }
+  .phone-menu .important > :is(button,.important-actions) { margin-top:8px; }
+  .phone-menu .important-actions button { min-height:44px; }
+  .phone-menu-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .phone-menu-actions button { min-height:48px; font-size:15px; text-align:left; }
+  .phone-week { container-type:inline-size; }
+  .phone-week h3 { margin-bottom:4px; }
+  .phone-week .day-more { margin:0 0 4px; }
+  .phone-menu .header-menus { display:grid; gap:8px; }
+  .phone-menu .header-menus > .account,.phone-menu #header-menus .staff-open { display:block; border:1px solid var(--line); border-radius:8px; }
+  .phone-menu #header-menus .staff-open { min-height:48px; text-align:left; }
+  .phone-menu .account summary { min-height:48px; padding:0 13px; font-size:15px; }
+  .phone-menu .account-panel { position:static; width:auto; padding:4px 13px 16px; border:0; box-shadow:none; background:none; }
+  .phone-menu .eoc-clock:not([hidden]) { display:flex; justify-content:space-between; align-items:baseline; margin:0; }
+}
