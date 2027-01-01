@@ -98,7 +98,7 @@ test('a storm found after the first check re-reads only rain, wind and snow, onc
   const host=new FakeElement(),asked=[],answer={state:'none',headline:'h',detail:'d',at:null},say=id=>async(_,end)=>{asked.push([id,end]);return answer;};
   const source={loadRainAnswer:say('rain'),loadGustAnswer:say('wind'),loadSkyAnswer:say('sky'),loadRadarAnswer:say('radar'),snowAnswer:(_,__,end)=>{asked.push(['snow',end]);return answer;},unavailable:()=>answer};
   const ui=createWeatherAnswers({moduleAt:async name=>name==='command-snow'?{loadSnowForecast:async()=>[]}:name==='soil-saturation'?{loadSoil:async()=>({}),soilAnswer:()=>answer}:source,
-   host,snowViews:new FakeElement(),open(){},close(){},county:Promise.resolve({}),schedule:()=>0});
+   host,layerViews:new FakeElement(),open(){},close(){},county:Promise.resolve({}),schedule:()=>0});
   await ui.refresh();ui.storm({end:9,wind:'High Wind Watch'});await new Promise(r=>setTimeout(r,5));
   for(const id of ['rain','wind','snow'])assert.deepEqual(asked.filter(a=>a[0]===id).map(a=>a[1]),[null,9]);
   assert.equal(asked.filter(([id])=>id==='radar').length,1);

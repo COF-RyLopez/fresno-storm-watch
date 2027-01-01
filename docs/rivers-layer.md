@@ -21,7 +21,7 @@ still allowing them to get that additional information if they need to?" Rivers 
 - Millerton's total outflow includes its canals, so only the river outlet release is shown. When CDEC has none, the card says so.
 - An old or missing reading leaves its number out. Feet are on each gauge's own scale, not water depth, and the text says so.
 - A forecast that does not start at the gauge's own reading is left out. James Bypass publishes a flat 7.6 ft at zero flow.
-- A card turns orange when a lake is in its flood space or a river reaches a published stage. Grey does not mean safe.
+- A lake card turns orange in its flood space. A river card takes the NWS color of the published stage it passes ([nws-colors.md](nws-colors.md)). Grey does not mean safe.
 - Where cards would overlap, lakes and high rivers keep theirs and the others become dots. Zooming in shows them.
 - Not drawn on the 3D map. The strip there says to switch to the standard map.
 

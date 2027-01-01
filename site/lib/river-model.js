@@ -2,6 +2,9 @@
 import { formatTime } from './model.js';
 export const HOUR = 3_600_000;
 export const RIVER_COLORS = Object.freeze({ threshold:'#a73332', change:'#9a650c', monitor:'#246c91', gap:'#707b86' });
+/** The flood category colors NWS uses for river gauges, read 2026-12-31 from the legend of its own map service:
+ *  mapservices.weather.noaa.gov/eventdriven/rest/services/water/riv_gauges/MapServer/0. Only for a level NWS publishes at that gauge. */
+export const FLOOD_COLORS = Object.freeze({ action:'#ffff00', minor:'#ff9900', moderate:'#ff0000', major:'#cc33ff' });
 const LEVELS = ['action','minor','moderate','major'];
 
 /** @param {number|null|undefined} value @param {string} timeZone @returns {string} Missing source time must never become the application clock. */

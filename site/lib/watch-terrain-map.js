@@ -31,8 +31,12 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  const index=style.layers.findIndex(l=>l.type==='line'||l.type==='symbol');
  style.layers.splice(index<0?style.layers.length:index,0,{id:'terrain-shading',type:'hillshade',source:'relief',paint:{'hillshade-exaggeration':.22,'hillshade-shadow-color':'#101b20','hillshade-highlight-color':'#a8b0a1'}});
  const map=new ml.Map({container,style,center:[-119.6,36.8],zoom:8,zoomSnap:0,pitch:50,maxPitch:60,attributionControl:{compact:true},renderWorldCopies:false,fadeDuration:0});
- try{await waitForTerrain(map,onError);}catch(e){map.remove();throw e;}
  const unwatchTiles=watchMapTiles(map,onNotice);
+ try{await waitForTerrain(map,onError);}catch(e){
+  unwatchTiles();map.remove();
+  // A map archive that failed once is remembered as failed, so forget it before anyone tries again.
+  protocol.tiles.clear();throw e;
+ }
  map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-left');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
  const empty={type:'FeatureCollection',features:[]};
@@ -104,9 +108,11 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'command-snow-dots',type:'circle',source:'command-snow-points',paint:{'circle-radius':6,'circle-color':'#cde8ff','circle-stroke-color':'#172126','circle-stroke-width':2,'circle-pitch-alignment':'viewport'}});
  map.addLayer({id:'command-snow-labels',type:'symbol',source:'command-snow-points',layout:{'text-field':['get','label'],'text-size':13,'text-anchor':'bottom','text-offset':[0,-.75],...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
  map.addSource('command-gust-points',{type:'geojson',data:empty});
- map.addLayer({id:'command-gust-dots',type:'circle',source:'command-gust-points',filter:['!',['has','bubble']],paint:{'circle-radius':8,'circle-color':['get','color'],'circle-stroke-color':'#eef8ff','circle-stroke-width':2,'circle-pitch-alignment':'viewport'}});
+ map.addLayer({id:'command-gust-dots',type:'circle',source:'command-gust-points',filter:['!',['has','bubble']],paint:{'circle-radius':['coalesce',['get','dot'],8],'circle-color':['get','color'],'circle-stroke-color':['coalesce',['get','rim'],'#eef8ff'],'circle-stroke-width':['case',['has','station'],1,2],'circle-pitch-alignment':'viewport'}});
  map.addLayer({id:'command-gust-labels',type:'symbol',source:'command-gust-points',filter:['!',['has','bubble']],layout:{'text-field':['get','label'],'text-size':13,'text-anchor':'bottom','text-offset':[0,-1],...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#eef8ff','text-halo-color':'#172126','text-halo-width':2}});
- map.addLayer({id:'command-weather-bubbles',type:'symbol',source:'command-gust-points',filter:['has','bubbleIcon'],layout:{'icon-image':['get','bubbleIcon'],'symbol-sort-key':['coalesce',['get','rank'],0],'icon-ignore-placement':false,'icon-padding':0,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
+ map.addLayer({id:'command-weather-bubbles',type:'symbol',source:'command-gust-points',filter:['has','bubbleIcon'],layout:{'icon-image':['get','bubbleIcon'],'symbol-sort-key':['coalesce',['get','rank'],0],'icon-ignore-placement':false,'icon-padding':0,
+  // A station's disc is centred on the station.
+  'icon-anchor':['case',['has','station'],'center','bottom'],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
  map.addLayer({id:'watch-labels',type:'symbol',source:'watch-records',filter:['==',['geometry-type'],'Point'],minzoom:10,layout:{'text-field':['get','name'],'text-size':12,'text-offset':[0,1.3],'text-anchor':'top',...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#e6f5fa','text-halo-color':'#18252c','text-halo-width':2}});
  map.setFilter('watch-labels',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'gauge']]);
  const pointFilter=map.getFilter('watch-points');map.setFilter('watch-points',['all',pointFilter,['!',['has','gaugeIcon']]]);
@@ -266,13 +272,14 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.getSource('command-area-fills').setData({type:'FeatureCollection',features:fills});
   areaCards=cards;areaIds=cards.map(f=>f.properties.key);placeAreas();showGauges();placeCreeks();
  }
- let weatherNumbers=false;
+ let weatherNumbers=false,stationDiscs=false;
  /** Which gauges keep their card: all of them, only those with news while weather is open, and never one Creeks, Rivers or an area card draws. */
  function showGauges(){
   const layered=[...creekIds,...riverIds,...lakeIds],drawn=[...layered,...areaIds],other=drawn.length?[['!',['in',['get','gaugeId'],['literal',drawn]]]]:[];
   map.setFilter('watch-gauges',['all',['has','gaugeIcon'],...(weatherNumbers?[['!',['has','gaugeQuiet']]]:[]),...other]);
   map.setFilter('watch-gauges-quiet',['all',['has','gaugeQuiet'],...other]);
-  map.setFilter('command-area-cards',['!',['in',['get','key'],['literal',layered]]]);
+  // Measured wind is the subject of its view, so area names step aside for it. Their outlines stay.
+  map.setFilter('command-area-cards',stationDiscs?['boolean',false]:['!',['in',['get','key'],['literal',layered]]]);
  }
  /** Weather and gauge cards compete for the same ground: gauges without news become dots, and a
   *  selected alert keeps only its outline, while a weather question the person asked is open. */
@@ -297,6 +304,12 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  function forecastWind(field,options){
   if(field&&!windTrails)windTrails=createWatchWindTrails(map);
   windTrails?.set(field,options);
+ }
+ /** Forecast wind moving under the measured numbers, which stay clear of the lines. */
+ function windFlow(field){
+  forecastWind(field,{dense:true,avoid:()=>map.queryRenderedFeatures({layers:['command-weather-bubbles']}).filter(f=>f.properties.size).map(f=>{
+   const {x,y}=map.project(f.geometry.coordinates);return {x,y,r:f.properties.size/2+3};
+  })});
  }
  const inspection=installCloudTopInspection({map,Popup:ml.Popup,recordAt,onSelect,onInspect,getSurface:()=>cloudTopLayer,getMetadata:()=>cloudMetadata});
  function radar(samples,minDbz,options){
@@ -409,7 +422,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
  focus(bounds,animate=true,padding,{flat=false}={}){if(destroyed)return;map.resize();fit(bounds,animate,padding,flat);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
   restore(view,animate=false){if(!destroyed&&view){map.resize();animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?map.flyTo({...view,duration:850}):map.jumpTo(view);}},resize(){if(!destroyed)map.resize();},
-  watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,cloudTops,
+  watershed(feature){map.getSource('watch-basin').setData(feature||empty);},radar,radarVolume,forecastClouds,forecastWind,windFlow,cloudTops,
   viewBounds(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];},
   /** True while pictures can glide from one time to the next. */
   glides(){return !destroyed&&![...glides.values()].some(g=>g.broken);},
@@ -440,10 +453,11 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   /** `steady` keeps the places already labelled ahead of the others while a forecast plays, so labels do not swap from one
    *  time to the next. Otherwise the highest number wins where two would overlap. */
   gustPoints(features,{steady=false}={}){
+   const discs=features.some(f=>f.properties?.station);if(discs!==stationDiscs){stationDiscs=discs;showGauges();}
    const held=steady?new Set(map.queryRenderedFeatures({layers:['command-weather-bubbles']}).map(f=>f.properties.place)):null;
    map.getSource('command-gust-points').setData({type:'FeatureCollection',features:features.map(f=>{
    const p=f.properties;if(!p?.bubble)return f;
-   const id=`bubble-${p.color}-${p.unit}-${p.label}-${p.place??''}`;
+   const id=`bubble-${p.color}-${p.unit}-${p.label}-${p.place??''}-${p.size??''}`;
    if(!map.hasImage(id))withoutRepaint(()=>map.addImage(id,weatherBubble(p),{pixelRatio:2}));
    return {...f,properties:{...p,bubbleIcon:id,rank:(held?.has(p.place)?-1000:0)-(p.value??0)}};
   })});},

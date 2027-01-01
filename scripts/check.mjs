@@ -23,7 +23,7 @@ import {validateWaterContacts} from '../site/lib/watch-areas.js';
 import {validateCreekSensors} from '../site/lib/creek-sensor-model.js';
 
 const root = new URL('../', import.meta.url);
-for (const folder of ['site/', 'site/lib/', 'site/lib/county3d/', 'scripts/', 'scripts/lib/', 'services/scenarios/', 'services/pages-dispatch/', 'services/scar-alerts/']) {
+for (const folder of ['site/', 'site/lib/', 'site/lib/county3d/', 'scripts/', 'scripts/lib/', 'services/scenarios/', 'services/pages-dispatch/', 'services/scar-alerts/', 'services/staff-command/']) {
   for (const entry of await readdir(new URL(folder, root))) {
     if (!/\.(js|mjs)$/.test(entry)) continue;
     const result = spawnSync(process.execPath, ['--check', fileURLToPath(new URL(folder + entry, root))], { encoding: 'utf8' });
