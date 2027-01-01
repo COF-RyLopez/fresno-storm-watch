@@ -1436,13 +1436,21 @@ button {
 .cmd-pio :focus-visible { outline:2px solid var(--calcite-color-brand); outline-offset:3px; }
 @media (max-width:700px) { .cmd-pio .section-toolbar calcite-button,.cmd-pio .button-row calcite-button { flex:1 1 100%; } }
 
-/* Live camera pictures in the side panel: an odd one out leads at full width, and a tap enlarges any of them. */
-.camera-tiles { display:grid; grid-template-columns:1fr 1fr; gap:12px 8px; }
-.camera-tile { min-width:0; margin:0; }
+/* Live camera pictures in the side panel: an odd one out leads at full width, and a tap plays its video in place, or enlarges it. */
+.camera-tiles { display:grid; grid-auto-flow:row dense; grid-template-columns:1fr 1fr; gap:12px 8px; }
+.camera-tile { min-width:0; margin:0; scroll-margin:12px 0; }
 .camera-tile.large, .camera-tile:first-child:nth-last-child(odd) { grid-column:1 / -1; }
 .camera-tile .camera-picture { display:block; width:100%; min-height:44px; padding:0; border:0; border-radius:4px; overflow:hidden; background:#0d1418; cursor:zoom-in; }
 .camera-tile.large .camera-picture { cursor:zoom-out; }
-.camera-tile img, .camera-tile video { display:block; width:100%; height:auto; }
+.camera-tile img { display:block; width:100%; height:auto; }
+.camera-stage { position:relative; }
+.camera-stage.waiting { aspect-ratio:16/9; border-radius:4px; background:#0d1418; }
+.camera-stage video { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:contain; border-radius:4px; }
+.camera-tile.playing video { background:#000; }
+.camera-play { position:absolute; left:8px; bottom:8px; width:36px; height:36px; border-radius:50%; background:#0d1418d9; box-shadow:0 0 0 1.5px #fff; }
+.camera-play::after { content:""; position:absolute; left:14px; top:10px; border-left:12px solid #fff; border-block:8px solid transparent; }
+.camera-picture:has(.camera-play) { cursor:pointer; }
+.camera-picture:has(.camera-play):has(img[hidden]) { aspect-ratio:4/3; }
 .camera-tile [hidden] { display:none; }
 .camera-tile .area-row { padding:6px 26px 2px 0; border-bottom:0; min-height:0; }
 .camera-tile p { margin:2px 0 0; font-size:13px; line-height:1.35; }
@@ -1586,6 +1594,10 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 
 /* Upright phones (docs/command-weather-layout.md): the map fills the screen, with one bar over its top and one panel over its foot. */
 @media (max-width:700px) and (min-height:521px) {
+  /* The panel's tabs and its way back share one row, so what was opened gets the screen. */
+  #inspector-navigation:not([hidden]) { display:flex; align-items:center; gap:12px; margin:-4px 0; padding:0; }
+  #inspector-navigation .inspector-sections { flex:1; min-width:0; }
+  #inspector-navigation .inspector-sections button { padding-inline:4px; }
   .mobile-panes,.command-header > :is(.brand,.exercise-label) { display:none; }
   .command-header { height:62px; padding:8px 10px; gap:8px; }
   .phone-map .shell-header { position:absolute; inset:0 0 auto; z-index:3; background:none; pointer-events:none; }
