@@ -61,6 +61,15 @@ test('one line says what the whole map shows, worst first, without doubtful sens
  assert.equal(say(3,24),'Light wind at all 2 stations');assert.equal(say(3,30),'Gusty at 1 of 2 stations, light at the rest');
  assert.equal(say(3,30,46,60),'Damaging at 1 of 4 stations, strong at 1, gusty at 1, light at the rest');assert.equal(say(50),'Strong at 1 of 1 stations');assert.equal(say(),'');
 });
+test('when most stations send no gusts, the few that do never speak for the county',()=>{
+ const quiet=i=>row('Q'+i,{gust:[now-3*H,20],wind:[now-H,i]}),rows=[row('A',{gust:[now-H,10]}),...[1,2,15].map(quiet)];
+ const s=windSummary(file(rows),now);
+ assert.equal(s.line,'No recent gusts from 3 of 4 stations. Highest steady wind 15 mph, Q15, 8 AM');assert.equal(s.shown.name,'Q15');
+ assert.equal(measuredLine(file(rows),now),'Measured: no recent gusts from 3 of 4 stations. Highest steady wind 15 mph, Q15, 8 AM');
+ assert.match(windSummary(file([row('A',{gust:[now-H,40]}),...rows.slice(1)]),now).line,/Highest gust sent 40 mph, A, 8 AM$/,'a strong gust still counts');
+ assert.equal(windSummary(file([row('A'),row('B'),quiet(9)]),now).gap,false);
+ assert.equal(windSummary(file([row('A')]),now).line,'Light wind at all 1 stations. Highest 20 mph, A, 8:50 AM');
+});
 test('names read like places',()=>{
  for(const [raw,name] of [['SCE Point Rd','Point Rd'],['PANOCHE ROAD','Panoche Road'],['HUNTINGTON LAKE NEAR BIG CREEK 2NE  (HNT)','Huntington Lake'],['DW1297 Clovis','Clovis'],['Haas Power House EMS','Haas Power House'],['Fresno, Fresno Air Terminal','Fresno Air Terminal'],['','Weather station']])assert.equal(stationName(raw),name);
 });

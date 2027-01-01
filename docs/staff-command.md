@@ -13,23 +13,25 @@ sample data only**. The public site is unchanged.
   most of the timeline are left out before anything reaches the browser, and an outside agency gets only the road plan and its own requests.
   **This is a preview, not a lock:** anyone signed in can pick any role. Before real data, an administrator must set each person's
   role and agency, the Worker must read it from there instead of from the address, and requests must name an agency from a list, not typed text.
-  What each role sees is a first draft for County OES to decide. Costs are not tracked yet.
+  What each role sees, and who may approve, is a first draft for County OES to decide.
 - The Staff panel on the map holds a road plan, who to call, pumps and drainage, private creek sensors and a partner briefing. Everything is
   invented except the briefing column marked "real", which is the public NWS forecast.
-- `/staff/forms.html` has practice ICS forms 201, 202, 208, 209 and 211 (main blocks only), 213 and 214, using the block names in FEMA's NIMS ICS Forms
-  Booklet. A one-time shift setup (incident, times, check-in, objectives,
-  who is in each position) fills the same blocks on every form, and active Weather Service alerts fill in the weather blocks. Approvals and
-  signatures are never filled in. Forms are not saved or sent; people print them. If the alerts cannot be
-  read, the form says so instead of looking like there are none. The check-in also starts
-  the first line of the activity log, and the Copilot handoff can take that log as its notes. Cal EOC360 keeps the official activity
-  logs, so the 214 here is for practice. Shelters, damage estimates and after action reports are left
-  out because Cal EOC360 has them too. Requests to the state belong in its Resource Request System.
-- **Event record** (`/staff/forms.html#record`) and My work show who is here, a timeline, open items, the numbers a report needs, and which form boxes still
-  need a person. Check-ins, log entries and open items are saved in a Cloudflare D1 database and shared with everyone signed in,
-  and they fill in the 211, the 214 and the 209's significant events. The Worker sets the time and the person from the sign-in. Entries are only
-  added: a correction is a new entry, and the database refuses changes and deletions (`migrations/0001_record.sql`). Someone who runs the
-  Cloudflare account could still remove the whole database, so this is not yet an official archive. Without the database the page falls
-  back to rows typed on the screen.
+- **My work** starts with a check-in, then offers a few buttons: log what happened, give a task, ask for something, report damage, record a cost.
+  Each opens one short form with the time, name and known places filled in. Equipment brings FEMA's 2025 hourly rate with it, and Finance can
+  turn a finished shift into a cost with one button. Staff pay rates are not known here, so a person types those. Operations, Planning and the director
+  also see unconfirmed Waze, CHP and Fresno Fire reports from the public site and can put one on the log.
+- **Forms**: ICS 201, 202, 203, 208, 209 and 211 (main blocks), 213, 213RR and 214, using the block names in FEMA's NIMS ICS Forms Booklet. They fill
+  in from the shift setup, the event record, Weather Service alerts and forecast, and the river center's creek ranges. A saved form can be opened by the next
+  person and approved by the director; every version is kept. A signature line fills in only after that person saved or approved the form.
+  If a source cannot be read, the form says so instead of looking like all is well.
+- **Event record** shows the numbers a report needs, requests with their state, tasks, damage, costs, people and a searchable timeline. It writes a plain
+  situation report and downloads the record as a spreadsheet. The director can start a new practice event, which gives everyone an empty record.
+- The record is saved in a Cloudflare D1 database (`record.mjs`). The Worker sets the time and the person from the sign-in, and refuses anything the
+  role may not add, approve or see. Entries are only added: a correction or "take back" is a new entry, and the database refuses changes and deletions
+  (`migrations/0001_record.sql`). Someone who runs the Cloudflare account could still remove the whole database, so this is not yet an official archive.
+- Nothing staff enter goes to the public site. Cal EOC360 keeps the official activity logs, shelters, damage estimates and after action
+  reports, and requests to the state belong in its Resource Request System. Not here yet: photos and attachments, the 205A phone list, demobilization (221),
+  claims and injuries, contracts and purchase orders, mutual aid, and time sheets with a signature.
 - **Copilot** copies text for staff to paste into County Copilot: a task, rules, the active Weather Service alerts and the person's own notes.
   Copilot has web access turned off, so it cannot open Command. This site has no AI key and sends nothing to any AI. A person checks each draft.
 - `boot.js` runs first on every page. Command requests its own files without cookies, which here would send them to the sign-in page and

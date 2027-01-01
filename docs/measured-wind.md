@@ -19,6 +19,7 @@ Ryan asked (2026-12-31) for the numbers to be easier to understand on the map. T
 - 58 mph is where NWS calls wind damaging. Hanford wind advisories in late 2026 called for gusts of 45 to 55 mph. An older Hanford criteria sheet starts advisories at 35, so these are not NWS categories. The 25 mph line is our choice.
 - Only the highest station is named. The line under the map says the whole picture first: "Gusty at 6 of 110 stations, light at the rest."
 - The forecast keeps its own colors. Discs are only for measured wind.
+- **Area names step aside.** Labels such as the burn scars take their place on the map before weather numbers do. With three of them open on 2026-12-31 they hid the highest gust on a computer and every number on a phone. In this view only their outlines stay.
 - **Moving lines** under the discs show which way the wind blows (Ryan, 2026-12-31). They are the HRRR forecast wind for the hour in the key, not measured, and sped up so the direction shows. Most stations report no direction with their latest gust (92 of 113 that morning), so the stations cannot draw them. The lines stay clear of the discs, stop while the map moves, and become still arrows for anyone who has asked their device for less motion. Without a current forecast there are no lines.
 - A gauge with a needle was tried and dropped: at map size the number shrinks, and the needle reads as a wind direction.
 
@@ -26,6 +27,7 @@ Ryan asked (2026-12-31) for the numbers to be easier to understand on the map. T
 
 - **Now** means the last 2 hours: several mountain stations report once an hour. Every reading shows its own time.
 - **No gust reported is not calm.** Such a station is an empty ring, and its card says so.
+- **When most stations send no gusts**, the line says so and gives the highest steady wind, or a sent gust of 25 mph or more if that is higher. On 2026-12-31 NWS stopped passing on gusts from nearly every network at about 1:40 PM, and the line read "Light wind at all 9 stations" during a Blizzard Warning.
 - **Doubtful sensors** get a question mark and a reason. They are never named as the highest, and are left out of the counts. One that is only far above its neighbors keeps its number, because a real gust on a ridge can look odd. A faulty or stuck one shows only the question mark, with the number on its card. NWS's own checks let these through:
   - under a quarter of its gusts came with a wind speed (Upper Bull at 147 mph and Upper Providence at 111 on 2026-12-31);
   - 60 mph or more, and over 2.5 times the middle one of at least three stations within 12 miles and 1,500 feet of its height;
