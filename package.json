@@ -32,6 +32,7 @@
     "collect:city-posts": "node --use-system-ca scripts/collect-city-posts.mjs",
     "collect:basin-rain": "node --use-system-ca scripts/collect-basin-rain.mjs",
     "collect:creek-ranges": "node --use-system-ca scripts/collect-creek-ranges.mjs",
+    "collect:station-wind": "node --use-system-ca scripts/collect-station-wind.mjs",
     "collect:creek-sensors": "node --use-system-ca scripts/collect-creek-sensors.mjs",
     "set:tolthawk-token": "node scripts/set-tolthawk-token.mjs",
     "collect:pio-languages": "node --use-system-ca scripts/collect-pio-languages.mjs",

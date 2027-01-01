@@ -42,7 +42,7 @@ export function dayMap(day,now=Date.now()){
  return maps.filter(([mode,,m,least])=>m&&m.value>=least&&Math.max(m.at,now)<now+REACH[mode]-(mode==='gust'?0:BLOCK)).map(([mode,label,m])=>({mode,label,at:Math.max(m.at,now)}));
 }
 /** The measure the timeline shows for a map layer. Radar, clouds and the ground have no week of their own, so rain stays. */
-const measure=mode=>mode==='gust'?'gust':mode.startsWith('snow-')?'snow':'rain';
+const measure=mode=>mode.startsWith('gust')?'gust':mode.startsWith('snow-')?'snow':'rain';
 /** The map a tap on the bars opens. */
 export const barMode=mode=>({rain:'rain',snow:'snow-forecast',gust:'gust'})[measure(mode)];
 /** A bar this tall fills the row, unless the week has more: a light shower must not look like a storm. */

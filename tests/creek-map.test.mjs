@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {CREEK_COLORS,CREEK_RAIN,areaRoom,creekAnswer,creekLayer,creekLevel,creekList,levelText,loadCreekShapes,placeCards,placeLabel,rainColor} from '../site/lib/creek-map.js';
+import {CREEK_COLORS,CREEK_RAIN,CREEK_VIEW_PHONE,areaRoom,hangsBelow,creekAnswer,creekLayer,creekLevel,creekList,levelText,loadCreekShapes,placeCards,placeLabel,rainColor} from '../site/lib/creek-map.js';
 import {RANGE_CREEKS} from '../site/lib/creek-range-model.js';
 
 const now=Date.parse('2026-12-30T02:00:00Z'),shapes=JSON.parse(await readFile(new URL('../site/data/creek-watersheds.json',import.meta.url)));
@@ -21,8 +21,8 @@ test('every CNRFC creek has a watershed that holds its own name, and a creek lin
  for(const id of ['LGCC1','WARC1']){const {label}=shapes.features.find(f=>f.properties.creek===id&&f.properties.kind==='watershed').properties;
   assert(!lower.geometry.coordinates.some(p=>inside(label,p[0])),id);}
 });
-test('a level turns orange when the forecast or the reading passes a published stage, and stays quiet without one',()=>{
- assert.deepEqual(creekLevel(display(),now),{current:2.6,forecast:8.3,reach:11.3,stage:5,chance:null,state:'action'});
+test('a level is marked when the forecast or the reading passes a published stage, and stays quiet without one',()=>{
+ assert.deepEqual(creekLevel(display(),now),{current:2.6,forecast:8.3,reach:11.3,stage:5,passed:'action',chance:null,state:'action'});
  assert.equal(creekLevel(display({forecast:{value:4}}),now).state,'quiet');
  assert.equal(creekLevel(display({forecast:null,value:5}),now).state,'action','a creek already there');
  assert.equal(creekLevel(display({thresholds:[]}),now).state,'quiet');assert.match(levelText('Mill Creek',creekLevel(display({thresholds:[]}),now)),/No published action stage/);
@@ -31,7 +31,7 @@ test('a level turns orange when the forecast or the reading passes a published s
 test('an old reading, an old model run or a flow in cfs never becomes a level',()=>{
  assert.equal(creekLevel(display({current:false}),now).current,null);
  assert.equal(creekLevel(display({range:{cycle:now-40*3600000,stage:{tenth:11.3}}}),now).reach,null);
- assert.deepEqual(creekLevel(display({units:'cfs'}),now),{current:null,forecast:null,reach:null,stage:null,chance:null,state:'quiet'});
+ assert.deepEqual(creekLevel(display({units:'cfs'}),now),{current:null,forecast:null,reach:null,stage:null,passed:null,chance:null,state:'quiet'});
  assert.equal(creekLevel(display({forecast:{value:11.3}}),now).reach,null,'the forecast already covers it');
  assert.equal(creekLevel(undefined,now).current,null);
 });
@@ -61,6 +61,22 @@ test('creek cards step aside for area labels and for each other, and one with no
  const two=placeCards([card('A',400,300),card('B',430,300,0)],[],view);assert.equal(two.size,2);assert.equal(two.get('B').pointer,.12,'the creek with news chooses first');
  assert.equal(placeCards([],[],view).size,0);
 });
+test('on a phone Mill Creek keeps its card when a banner leaves a short map, clear of the map tools',()=>{
+ const north=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))*180/Math.PI,[W,S,E,N]=CREEK_VIEW_PHONE;
+ // Garnet, Basin and Salt burn scar labels, as Command hangs them, and the gauges beside them.
+ const scars=[[-119.077,36.951,130,false,.93],[-119.131,36.876,112,true,.15],[-120.336,35.998,126,false,.5]];
+ const gauges={MLPC1:[-119.3413,36.8184],LTDC1:[-119.7296,36.9345],LGCC1:[-120.4709,36.2145],WARC1:[-120.4435,36.0983],LGAC1:[-120.209,36.1663],PNEC1:[-120.632,36.6524]};
+ const cards=creekLayer(shapes,[],Object.keys(gauges).map(id=>gauge(id,display({thresholds:[],range:null}))),now).cards;
+ for(const [width,height] of [[375,290],[390,316],[390,370],[430,420]]){
+  const k=Math.min((width-64)/(E-W),(height-64)/(north(N)-north(S))),at=([x,y])=>({x:width/2+(x-(W+E)/2)*k,y:height/2-(north(y)-(north(N)+north(S))/2)*k});
+  const on=cards.map(({properties:{creek,card}})=>({...at(gauges[creek]),creek,rank:creek==='LGCC1'?1:2,card:{...card,level:{chance:creek==='LGCC1'?{runs:31,of:44}:null}}})),taken=[];
+  for(const [x,y,w,below,usual] of scars){const p=at([x,y]),size={width:w,height:84};taken.push(...areaRoom(p.x,p.y,size,{pointer:placeLabel(p.x,p.y,size,below,usual,on,taken,width),below}));}
+  const places=placeCards(on,taken,{width,height,small:true});
+  for(const id of ['MLPC1','LTDC1','LGCC1','PNEC1'])assert(places.has(id),`${id} at ${width}x${height}`);
+  const {x,y}=at(gauges.MLPC1),mill=areaRoom(x,y,{width:212,height:114},places.get('MLPC1'));
+  for(const r of [...mill,...taken])assert(r.right<width-62||r.top>130,`Mill Creek and the scar labels clear of the map tools at ${width}x${height}`);
+ }
+});
 test('an area label leaves its usual side only to uncover a creek gauge',()=>{
  const size={width:120,height:84},on={x:380,y:270,rank:1};
  assert.equal(placeLabel(400,300,size,false,.5,[],[]),.5);
@@ -68,6 +84,13 @@ test('an area label leaves its usual side only to uncover a creek gauge',()=>{
  assert.equal(placeLabel(400,300,size,false,.5,[on],[],800),.07);
  assert.equal(placeLabel(400,300,size,false,.5,[on,{x:440,y:270,rank:2}],[],800),.07,'the creek with news is the one uncovered');
  assert.equal(placeLabel(400,300,size,false,.5,[on],[{left:430,right:500,top:250,bottom:290}],800),.5,'never over another label');
+});
+test('an area label the bottom of the map would cut off goes above its place, unless another label is there',()=>{
+ const size={width:126,height:84};
+ assert.equal(hangsBelow(140,200,size,true,[],316),true,'room below: it stays there');
+ assert.equal(hangsBelow(140,290,size,true,[],316),false);
+ assert.equal(hangsBelow(140,290,size,true,[{left:100,right:180,top:230,bottom:270}],316),true,'never over another label');
+ assert.equal(hangsBelow(140,290,size,false,[],316),false);
 });
 test('rain colours climb with the amount; no forecast has a colour of its own',()=>{
  assert.equal(rainColor(0),CREEK_RAIN[0].color);assert.equal(rainColor(3.99),CREEK_RAIN[3].color);assert.equal(rainColor(4),CREEK_RAIN[4].color);assert.equal(rainColor(9),CREEK_RAIN[5].color);

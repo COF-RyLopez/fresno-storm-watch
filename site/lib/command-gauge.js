@@ -1,10 +1,10 @@
 import {RANGE_MAX_AGE,highText} from './creek-range-model.js';
-import {convertRiverUnits,thresholdsFor,riverValue,assessGauge,HOUR} from './river-model.js';
+import {FLOOD_COLORS,convertRiverUnits,thresholdsFor,riverValue,assessGauge,HOUR} from './river-model.js';
 
 export const GAUGE_STATES=Object.freeze({
  below:{color:'#68bea5',label:'Below published threshold'},
- action:{color:'#f2d56f',label:'At/above action level'},minor:{color:'#f0a25a',label:'Minor flood level'},
- moderate:{color:'#ed7478',label:'Moderate flood level'},major:{color:'#cb96e8',label:'Major flood level'},
+ action:{color:FLOOD_COLORS.action,label:'At/above action level'},minor:{color:FLOOD_COLORS.minor,label:'Minor flood level'},
+ moderate:{color:FLOOD_COLORS.moderate,label:'Moderate flood level'},major:{color:FLOOD_COLORS.major,label:'Major flood level'},
  unknown:{color:'#6cc3e6',label:'No NWS flood stages published (thresholds unknown)'},stale:{color:'#aab5bf',label:'Reading stale / not current'},
  unavailable:{color:'#aab5bf',label:'Reading unavailable'},
 });

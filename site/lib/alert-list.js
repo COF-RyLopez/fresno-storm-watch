@@ -1,5 +1,6 @@
 import {shortTime} from './weather-answers.js';
 import {CATEGORIES,category} from './model.js';
+export {nwsAlertColor} from './nws-alert-colors.js';
 
 /** NWS public forecast zones that touch Fresno County, from the NWS zone-county correlation file bp16ap26.dbx
  *  (https://www.weather.gov/gis/ZoneCounty), those mostly inside the county first. A warning usually also names zones in
