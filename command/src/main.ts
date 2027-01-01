@@ -19,6 +19,7 @@ import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { alertSwatch, changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
+import { createPublicMap } from "./public-map";
 import { createReportView } from "./report-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
@@ -190,7 +191,7 @@ let weatherAsked = false;
 let touched = false;
 const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = weatherOpened = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
-const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); }, say: () => sayCounty() });
+const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); }, say: () => sayCounty(), print: () => printMap() });
 const dayCards = createDayCards({
   moduleAt, host: $("day-cards"), note: $("day-more"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
@@ -341,6 +342,9 @@ function reportSeeing(area: WatchArea, now: number) {
 }
 const sayDialog = createSayIt({ moduleAt, host: document.body, notify });
 const alertsUnread = () => !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"];
+/** The map the EOC prints for the press, from the alerts as they are now. */
+const publicMap = createPublicMap({ moduleAt, host: document.body, root, notify, live: () => ({ concerns: feeds.concerns, alertsMissing: alertsUnread() }) });
+const printMap = () => void publicMap.open();
 /** The open alert or area, in words for someone who cannot see the map. */
 function sayPlace() {
   const c = current(), area = c && areaFor(c);
@@ -593,6 +597,7 @@ function renderRendererToggle() {
   toggle.addEventListener("click", (event) => { event.preventDefault(); location.assign(toggle.href); });
   const ground = $<HTMLAnchorElement>("ground-toggle");
   ground.addEventListener("click", (event) => { event.preventDefault(); location.assign(ground.href); });
+  $("print-map").addEventListener("click", (event) => { event.preventDefault(); printMap(); });
   document.querySelectorAll<HTMLAnchorElement>(".views-panel a").forEach((a) => a.addEventListener("click", () => $<HTMLDetailsElement>("views-menu").open = false));
 }
 privateView = privateUI.mountCommandPrivate({
@@ -1604,6 +1609,7 @@ function renderCoverage() {
     ? `Coverage · ${Object.keys(feeds.errors).length} checks need review`
     : "Coverage & sources";
   renderNwsBadge();
+  publicMap.check();
   const warnings = feeds.concerns.filter((c) => c.kind === "alert"),
     due = privateTasks().filter(
       (c) => c.quality === "Overdue" || c.quality === "Conflicting versions" || c.id.startsWith("private-pio:"),
@@ -1623,7 +1629,7 @@ function renderCoverage() {
   if (storm || floodAhead) {
     const risk = scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, amounts = alertList.amountsLine(warnings);
     const actions = el("div", undefined, "important-actions");
-    actions.append(button("Key messages", () => stormBrief.open()), button("Say it", sayCounty, "say-county"));
+    actions.append(button("Key messages", () => stormBrief.open()), button("Say it", sayCounty, "say-county"), button("Print map", printMap, "say-county"));
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
     // Without an alert, the days the flash flood outlook marks are the storm.
     const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };

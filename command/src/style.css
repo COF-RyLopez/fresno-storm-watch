@@ -1549,6 +1549,12 @@ button.area-row::after { content:"›"; position:absolute; right:6px; top:50%; t
 #say-it .report-fields { margin-top:18px; }
 @media (max-width:600px) { .say-parts { grid-template-columns:1fr; gap:2px; } .say-parts dd { margin-bottom:10px; font-size:17px; } }
 
+#public-map { --calcite-dialog-size-x:min(980px,96vw); --calcite-dialog-max-size-x:96vw; }
+.map-sheet { display:block; width:100%; height:auto; margin-bottom:16px; border-radius:6px; background:#fff; }
+.map-gaps { margin:0 0 14px; padding:8px 12px; border-left:4px solid #ffb454; background:#ffb45412; font-size:14px; }
+.map-gaps[hidden] { display:none; }
+#public-map .report-fields { margin:16px 0; }
+
 /* One alert at a time (docs/command-weather-layout.md): the map, a way back, a way on, and one card. */
 .focus-view { position:absolute; inset:0; z-index:2; pointer-events:none; }
 .focus-top { position:absolute; top:20px; left:24px; right:24px; display:flex; justify-content:space-between; gap:12px; }
