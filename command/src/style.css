@@ -1508,6 +1508,7 @@ button {
 .key-report { width:26px; margin-left:-6px; } .key-report canvas { display:block; width:26px; height:26px; }
 .public-report { position:relative; padding-left:48px; } .public-report canvas { position:absolute; left:8px; top:10px; width:32px; height:32px; }
 .public-report strong { color:#b9c8ff; }
+.public-report.state-road strong { color:#f2c79d; }
 .report-fold > summary { min-height:44px; box-sizing:border-box; padding:12px 9px; font-size:14px; color:var(--muted); cursor:pointer; }
 #attention-list > .quality { margin:0; padding:4px 9px 10px; line-height:1.45; }
 .area-rows { margin:16px 0; }

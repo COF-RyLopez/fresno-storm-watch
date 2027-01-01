@@ -21,6 +21,7 @@ import { alertSwatch, changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
 import { createPublicMap } from "./public-map";
 import { createReportView } from "./report-view";
+import { createStateRoadView } from "./state-road-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -353,6 +354,7 @@ function sayPlace() {
 }
 const reportView = createReportView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
   ask: c => void sayDialog.open({ name: c.name, contacts: areaContacts, area: null, form: "phone", alertsMissing: false, facts: () => c.report!.say, ask: () => c.report!.sayAsk }) });
+const stateRoadView = createStateRoadView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => renderList() });
 /** The whole county, from the same lines the headline shows. */
 let countyLines = { peak: "", flood: "", until: "" };
 async function sayCounty() {
@@ -971,6 +973,7 @@ function renderList() {
     target.append(b);
   }
   if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
+  if (!q && (filter === "all" || filter === "road")) target.append(...stateRoadView.section(state.value.selected));
   const reported = !q && (filter === "all" || filter === "waze") ? reportView.section(state.value.selected) : [];
   target.append(...reported);
   if (reported.length) { const covered = reportView.covered(); rows = rows.filter(c => !covered.has(c.id)); }
@@ -1305,7 +1308,7 @@ function renderEvidence() {
   const change = openedChange?.id === c.id && !area ? openedChange.change : null;
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null));
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null) ?? (c.stateRoad ? { title: c.name, headline: c.stateRoad.headline, rows: c.stateRoad.rows } : null));
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert"
     ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
@@ -1379,7 +1382,7 @@ function renderEvidence() {
       ...(glance.rows.length ? [tableOf(glance.rows as CityRow[])] : []),
       ...(people?.rows.length ? [el("h3", people.label), tableOf(people.rows)] : []), ...(people?.gaps ? [el("p", people.gaps, "quality")] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(city || c.report || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+      ...(city || c.report || c.stateRoad || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
     for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
@@ -1723,7 +1726,7 @@ function updateMap() {
       }),
     ];
   }
-  features = [...reportView.features(c?.id ?? null), ...features];
+  features = [...stateRoadView.features(), ...reportView.features(c?.id ?? null), ...features];
   const featureKey = (f: any) => JSON.stringify([f.id, f.properties?.id, f.geometry]);
   features = [...new Map(features.map((f) => [featureKey(f), f])).values()];
   // Mark the selected place so a renderer can emphasise it (MapLibre ignores the property).

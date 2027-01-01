@@ -16,6 +16,7 @@ import {siteJson} from './lib/snapshot-io.mjs';
 import {validateWazeSnapshot} from '../site/lib/waze-model.js';
 import {validateCallsSnapshot} from '../site/lib/calls-model.js';
 import {validateUnheard} from '../site/lib/unheard-model.js';
+import {validateStateRoads} from '../site/lib/state-roads-model.js';
 import {validateCityPosts} from '../site/lib/city-model.js';
 import {validateBasinRain} from '../site/lib/basin-rain-model.js';
 import {validateCreekRanges} from '../site/lib/creek-range-model.js';
@@ -60,6 +61,7 @@ try{validateWazeSnapshot(await siteJson('waze-latest.json'));}catch(error){if(er
 // Calls snapshot: written by the Pages run, absent in a fresh checkout.
 try{validateCallsSnapshot(await siteJson('calls-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{validateUnheard(await siteJson('unheard-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
+try{validateStateRoads(await siteJson('state-roads-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{validateCityPosts(await siteJson('city-posts-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{validateBasinRain(await siteJson('basin-rain-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{validateCreekRanges(await siteJson('creek-ranges-latest.json'));}catch(error){if(error.code!=='ENOENT')throw error;}

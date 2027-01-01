@@ -11,7 +11,7 @@ import {gaugeIcon,quietGauge} from './command-gauge.js';
 import {creekCard,cardOffset,areaRoom,hangsBelow,placeCards,placeLabel,CARD_SCALE} from './creek-map.js';
 import {areaCard,areaCardSize} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
-import {REPORT_KINDS,reportIcon} from './report-icon.js';
+import {REPORT_KINDS,STATE_PICTURES,reportIcon,stateIcon} from './report-icon.js';
 import {weatherBubble} from './weather-bubble.js';
 import {createWeatherRaster,weatherLayerBefore} from './weather-raster.js';
 import {createWeatherGlide} from './weather-glide.js';
@@ -52,7 +52,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'watch-points',type:'circle',source:'watch-records',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':['get','color'],'circle-radius':['case',['==',['get','kind'],'facility'],5,7],'circle-stroke-color':'#e8f6fb','circle-stroke-width':1.5}});
  // Facility diamonds distinguish assets from round gauge/watchpoint symbols without relying on color.
  const canvas=document.createElement('canvas');canvas.width=24;canvas.height=24;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(12,1);ctx.lineTo(23,12);ctx.lineTo(12,23);ctx.lineTo(1,12);ctx.closePath();ctx.fill();map.addImage('facility',ctx.getImageData(0,0,24,24),{sdf:true});
- map.setFilter('watch-points',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'facility'],['!=',['get','kind'],'road'],['!=',['get','kind'],'report']]);
+ map.setFilter('watch-points',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'facility'],['!=',['get','kind'],'road'],['!=',['get','kind'],'report'],['!=',['get','kind'],'state-road']]);
  ctx.clearRect(0,0,24,24);ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(5,5);ctx.lineTo(19,19);ctx.moveTo(19,5);ctx.lineTo(5,19);ctx.stroke();
  map.addImage('road-block',ctx.getImageData(0,0,24,24),{sdf:true});
  map.addLayer({id:'watch-road-blocks',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road']],layout:{'icon-image':'road-block','icon-size':.75,'icon-allow-overlap':true},paint:{'icon-color':['get','color'],'icon-halo-color':'#15191a','icon-halo-width':1.5}});
@@ -63,6 +63,10 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  map.addLayer({id:'watch-reports',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'report']],
   layout:{'icon-image':['concat','report-',['get','report']],'icon-allow-overlap':true,'icon-size':['interpolate',['linear'],['zoom'],7,['case',['==',['get','minor'],true],.58,.8],10,['case',['==',['get','minor'],true],.8,1.05]],'symbol-sort-key':['case',['==',['get','minor'],true],0,1],'text-field':['step',['zoom'],'',10,['case',['==',['get','selected'],true],'',['get','label']]],'text-size':12,'text-anchor':'left','text-offset':[1.9,0],'text-optional':true,...(fonts?{'text-font':fonts}:{})},
   paint:{'icon-opacity':['case',['all',['==',['get','left'],true],['!=',['get','selected'],true]],.55,1],'text-color':'#dfe6ff','text-halo-color':'#172126','text-halo-width':2}});
+ // Caltrans closures and chain controls are official: a square sign with an unbroken edge.
+ for(const picture of STATE_PICTURES){const icon=stateIcon(picture);map.addImage('state-'+picture,icon.getContext('2d').getImageData(0,0,icon.width,icon.height),{pixelRatio:2});}
+ map.addLayer({id:'watch-state-roads',type:'symbol',source:'watch-records',filter:['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'state-road']],
+  layout:{'icon-image':['concat','state-',['get','picture']],'icon-allow-overlap':true,'icon-size':['interpolate',['linear'],['zoom'],7,.66,10,.9]}});
  for(const id of ['watch-counties','watch-cities','watch-burn-scars','watch-flood-zones','watch-satellite-water','watch-flood-areas','watch-power-network'])map.addSource(id,{type:'geojson',data:empty});
  map.addLayer({id:'watch-county-boundaries',type:'line',source:'watch-counties',paint:{
   'line-color':['case',['==',['get','GEOID'],'06019'],'#d7dfe0','#8b9da6'],
@@ -114,7 +118,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   // A station's disc is centred on the station.
   'icon-anchor':['case',['has','station'],'center','bottom'],'icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport'}});
  map.addLayer({id:'watch-labels',type:'symbol',source:'watch-records',filter:['==',['geometry-type'],'Point'],minzoom:10,layout:{'text-field':['get','name'],'text-size':12,'text-offset':[0,1.3],'text-anchor':'top',...(fonts?{'text-font':fonts}:{})},paint:{'text-color':'#e6f5fa','text-halo-color':'#18252c','text-halo-width':2}});
- map.setFilter('watch-labels',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'gauge']]);
+ map.setFilter('watch-labels',['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'gauge'],['!=',['get','kind'],'state-road']]);
  const pointFilter=map.getFilter('watch-points');map.setFilter('watch-points',['all',pointFilter,['!',['has','gaugeIcon']]]);
  map.addLayer({id:'watch-gauges',type:'symbol',source:'watch-records',filter:['has','gaugeIcon'],layout:{
   'icon-image':['get','gaugeIcon'],'icon-size':['interpolate',['linear'],['zoom'],7,.95,10,1.1],'icon-allow-overlap':true,'icon-anchor':'bottom','icon-pitch-alignment':'viewport','icon-rotation-alignment':'viewport',
@@ -174,7 +178,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   creekCards=layer?.cards||[];if(!creekCards.length){creekPlaces='';set('command-creek-cards',[]);}
   creekIds=creekCards.map(f=>f.properties.creek);placeAreas();showGauges();placeCreeks();
  }
- map.on('moveend',()=>{if(creekCards.length){placeAreas();placeCreeks();}});
+ map.on('moveend',()=>{if(creekCards.length||roadSigns.length)placeAreas();if(creekCards.length)placeCreeks();});
  // Rivers: thick blue lines and their names, lake and river cards on top. Everything that could pass for a river goes quiet meanwhile.
  for(const id of ['lines','names','cards'])map.addSource('command-river-'+id,{type:'geojson',data:empty});
  for(const [id,color,wide] of [['command-river-edge','#0a1a24',3],['command-river-line',RIVER_COLORS.water,0]])map.addLayer({id,type:'line',source:'command-river-lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':['interpolate',['linear'],['zoom'],7,3+wide,9,4.6+wide,12,7+wide]}},'watch-lines');
@@ -242,12 +246,13 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   dimmed=map.getStyle().layers.filter(l=>/^(watch|command)-/.test(l.id)&&!STAYS.test(l.id)).map(({id})=>{
    const was=map.getLayoutProperty(id,'visibility')??'visible';map.setLayoutProperty(id,'visibility','none');return()=>map.setLayoutProperty(id,'visibility',was);});
  }
- const areaImages=new Map();let areaCards=[],areaIds=[],lakeIds=[],areaPlaces='',areaRooms=new Map();
+ const areaImages=new Map();let roadSigns=[],areaCards=[],areaIds=[],lakeIds=[],areaPlaces='',areaRooms=new Map();
  /** Each area's label on its usual side, or on another side when it would sit on a creek gauge that Creeks is showing. */
  function placeAreas(){
   if(destroyed)return;
   // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
-  const {clientWidth:width,clientHeight:height}=container,narrow=width<600,at=f=>map.project(f.geometry.coordinates),gauges=creekCards.map(f=>({...at(f),rank:f.properties.rank})),rooms=[],seen=[],hidden=[...creekIds,...riverIds,...lakeIds];
+  // A Caltrans sign counts twice, edge and middle, so a label that only clips one is better than a label on top of it.
+  const {clientWidth:width,clientHeight:height}=container,narrow=width<600,at=f=>map.project(f.geometry.coordinates),gauges=[...creekCards.map(f=>({...at(f),rank:f.properties.rank})),...roadSigns.flatMap(f=>[11,2].map(size=>({...at(f),rank:1,size})))],rooms=[],seen=[],hidden=[...creekIds,...riverIds,...lakeIds];
   const features=areaCards.map(f=>{
    const {key,east}=f.properties,id='area-'+key,size=areaCardSize(f.properties.card),{x,y}=at(f);
    const below=hangsBelow(x,y,size,f.properties.below,seen,creekCards.length?height:Infinity),usual=below?.15:narrow&&east?.93:.5;
@@ -291,7 +296,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   map.setPaintProperty('watch-polygons','fill-opacity',on?['case',['==',['get','kind'],'alert'],0,.13]:.13);
  }
  const gaugeImages=new Map();
- const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-reports','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill','watch-city-names'];
+ const records=['command-area-cards','command-river-cards','command-river-cards-small','command-river-dots','command-creek-cards','command-creek-dots','command-creek-names','command-creek-amounts','command-creek-fill','watch-power-lines','watch-power-lines-off','watch-gauges','watch-gauges-quiet','command-gust-dots','command-gust-labels','command-weather-bubbles','watch-reports','watch-state-roads','watch-points','watch-facilities','watch-road-blocks','watch-lines','watch-detours','watch-nws-corridors','watch-nws-corridor-labels','watch-polygons','watch-burn-outlines','watch-burn-fill','watch-city-names'];
  const recordAt=point=>{const hits=map.queryRenderedFeatures(point,{layers:records}),line=hits.find(h=>h.layer.id.startsWith('watch-power-lines')),top=hits[0],hit=(line&&['watch-polygons','watch-burn-fill'].includes(top?.layer.id)?line:top);return hit&&{...hit.properties,...(['watch-polygons','watch-burn-fill'].includes(hit.layer.id)?{backdrop:true}:{})};};
  let destroyed=false,overhead=false,pendingBounds=null;
  const images=new Map();
@@ -418,6 +423,9 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
    return {...feature,properties:{...feature.properties,gaugeIcon:id,...(quietGauge(feature.properties)?{gaugeQuiet:true}:{})}};
   });
   map.getSource('watch-records').setData({...data,features});
+  // An area's label steps aside for a closure or chain sign it would cover.
+  const signs=features.filter(f=>f.properties?.kind==='state-road'&&f.geometry.type==='Point');
+  if(JSON.stringify(signs)!==JSON.stringify(roadSigns)){roadSigns=signs;placeAreas();}
  },
  /** @param {import("../../command/src/module-contracts.ts").Bounds} bounds @param {boolean} [animate] @param {number | {top:number,bottom:number,left:number,right:number}} [padding] */
  focus(bounds,animate=true,padding,{flat=false}={}){if(destroyed)return;map.resize();fit(bounds,animate,padding,flat);},overhead(value){overhead=value;map.easeTo({pitch:overhead?0:50,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:400});},
