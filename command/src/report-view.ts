@@ -59,12 +59,13 @@ export function createReportView({ moduleAt, feeds, select, ask, changed }: {
   return {
     /** The list section, or nothing when there is nothing to say. */
     section(selected: string | null): Node[] {
-      const all = rows(), open = all.filter(c => !markOf(c)), now = open.filter(c => !c.report!.left), left = open.filter(c => c.report!.left), marked = all.filter(c => markOf(c));
+      const all = rows(), open = all.filter(c => !markOf(c)), live = open.filter(c => !c.report!.left), now = live.filter(c => !c.report!.minor), minor = live.filter(c => c.report!.minor), left = open.filter(c => c.report!.left), marked = all.filter(c => markOf(c));
       const old = feeds().reportsOld;
       if (!all.length && !old) return [];
       return [el("h3", "Reported, not confirmed", "alert-stage"),
         ...(old ? [el("p", `Waze reports could not be compared with other records${old.since ? ` since ${clock(old.since)}` : ""}, so one may be missing here.`, "quality")] : []),
         ...now.map(c => row(c, selected)),
+        ...fold("minor", `${minor.length} ${minor.length === 1 ? "report" : "reports"} of fog or something on the road`, minor, selected),
         ...fold("left", `${left.length} earlier ${left.length === 1 ? "report has" : "reports have"} left Waze`, left, selected),
         ...fold("marked", `${marked.length} marked on this device`, marked, selected)];
     },
