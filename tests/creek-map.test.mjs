@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {CREEK_COLORS,CREEK_RAIN,CREEK_VIEW_PHONE,areaRoom,creekAnswer,creekLayer,creekLevel,creekList,levelText,loadCreekShapes,placeCards,placeLabel,rainColor} from '../site/lib/creek-map.js';
+import {CREEK_COLORS,CREEK_RAIN,CREEK_VIEW_PHONE,areaRoom,hangsBelow,creekAnswer,creekLayer,creekLevel,creekList,levelText,loadCreekShapes,placeCards,placeLabel,rainColor} from '../site/lib/creek-map.js';
 import {RANGE_CREEKS} from '../site/lib/creek-range-model.js';
 
 const now=Date.parse('2026-12-30T02:00:00Z'),shapes=JSON.parse(await readFile(new URL('../site/data/creek-watersheds.json',import.meta.url)));
@@ -84,6 +84,13 @@ test('an area label leaves its usual side only to uncover a creek gauge',()=>{
  assert.equal(placeLabel(400,300,size,false,.5,[on],[],800),.07);
  assert.equal(placeLabel(400,300,size,false,.5,[on,{x:440,y:270,rank:2}],[],800),.07,'the creek with news is the one uncovered');
  assert.equal(placeLabel(400,300,size,false,.5,[on],[{left:430,right:500,top:250,bottom:290}],800),.5,'never over another label');
+});
+test('an area label the bottom of the map would cut off goes above its place, unless another label is there',()=>{
+ const size={width:126,height:84};
+ assert.equal(hangsBelow(140,200,size,true,[],316),true,'room below: it stays there');
+ assert.equal(hangsBelow(140,290,size,true,[],316),false);
+ assert.equal(hangsBelow(140,290,size,true,[{left:100,right:180,top:230,bottom:270}],316),true,'never over another label');
+ assert.equal(hangsBelow(140,290,size,false,[],316),false);
 });
 test('rain colours climb with the amount; no forecast has a colour of its own',()=>{
  assert.equal(rainColor(0),CREEK_RAIN[0].color);assert.equal(rainColor(3.99),CREEK_RAIN[3].color);assert.equal(rainColor(4),CREEK_RAIN[4].color);assert.equal(rainColor(9),CREEK_RAIN[5].color);

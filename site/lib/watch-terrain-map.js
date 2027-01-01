@@ -8,7 +8,7 @@ import {createCloudTopLayer} from './cloud-top-layer.js';
 import {installCloudTopInspection} from './cloud-top-inspection.js';
 import {createWatchWindTrails} from './watch-wind-trails.js';
 import {gaugeIcon,quietGauge} from './command-gauge.js';
-import {creekCard,cardOffset,areaRoom,placeCards,placeLabel,CARD_SCALE} from './creek-map.js';
+import {creekCard,cardOffset,areaRoom,hangsBelow,placeCards,placeLabel,CARD_SCALE} from './creek-map.js';
 import {areaCard,areaCardSize} from './watch-areas.js';
 import {riverCard,riverOffset,RIVER_COLORS} from './river-map.js';
 import {reportIcon} from './report-icon.js';
@@ -247,19 +247,19 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
  function placeAreas(){
   if(destroyed)return;
   // On a phone the map's buttons sit at the top right, so a card in the east hangs to the left of its place.
-  const {clientWidth:width}=container,narrow=width<600,at=f=>map.project(f.geometry.coordinates),gauges=creekCards.map(f=>({...at(f),rank:f.properties.rank})),rooms=[];
+  const {clientWidth:width,clientHeight:height}=container,narrow=width<600,at=f=>map.project(f.geometry.coordinates),gauges=creekCards.map(f=>({...at(f),rank:f.properties.rank})),rooms=[],seen=[],hidden=[...creekIds,...riverIds,...lakeIds];
   const features=areaCards.map(f=>{
-   const {key,east,below}=f.properties,id='area-'+key,usual=below?.15:narrow&&east?.93:.5;
-   const size=areaCardSize(f.properties.card);
-   const {x,y}=at(f),pointer=placeLabel(x,y,size,below,usual,gauges,rooms,creekCards.length?width:Infinity);
-   rooms.push(...areaRoom(x,y,size,{pointer,below}));
+   const {key,east}=f.properties,id='area-'+key,size=areaCardSize(f.properties.card),{x,y}=at(f);
+   const below=hangsBelow(x,y,size,f.properties.below,seen,creekCards.length?height:Infinity),usual=below?.15:narrow&&east?.93:.5;
+   const pointer=placeLabel(x,y,size,below,usual,gauges,rooms,creekCards.length?width:Infinity);
+   const room=areaRoom(x,y,size,{pointer,below});rooms.push(...room);if(!hidden.includes(key))seen.push(...room);
    const card={...f.properties.card,below,pointer},signature=JSON.stringify(card);
    if(areaImages.get(key)!==signature){
     // The card is as wide as its words, and updateImage only takes a picture of the same size.
     if(map.hasImage(id))map.removeImage(id);
     map.addImage(id,areaCard(card),{pixelRatio:CARD_SCALE});areaImages.set(key,signature);
    }
-   return {...f,properties:{...f.properties,pointer,offset:[size.width/CARD_SCALE*(.5-pointer),0]}};
+   return {...f,properties:{...f.properties,below,pointer,offset:[size.width/CARD_SCALE*(.5-pointer),0]}};
   });
   areaRooms=new Map();features.forEach((f,i)=>areaRooms.set(f.properties.key,rooms.slice(i*2,i*2+2)));
   const next=JSON.stringify(features);if(next===areaPlaces)return;
@@ -407,7 +407,7 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   }
   fitWatchBounds(map,bounds,{width,height,padding,room:bounds[2]-bounds[0]>15?0:overhead?32:96,pitch:overhead||bounds[2]-bounds[0]>15?0:50,animate,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
  };
- const observer=new ResizeObserver(()=>{map.resize();placeCreeks();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding,pendingBounds.flat);});observer.observe(container);
+ const observer=new ResizeObserver(()=>{map.resize();if(creekCards.length)placeAreas();placeCreeks();if(riverIds.length||quieted)riverZooms();if(pendingBounds)fit(pendingBounds.bounds,false,pendingBounds.padding,pendingBounds.flat);});observer.observe(container);
  map.on('moveend',()=>onCamera({center:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()}));
  return {set(data){
   if(destroyed)return;inspection.clear();
