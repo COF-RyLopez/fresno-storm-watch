@@ -15,12 +15,13 @@ const days=(...shares)=>shares.map((share,i)=>({start:new Date(Date.parse('2026-
 const quiet=s=>({id:s.id,drainages:s.drainages.length,reached:[],over:[0,0],lastHourEnd:null,rainOnSnow:{share:0,most:0},peakHour:.1,typicalLimit:1,wetGround:{issued:'2026-12-30T12:00:00Z',days:days(0,0,0)}});
 const feed=(changes={})=>({schemaVersion:1,generatedAt:'2026-12-30T17:10:00Z',runs:['2026-12-30T16:00:00Z'],hourEnds:['2026-12-30T18:00:00Z','2026-12-30T19:00:00Z'],scars:reference.scars.map(s=>({...quiet(s),...changes[s.id]}))});
 /** A pretend NWS, site, mail service and storage. */
-function world({warnings=[],forecast=feed(),state={hello:true}}={}){
-  const w={warnings,forecast,at:0,mail:[],store:{state:JSON.stringify(state)},refuse:false,nwsDown:false};
+function world({warnings=[],forecast=feed(),state={hello:true},reports=null}={}){
+  const w={reports,warnings,forecast,at:0,mail:[],store:{state:JSON.stringify(state)},refuse:false,nwsDown:false};
   w.env={RESEND_KEY:'k',ALERT_TO:'reader@example.com',STATE:{get:async k=>w.store[k]?JSON.parse(w.store[k]):null,put:async(k,v)=>{w.store[k]=v;}}};
   w.fetch=async(url,init)=>{
     if(url.startsWith('https://api.resend.com/')){if(w.refuse)return new Response('no',{status:500});w.mail.push({...JSON.parse(init.body),key:init.headers['idempotency-key']});return Response.json({id:'1'});}
     if(url.startsWith('https://api.weather.gov/'))return w.nwsDown?new Response('',{status:503}):Response.json({features:w.warnings});
+    if(url.endsWith('/report-alerts.json')&&w.reports)return Response.json(w.reports);
     // The site build that failed publishes nothing.
     try{if(url.endsWith('/burn-scar-estimate.json'))return Response.json(scarEstimate({reference,forecast:w.forecast},w.at));}catch{}
     return new Response('',{status:404});
@@ -110,4 +111,27 @@ test('failed NWS checks are reported once after ten minutes, and again when they
 test('the first run says hello, and it will not run without an address',async()=>{
   const w=world({state:{}});await w.run(early);await w.run(early+2*MIN);assert.deepEqual(w.mail.map(m=>m.subject),['Storm Watch burn scar alerts are on']);
   await assert.rejects(check({...w.env,ALERT_TO:''},early,w.fetch),/not set/);
+});
+
+const report=(id,extra={})=>({id:id.repeat(16),urgent:false,left:false,name:`Road ${id} flooding`,why:['No public record we can read shows it.'],lines:['One Waze report.'],link:'https://example.com/'+id,...extra});
+const told=(at,...reports)=>({schemaVersion:1,generatedAt:new Date(at-5*MIN).toISOString(),creekError:null,reports});
+const noon=Date.parse('2026-12-30T20:00:00Z'),midnight=Date.parse('2026-12-31T08:00:00Z'),driver=w=>w.mail.filter(m=>m.key.startsWith('reports'));
+test('driver reports come in one email, once, and are called not confirmed',async()=>{
+  const w=world({reports:told(noon,report('a'),report('b'))});await w.run(noon);await w.run(noon+2*MIN);
+  assert.equal(driver(w).length,1);assert.equal(driver(w)[0].subject,'Reported, not confirmed: Road a flooding and 1 more');
+  assert.match(driver(w)[0].text,/^REPORTED BY DRIVERS ON WAZE, NOT CONFIRMED\nSomeone may already know/);assert.deepEqual(driver(w)[0].to,['reader@example.com']);
+  w.reports=told(noon,report('a'),report('b'),report('c'));await w.run(noon+4*MIN);assert.equal(driver(w).length,2);assert.doesNotMatch(driver(w)[1].text,/ROAD A/);
+});
+test('at night only a report by a burn scar or rising creek is sent; the rest wait for 6 AM',async()=>{
+  const w=world({reports:told(midnight,report('a'),report('b',{urgent:true}))});await w.run(midnight);
+  assert.equal(driver(w).length,1);assert.match(driver(w)[0].subject,/Road b flooding$/);
+  const six=midnight+6*60*MIN;w.reports=told(six,report('a'),report('b',{urgent:false}));await w.run(six);
+  assert.equal(driver(w).length,2);assert.match(driver(w)[1].subject,/Road a flooding$/);
+  w.reports=told(six,report('a',{urgent:true}));await w.run(six+2*MIN);assert.equal(driver(w).length,3,'sent again once it is near a creek that is now rising');
+});
+test('old, missing or broken reports are skipped and never stop a warning',async()=>{
+  for(const reports of [told(noon-2*60*MIN,report('a')),null,{schemaVersion:1,generatedAt:new Date(noon).toISOString(),reports:null}]){
+    const w=world({reports,warnings:[warning(box(west))]});await w.run(noon);
+    assert.equal(driver(w).length,0);assert.equal(w.mail.filter(m=>m.key.startsWith('warning')).length,1);
+  }
 });
