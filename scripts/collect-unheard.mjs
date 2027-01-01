@@ -17,7 +17,7 @@ export const CLOSURES='https://quickmap.dot.ca.gov/data/lcs2way.kml';
 const MAX_BYTES=12_000_000,TIMEOUT_MS=30_000,LSR_LIMIT=20,LSR_WINDOW=12*HOUR;
 /** A closure this old is a long job, not something new to check. */
 const CLOSURE_MAX_AGE=24*HOUR;
-const STORM=/flood|storm|slide|slip ?out|\bmud|debris|emergency|weather|wash ?out|high water/i;
+const STORM=/flood|storm|slide|slip ?out|\bmud|debris|emergency|weather|wash ?out|high water|\bsnow|avalanche|rock ?fall/i;
 
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 /** NWS local storm reports: fixed columns, two lines per event, Pacific time. Remarks can hold private detail, so they are never read.
@@ -36,7 +36,7 @@ export function parseLsr(text){
 
 const pairs=text=>text.trim().split(/\s+/).map(c=>c.split(',').slice(0,2).map(Number)).filter(validPoint);
 /** Caltrans closures in effect: each has one or two points, then a separate line under the same closure number.
- * @param {string} kml @returns {{what:string,line:number[][],storm:boolean,full:boolean}[]} */
+ * @param {string} kml @returns {{id:string,title:string,where:string|null,why:string,what:string,line:number[][],drawn:boolean,storm:boolean,full:boolean,block:string}[]} */
 export function parseClosures(kml){
   if(!/<kml[\s>]/.test(String(kml)))throw new Error('Caltrans closures are not the expected KML');
   const byId=new Map(),out=[];
@@ -51,19 +51,19 @@ export function parseClosures(kml){
     if(byId.has(key)){const c=byId.get(key);if(!c.drawn)c.line.push(line[0]);continue;}
     const why=block.match(/Due to ([^<]*)</)?.[1].trim()??'';
     // The start and end points share one closure number; the drawn line that follows replaces them.
-    const c={what:`${title}${why?`, ${why.toLowerCase()}`:''}`,line:[line[0]],drawn:false,storm:STORM.test(why),full:/full closure/i.test(title)&&!/ramp|connector/i.test(title)};
+    const c={id:key,title,where:block.match(/class="iw-text">\s*((?:From|At) [^<]*)</)?.[1].trim()??null,why,block,what:`${title}${why?`, ${why.toLowerCase()}`:''}`,line:[line[0]],drawn:false,storm:STORM.test(why),full:/full closure/i.test(title)&&!/ramp|connector/i.test(title)};
     byId.set(key,c);out.push(c);
   }
   if(!out.length)throw new Error('Caltrans sent no closures at all; not checked');
-  return out.map(({drawn,...c})=>c);
+  return out;
 }
 
-/** Chain controls in effect. None at all is normal in summer. @param {string} kml @returns {{what:string,point:number[]}[]} */
+/** Chain controls in effect. None at all is normal in summer. @param {string} kml @returns {{what:string,point:number[],block:string}[]} */
 export function parseChains(kml){
   if(!/<name>Caltrans Chain Controls<\/name>/.test(String(kml)))throw new Error('Caltrans chain controls are not the expected KML');
   return kml.split('<Placemark>').slice(1).flatMap(b=>{
     const level=/Chain Control level ([\w-]+)/.exec(b)?.[1],road=/class="iw-title">([^<]*)</.exec(b)?.[1].trim(),p=b.match(/<coordinates>\s*([-\d.]+),([-\d.]+)/)?.slice(1).map(Number);
-    return /^R-[123]$/.test(level??'')&&road&&validPoint(p)?[{what:`${level} on ${road}`,point:p}]:[];
+    return /^R-[123]$/.test(level??'')&&road&&validPoint(p)?[{what:`${level} on ${road}`,point:p,block:b}]:[];
   });
 }
 

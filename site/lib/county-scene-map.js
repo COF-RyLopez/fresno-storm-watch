@@ -16,6 +16,7 @@ import { createForecastClouds } from './county3d/forecast-clouds.js';
 import { createGround, extractSources, overtureSources } from './county3d/ground.js';
 import { CONFIG } from '../config.js';
 import { gaugeIcon, quietGauge } from './command-gauge.js';
+import { stateIcon } from './report-icon.js';
 import { BUBBLE_PX, weatherBubble } from './weather-bubble.js';
 import { createMapPreview } from './map-preview.js';
 import { createWeatherHover } from './weather-readout.js';
@@ -249,7 +250,11 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
           marker(t, lon, lat, { px: 50, anchor: [0.5, 0], record: p, order: 3 });
           if (p.gaugeLabel || p.gaugeId) marker(label(p.gaugeLabel || p.gaugeId, '#eef8ff', 11), lon, lat, { px: 26, anchor: [0.5, 1.05], record: p, maxDistance: 120_000, order: 2 });
         } else if (p.kind === 'facility') marker(diamond(p.color || '#b48ce8'), lon, lat, { px: 15, record: p, order: 1 });
-        else if (p.kind === 'road') marker(cross(p.color || '#ff8a3d'), lon, lat, { px: 20, record: p, order: 1 });
+        else if (p.kind === 'state-road') {
+          const key = 'state:' + p.picture;
+          if (!textures.has(key)) { const t = new THREE.CanvasTexture(stateIcon(p.picture)); t.colorSpace = THREE.SRGBColorSpace; textures.set(key, t); }
+          marker(textures.get(key), lon, lat, { px: 30, record: p, order: 2 });
+        } else if (p.kind === 'road') marker(cross(p.color || '#ff8a3d'), lon, lat, { px: 20, record: p, order: 1 });
         else marker(dot(p.color || '#9fb3bd', p.kind === 'facility' ? 5 : 7), lon, lat, { px: 18, record: p, order: 1 });
         if (!p.gaugeDisplay && p.name && p.kind !== 'gauge') marker(label(p.name, '#eef8ff', 12), lon, lat, { px: 20, anchor: [0.5, 1.4], record: p, maxDistance: 45_000 });
         // A new call (e.g. a CHP storm call under 30 min old) rings in its own colour until it ages out.
