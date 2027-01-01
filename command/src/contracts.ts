@@ -60,6 +60,8 @@ export interface Concern {
   /** A Waze report that no public record matches (site/lib/unheard-model.js). */
   report?: { kind: string; minor: boolean; ask: string; left: boolean; members: string[]; headline: string; rows: Array<{ label: string; value: string; note?: string; hot?: boolean }>;
     say: { what: string; where: string; when: string; source: string }; sayAsk: string };
+  /** A Caltrans closure or chain control (site/lib/state-roads-model.js). */
+  stateRoad?: { picture: string; headline: string; rows: Array<{ label: string; value: string; note?: string; hot?: boolean }> };
   releaseTrend?: ReleaseTrend | null;
   forecastReview?: ForecastReview | null;
   powerRow?: any;
@@ -106,6 +108,8 @@ export interface FeedState {
   cityPosts?: any;
   burnRain?: any;
   /** Set when Waze reports were last compared with other records too long ago. */
+  /** Caltrans lists that were last read too long ago. */
+  stateRoadsOld?: string[];
   reportsOld?: { since: number | null } | null;
   /** The last few days of forecasts (scripts/build-forecast-history.mjs), to tell what changed. */
   forecastHistory?: any;

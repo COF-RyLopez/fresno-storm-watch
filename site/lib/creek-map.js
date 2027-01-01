@@ -187,11 +187,11 @@ export function hangsBelow(x,y,size,below,taken,height){
  const above=areaRoom(x,y,size,{pointer:.5,below:false});
  return above[0].top<0||taken.some(t=>above.some(r=>hits(r,t)));
 }
-/** The side an area's label hangs to: its usual one, or a free side that covers fewer creek gauges. A creek past its stage counts most,
+/** The side an area's label hangs to: its usual one, or a free side that covers fewer creek gauges and Caltrans signs. A creek past its stage counts most,
  *  then one whose model runs reach it.
- * @param {{x:number,y:number,rank:number}[]} gauges @param {{left:number,right:number,top:number,bottom:number}[]} taken other areas' labels */
+ * @param {{x:number,y:number,rank:number,size?:number}[]} gauges @param {{left:number,right:number,top:number,bottom:number}[]} taken other areas' labels */
 export function placeLabel(x,y,size,below,usual,gauges,taken,width=Infinity){
- const covers=p=>gauges.reduce((sum,g)=>sum+(hits(areaRoom(x,y,size,{pointer:p,below})[0],dot(g,4))?100/10**g.rank:0),0);
+ const covers=p=>gauges.reduce((sum,g)=>sum+(hits(areaRoom(x,y,size,{pointer:p,below})[0],dot(g,g.size??4))?100/10**g.rank:0),0);
  const free=p=>{const room=areaRoom(x,y,size,{pointer:p,below});return room[0].left>=0&&room[0].right<=width&&!taken.some(t=>room.some(r=>hits(r,t)));};
  return [usual,...[.5,.07,.93].filter(free)].reduce((best,p)=>covers(p)<covers(best)?p:best);
 }

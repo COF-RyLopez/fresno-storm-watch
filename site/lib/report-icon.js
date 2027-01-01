@@ -55,6 +55,33 @@ function object(c){
  c.fillStyle=INK;c.fillRect(11,27.8,21,2.6);
 }
 const DRAW={Flooding:flooding,'Road closed':closed,'Ice, snow or hail':snow,'Signal out':signal,Crashes:crashes,Fog:fog,'Object on road':object};
+/** The road from above, one lane barred and the other open. @param {CanvasRenderingContext2D} c */
+function partial(c){
+ c.fillStyle=INK;c.fillRect(11,9,22,26);
+ c.fillStyle=RED;c.fillRect(12.6,19.2,8,5.6);
+ c.strokeStyle='#fff';c.lineWidth=1.5;c.setLineDash([3.6,2.6]);c.beginPath();c.moveTo(22,9.5);c.lineTo(22,35);c.stroke();c.setLineDash([]);
+ c.lineWidth=2.4;c.lineCap='round';c.beginPath();c.moveTo(27.6,31);c.lineTo(27.6,14);c.moveTo(24.6,17.4);c.lineTo(27.6,14);c.lineTo(30.6,17.4);c.stroke();
+}
+/** A tire with chains across the tread. @param {CanvasRenderingContext2D} c */
+function chains(c){
+ c.strokeStyle=INK;c.lineWidth=6.6;c.beginPath();c.arc(22,22,9.6,0,Math.PI*2);c.stroke();
+ c.fillStyle=INK;c.beginPath();c.arc(22,22,2.4,0,Math.PI*2);c.fill();
+ c.lineCap='round';
+ for(const [color,width] of [['#fff',3.8],[WATER,2.2]]){
+  c.strokeStyle=color;c.lineWidth=width;
+  for(let k=0;k<8;k++){const a=k*Math.PI/4+Math.PI/8;c.beginPath();c.moveTo(22+6.6*Math.cos(a),22+6.6*Math.sin(a));c.lineTo(22+13.2*Math.cos(a),22+13.2*Math.sin(a));c.stroke();}
+ }
+}
+const OFFICIAL={closed:c=>{c.translate(.5,-.5);closed(c);},partial,chains};
+export const STATE_PICTURES=Object.keys(OFFICIAL);
+/** Caltrans' own records: a square road sign with an unbroken edge and no "?". @param {string} picture one of STATE_PICTURES @returns {HTMLCanvasElement} */
+export function stateIcon(picture,scale=2){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE*scale;
+ const c=canvas.getContext('2d');c.scale(scale,scale);c.lineJoin='round';
+ for(const [inset,radius,color] of [[3,7,INK],[4.5,5.8,'#f2ac6e'],[7,3.8,'#fff']]){c.fillStyle=color;c.beginPath();c.roundRect(inset,inset,SIZE-2*inset,SIZE-2*inset,radius);c.fill();}
+ OFFICIAL[picture](c);
+ return canvas;
+}
 /** Every kind with a picture: the same list as KINDS in unheard-model.js (tests/unheard-reports.test.mjs). */
 export const REPORT_KINDS=Object.keys(DRAW);
 /** @param {string} kind one of REPORT_KINDS @param {number} [scale] pixels for each of the 44 units @returns {HTMLCanvasElement} */
