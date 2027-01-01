@@ -23,7 +23,7 @@ nonisolated enum PhotoReader {
         let signs = await readSigns(in: url)
         var suggestion = await describe(url)
         if let signs {
-            let line = "Sign reads: \(signs)."
+            let line = "Words in the photo: \(signs)."
             suggestion = Suggestion(hazard: suggestion?.hazard, words: [suggestion?.words, line].compactMap(\.self).joined(separator: " "))
         }
         return suggestion
@@ -58,7 +58,7 @@ nonisolated enum PhotoReader {
         request.recognitionLevel = .accurate
         let found = (try? await request.perform(on: url)) ?? []
         let lines = found.compactMap { $0.topCandidates(1).first }
-            .filter { $0.confidence >= 0.8 && (3...40).contains($0.string.count) }
+            .filter { $0.confidence >= 0.8 && (3...40).contains($0.string.count) && $0.string.count(where: \.isLetter) >= 3 }
             .prefix(3).map(\.string)
         return lines.isEmpty ? nil : lines.joined(separator: ", ")
     }

@@ -9,9 +9,9 @@ final class Outbox {
     private(set) var online = true
     private(set) var sending = false
     /// For practice: act as if there is no signal.
-    var pretendOffline = UserDefaults.standard.bool(forKey: "pretendOffline") {
+    var pretendOffline: Bool {
         didSet {
-            UserDefaults.standard.set(pretendOffline, forKey: "pretendOffline")
+            settings.set(pretendOffline, forKey: "pretendOffline")
             if !pretendOffline { Task { await sendWaiting() } }
         }
     }
@@ -21,9 +21,12 @@ final class Outbox {
     @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let receiver: any Receiver
     @ObservationIgnored private let key: PhoneKey
+    @ObservationIgnored private let settings: UserDefaults
     @ObservationIgnored private let monitor = NWPathMonitor()
 
-    init(context: ModelContext, photos: PhotoStore, receiver: any Receiver, key: PhoneKey) {
+    init(context: ModelContext, photos: PhotoStore, receiver: any Receiver, key: PhoneKey, settings: UserDefaults = .standard) {
+        pretendOffline = settings.bool(forKey: "pretendOffline")
+        self.settings = settings
         self.context = context
         self.photos = photos
         self.receiver = receiver

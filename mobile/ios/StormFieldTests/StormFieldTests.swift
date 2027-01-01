@@ -11,7 +11,8 @@ struct StormFieldTests {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let container = try ModelContainer(for: Entry.self, configurations: .init(isStoredInMemoryOnly: true))
         let eoc = PracticeEOC(folder: folder.appending(path: "eoc"), losesAnswers: losesAnswers), key = PhoneKey.temporary()
-        let box = Outbox(context: ModelContext(container), photos: PhotoStore(folder: folder.appending(path: "photos")), receiver: eoc, key: key)
+        let box = Outbox(context: ModelContext(container), photos: PhotoStore(folder: folder.appending(path: "photos")), receiver: eoc, key: key,
+                         settings: try #require(UserDefaults(suiteName: UUID().uuidString)))
         return (box, eoc, key, folder)
     }
     private func report(photos: [Report.Photo] = []) -> Report {

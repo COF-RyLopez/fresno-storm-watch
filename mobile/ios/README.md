@@ -3,6 +3,8 @@
 A field reporting app in Swift for iOS 26 and later. Reports go to a pretend EOC on the same iPhone and nowhere else.
 The rules for a report are in [REPORT-RULES.md](../REPORT-RULES.md).
 
+To check it, run the scheme's tests: they send 20 offline reports and walk through each screen.
+
 Open `StormField.xcodeproj` in Xcode 27. To put it on a phone, choose your team under Signing & Capabilities for both targets.
 With a free Apple account it stops opening after 7 days and has to be installed again.
 

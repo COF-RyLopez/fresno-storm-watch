@@ -25,7 +25,7 @@ struct NewReportIntent: AppIntent {
     static let description = IntentDescription("Opens a new report with the camera ready.")
     static let openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult {
+    @MainActor func perform() async throws -> some IntentResult {
         Router.shared.reporting = true
         return .result()
     }

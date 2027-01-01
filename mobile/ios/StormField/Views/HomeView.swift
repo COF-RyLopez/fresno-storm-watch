@@ -38,14 +38,14 @@ struct TodayView: View {
             List {
                 Section {
                     Button { router.reporting = true } label: {
-                        Label("New Report", systemImage: "camera.fill").frame(maxWidth: .infinity)
+                        Label("New Report", systemImage: "camera.fill").labelStyle(.titleAndIcon).foregroundStyle(.white).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.extraLarge)
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
                 } footer: {
-                    Text("If someone is in danger, call 911 or use your radio first.")
+                    Text("If someone is in danger, call 911 or use your radio first.").foregroundStyle(Color.primary)
                 }
 
                 Section("Shift") {
@@ -127,13 +127,14 @@ struct CheckInView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $person, prompt: Text("Sample Person"))
-                    TextField("Agency", text: $agency, prompt: Text("Sample Roads"))
-                    TextField("Where you're working", text: $place, prompt: Text("Trimmer Springs Road"))
+                    LabeledContent("Name") { TextField("Name", text: $person, prompt: Text("Sample Person")) }
+                    LabeledContent("Agency") { TextField("Agency", text: $agency, prompt: Text("Sample Roads")) }
+                    LabeledContent("Working at") { TextField("Working at", text: $place, prompt: Text("Trimmer Springs Road")) }
                 } footer: {
                     Text(problem ?? "Use a made-up name for practice.")
                 }
                 .textInputAutocapitalization(.words)
+                .multilineTextAlignment(.trailing)
             }
             .navigationTitle("Check In")
             .navigationBarTitleDisplayMode(.inline)

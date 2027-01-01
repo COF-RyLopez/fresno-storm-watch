@@ -62,11 +62,19 @@ struct ReportsMap: View {
     @Query(sort: \Entry.recorded) private var entries: [Entry]
     @State private var chosen: UUID?
 
+    /// One report alone would zoom in until nothing around it shows.
+    private var opening: MapCameraPosition {
+        switch placed.count {
+        case 0: .region(Report.Place.county)
+        case 1: placed[0].place.map { .region(.init(center: $0.coordinate, latitudinalMeters: 5000, longitudinalMeters: 5000)) } ?? .automatic
+        default: .automatic
+        }
+    }
     private var placed: [Report] { entries.compactMap(\.report).filter { $0.place != nil } }
 
     var body: some View {
         NavigationStack {
-            Map(initialPosition: placed.isEmpty ? .region(Report.Place.county) : .automatic, selection: $chosen) {
+            Map(initialPosition: opening, selection: $chosen) {
                 ForEach(placed) { report in
                     if let place = report.place {
                         Marker(report.title, systemImage: report.symbol, coordinate: place.coordinate)

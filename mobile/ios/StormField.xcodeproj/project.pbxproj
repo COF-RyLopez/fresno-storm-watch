@@ -4,9 +4,9 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		5F0000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {5F000000000000000000000D = {TestTargetID = 5F000000000000000000000B;};};}; buildConfigurationList = 5F0000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = 5F0000000000000000000002; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = 5F0000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (5F000000000000000000000B, 5F000000000000000000000C, 5F000000000000000000000D);};
-		5F0000000000000000000002 = {isa = PBXGroup; children = (5F0000000000000000000029, 5F000000000000000000002A, 5F000000000000000000002B, 5F000000000000000000002C, 5F0000000000000000000003); sourceTree = "<group>";};
-		5F0000000000000000000003 = {isa = PBXGroup; children = (5F0000000000000000000033, 5F0000000000000000000034, 5F0000000000000000000035); name = Products; sourceTree = "<group>";};
+		5F0000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {5F000000000000000000000D = {TestTargetID = 5F000000000000000000000B;}; 5F000000000000000000000E = {TestTargetID = 5F000000000000000000000B;};};}; buildConfigurationList = 5F0000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = 5F0000000000000000000002; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = 5F0000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (5F000000000000000000000B, 5F000000000000000000000C, 5F000000000000000000000D, 5F000000000000000000000E);};
+		5F0000000000000000000002 = {isa = PBXGroup; children = (5F0000000000000000000029, 5F000000000000000000002A, 5F000000000000000000002B, 5F000000000000000000002C, 5F000000000000000000002E, 5F0000000000000000000003); sourceTree = "<group>";};
+		5F0000000000000000000003 = {isa = PBXGroup; children = (5F0000000000000000000033, 5F0000000000000000000034, 5F0000000000000000000035, 5F0000000000000000000036); name = Products; sourceTree = "<group>";};
 		5F0000000000000000000029 = {isa = PBXFileSystemSynchronizedRootGroup; path = StormField; sourceTree = "<group>";};
 		5F000000000000000000002A = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>";};
 		5F000000000000000000002C = {isa = PBXFileSystemSynchronizedRootGroup; path = StormFieldTests; sourceTree = "<group>";};
@@ -45,6 +45,17 @@
 		5F0000000000000000000056 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.fresnostormwatch.field.tests; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StormField.app/StormField"; }; name = Debug;};
 		5F0000000000000000000057 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.fresnostormwatch.field.tests; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StormField.app/StormField"; }; name = Release;};
 		5F0000000000000000000017 = {isa = XCConfigurationList; buildConfigurations = (5F0000000000000000000056, 5F0000000000000000000057); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+		5F000000000000000000002E = {isa = PBXFileSystemSynchronizedRootGroup; path = StormFieldUITests; sourceTree = "<group>";};
+		5F0000000000000000000036 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StormFieldUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
+		5F000000000000000000005A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		5F000000000000000000005B = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		5F000000000000000000005C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		5F000000000000000000000E = {isa = PBXNativeTarget; buildConfigurationList = 5F0000000000000000000018; buildPhases = (5F000000000000000000005A, 5F000000000000000000005B, 5F000000000000000000005C); buildRules = (); dependencies = (5F000000000000000000004C); fileSystemSynchronizedGroups = (5F000000000000000000002E); name = StormFieldUITests; productName = StormFieldUITests; productReference = 5F0000000000000000000036; productType = "com.apple.product-type.bundle.ui-testing";};
+		5F000000000000000000004C = {isa = PBXTargetDependency; target = 5F000000000000000000000B; targetProxy = 5F000000000000000000004D;};
+		5F000000000000000000004D = {isa = PBXContainerItemProxy; containerPortal = 5F0000000000000000000001; proxyType = 1; remoteGlobalIDString = 5F000000000000000000000B; remoteInfo = StormField;};
+		5F0000000000000000000058 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.fresnostormwatch.field.uitests; TEST_TARGET_NAME = StormField; SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated; }; name = Debug;};
+		5F0000000000000000000059 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.fresnostormwatch.field.uitests; TEST_TARGET_NAME = StormField; SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated; }; name = Release;};
+		5F0000000000000000000018 = {isa = XCConfigurationList; buildConfigurations = (5F0000000000000000000058, 5F0000000000000000000059); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
 	};
 	rootObject = 5F0000000000000000000001;
 }

@@ -26,9 +26,9 @@ nonisolated struct PhoneKey: Sendable {
         return PhoneKey(sign: { try key.signature(for: $0).derRepresentation }, publicKey: key.publicKey)
     }
 
-    private static let item: [CFString: Any] = [
+    private static var item: [CFString: Any] { [
         kSecClass: kSecClassGenericPassword, kSecAttrService: "field-report-key", kSecAttrAccount: "this-phone",
-    ]
+    ] }
     private static func read() -> Data? {
         var found: CFTypeRef?
         let query = item.merging([kSecReturnData: true]) { $1 }
