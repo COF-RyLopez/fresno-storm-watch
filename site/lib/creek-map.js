@@ -7,8 +7,9 @@ import {FLOOD_COLORS} from './river-model.js';
 /** All six watersheds, with room for the cards beside their gauges. The headline panel covers the upper left of the map, so the view
  *  reaches past the county to the west and Panoche Creek's gauge stands clear of it. */
 export const CREEK_VIEW=Object.freeze([-121.85,35.93,-118.93,37.12]);
-/** On a phone the map tools cover the upper right, so the creeks sit lower. */
-export const CREEK_VIEW_PHONE=Object.freeze([-121.03,36.05,-118.93,37.62]);
+/** On a phone the map tools cover the upper right, so the eastern labels stand west of them or below. A taller view shrinks the creeks,
+ *  and once a banner above takes some of the map, Mill Creek's card has no room. */
+export const CREEK_VIEW_PHONE=Object.freeze([-121.1,36.05,-118.8,37.4]);
 const FILE='creek-watersheds.json';
 /** Where each card sits on its pointer, so neighbours do not cover each other: 0 left, 1 right. */
 const POINTER={MLPC1:.12,LTDC1:.88,LGCC1:.12,WARC1:.88,LGAC1:.12,PNEC1:.12};
