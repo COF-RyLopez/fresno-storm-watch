@@ -233,7 +233,7 @@ test('Waze: unverified reports as records; flooding and heavy unusual traffic as
   const now=Date.parse('2026-11-01T18:00:00Z');
   const snap=await collectWaze({url:'https://example.invalid/feed',county:await fresnoCounty(),fetchImpl:async()=>new Response(JSON.stringify(feed)),now});
   const [all,...rows]=wazeConcerns(snap,{now:now+60_000});
-  assert.equal(all.id,'waze');assert.equal(rows.length,snap.alerts.length+snap.irregularities.length);
+  assert.equal(all.id,'waze');assert.equal(rows.length,snap.alerts.filter(a=>a.type!=='ACCIDENT').length+snap.irregularities.length);
   assert([all,...rows].every(r=>r.group===3&&r.kind==='waze'&&r.links.some(l=>l.url==='https://www.waze.com')));
   assert(rows.every(r=>r.details.some(d=>/Data provided by Waze App/.test(d))&&/Unverified Waze/.test(r.quality)));
   const flood=rows.filter(r=>/Flooding/.test(r.change));

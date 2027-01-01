@@ -1,17 +1,18 @@
-/** Waze flooding and closed-road reports that no public dispatch or closure record shows. Compares this run's Waze copy with CHP's log, NWS local
- * storm reports and Caltrans closures, and writes site/data/unheard-latest.json. A record that could not be read is saved as a failed check,
- * never as "no match". Runs after the waze and mrms steps. Rules: docs/unheard-reports.md. */
+/** Waze storm reports that no public record shows. Compares this run's Waze copy with CHP's log, NWS local storm reports, Caltrans closures and
+ * utility outages, and writes site/data/unheard-latest.json. A record that could not be read is saved as a failed check,
+ * never as "no match". Runs after the waze, power and mrms steps. Rules: docs/unheard-reports.md. */
 import {countyGeometry} from '../site/lib/model.js';
 import {pointInRings,validPoint} from '../site/lib/power-geometry.js';
-import {CHP_FEED,chpCategory} from '../site/lib/calls-model.js';
-import {validateWazeSnapshot,wazeCategory} from '../site/lib/waze-model.js';
-import {CHECKS,HOUR,KEEP,KINDS,MATCH_HOURS,NEAR,UNHEARD_FILE,UNHEARD_NOTE,UNHEARD_SOURCE,matchReport,milesTo,validateUnheard} from '../site/lib/unheard-model.js';
-import {chpTime,fresnoLogs} from './collect-calls.mjs';
+import {chpCategory} from '../site/lib/calls-model.js';
+import {validateWazeSnapshot,wazeKind} from '../site/lib/waze-model.js';
+import {CHECKS,HOUR,KEEP,KINDS,MATCH_HOURS,NEAR,SPREAD,UNHEARD_FILE,UNHEARD_NOTE,UNHEARD_SOURCE,matchReport,milesTo,nearbyRecords,validateUnheard} from '../site/lib/unheard-model.js';
+import {chpTime,readChp} from './collect-calls.mjs';
 import {bounded,fresnoCounty,loadPrevious,siteJson,writeAtomic} from './lib/snapshot-io.mjs';
 
 const OUTPUT=new URL('../site/data/'+UNHEARD_FILE,import.meta.url);
 const PUBLISHED='https://cof-rylopez.github.io/fresno-storm-watch/data/'+UNHEARD_FILE;
 export const LSR_LIST='https://api.weather.gov/products/types/LSR/locations/HNX';
+export const CHAINS='https://quickmap.dot.ca.gov/data/cc.kml';
 export const CLOSURES='https://quickmap.dot.ca.gov/data/lcs2way.kml';
 const MAX_BYTES=12_000_000,TIMEOUT_MS=30_000,LSR_LIMIT=20,LSR_WINDOW=12*HOUR;
 /** A closure this old is a long job, not something new to check. */
@@ -57,6 +58,15 @@ export function parseClosures(kml){
   return out.map(({drawn,...c})=>c);
 }
 
+/** Chain controls in effect. None at all is normal in summer. @param {string} kml @returns {{what:string,point:number[]}[]} */
+export function parseChains(kml){
+  if(!/<name>Caltrans Chain Controls<\/name>/.test(String(kml)))throw new Error('Caltrans chain controls are not the expected KML');
+  return kml.split('<Placemark>').slice(1).flatMap(b=>{
+    const level=/Chain Control level ([\w-]+)/.exec(b)?.[1],road=/class="iw-title">([^<]*)</.exec(b)?.[1].trim(),p=b.match(/<coordinates>\s*([-\d.]+),([-\d.]+)/)?.slice(1).map(Number);
+    return /^R-[123]$/.test(level??'')&&road&&validPoint(p)?[{what:`${level} on ${road}`,point:p}]:[];
+  });
+}
+
 const cell=(grid,rain,p)=>{
   const i=Math.round((p[0]-grid.x0)/grid.dx),j=Math.round((p[1]-grid.y0)/grid.dy);
   if(i<0||j<0||i>=grid.width||j>=grid.height)return null;
@@ -68,31 +78,48 @@ export function rainReader(manifest,total,now){
   return manifest?.grid&&Array.isArray(total?.rain)&&age>=-HOUR&&age<=3*HOUR?p=>cell(manifest.grid,total.rain,p):()=>null;
 }
 
+/** Utility outages on the map, from this run's power-latest.json. A utility that could not be read makes the whole check a failed one. */
+export function powerOutages(power){
+  const feeds=['pge-outages','sce-outages'].map(id=>power?.feeds?.find(f=>f.id===id)),bad=feeds.find(f=>!f?.lastSuccess||f.error);
+  if(feeds.includes(undefined)||bad)throw new Error('Utility outages could not be read');
+  return {checkedAt:feeds.map(f=>f.lastSuccess).sort()[0],outages:feeds.flatMap(f=>f.rows).filter(r=>['outage','psps'].includes(r.status)).map(r=>({what:`${r.utility} outage`,at:null,
+    rings:r.geometries.flatMap(g=>g.rings??[]),parts:r.geometries.flatMap(g=>Number.isFinite(g.x)?[[[g.x,g.y]]]:g.rings??[])})).filter(o=>o.parts.length)};
+}
+
+/** Three crashes within this many miles and hours, in bad weather, are worth a look. One is not. */
+export const PILEUP={crashes:3,miles:1,hours:1};
+/** Rain that makes an ordinary hazard storm news, and how near a weather report counts. */
+const WET=.1,WEATHER_MILES=5;
 /** Add this run's Waze reports to the earlier ones. Reports of one kind close in place and time are one report: several drivers are still one source.
  * @param {import('../site/lib/unheard-model.js').Report[]} previous */
 export function gather(previous,waze,{cities=[],rain=()=>null},now){
-  const reports=previous.filter(r=>now-Date.parse(r.lastSeen)<=KEEP).map(r=>({...r,members:[...r.members]}));
+  const reports=previous.filter(r=>now-Date.parse(r.lastSeen)<=KEEP).map(r=>({...r,slow:r.slow??null,members:[...r.members]}));
   if(waze.error)return reports;
-  const seen=waze.checkedAt,alerts=waze.alerts.map(a=>({...a,kind:wazeCategory(a.type,a.subtype)[0]}))
-    .filter(a=>KINDS.includes(a.kind)&&!(a.kind==='Road closed'&&now-Date.parse(a.reportedAt)>CLOSURE_MAX_AGE))
-    .sort((a,b)=>Date.parse(a.reportedAt)-Date.parse(b.reportedAt)||a.id.localeCompare(b.id));
-  for(const a of alerts){
-    const p=[a.lon,a.lat],at=Date.parse(a.reportedAt);
-    const near=r=>r.kind===a.kind&&milesTo(p,[[r.lon,r.lat]])<=NEAR.waze&&at>=Date.parse(r.reportedAt)-MATCH_HOURS&&at<=Date.parse(r.lastSeen)+MATCH_HOURS;
+  const seen=waze.checkedAt,at=a=>Date.parse(a.reportedAt),all=waze.alerts.map(a=>({...a,kind:wazeKind(a)}))
+    .filter(a=>a.kind&&!(a.kind==='Road closed'&&now-at(a)>CLOSURE_MAX_AGE)).sort((a,b)=>at(a)-at(b)||a.id.localeCompare(b.id));
+  const apart=(a,b)=>milesTo([a.lon,a.lat],[[b.lon,b.lat]]);
+  const badWeather=a=>(rain([a.lon,a.lat])??0)>=WET||all.some(b=>['Flooding','Ice, snow or hail','Fog'].includes(b.kind)&&apart(a,b)<=WEATHER_MILES);
+  const pileup=a=>all.filter(b=>b.kind==='Crashes'&&apart(a,b)<=PILEUP.miles&&Math.abs(at(a)-at(b))<=PILEUP.hours*HOUR).length>=PILEUP.crashes;
+  const slow=r=>{const t=(waze.irregularities??[]).find(t=>t.speedKmh!==null&&t.regularSpeedKmh>t.speedKmh&&milesTo([r.lon,r.lat],t.line)<=NEAR.waze);return t?{mph:Math.round(t.speedKmh*.621371),usual:Math.round(t.regularSpeedKmh*.621371)}:null;};
+  for(const a of all){
+    const p=[a.lon,a.lat],reach=a.kind==='Crashes'?PILEUP.miles:SPREAD[a.kind]??NEAR.waze;
+    const near=r=>r.kind===a.kind&&apart(a,r)<=reach&&at(a)>=Date.parse(r.reportedAt)-MATCH_HOURS&&at(a)<=Date.parse(r.lastSeen)+MATCH_HOURS;
     const hit=reports.find(r=>r.members.includes(a.id))??reports.find(near);
-    if(hit){if(!hit.members.includes(a.id))hit.members.push(a.id);hit.lastSeen=seen;hit.rain24=rain([hit.lon,hit.lat]);continue;}
+    if(hit){if(!hit.members.includes(a.id))hit.members.push(a.id);hit.lastSeen=seen;hit.rain24=rain([hit.lon,hit.lat]);hit.slow=slow(hit);continue;}
+    // A mattress on a dry freeway or a lone crash is not storm news. Both still count under Waze reports or not at all.
+    if(a.kind==='Crashes'&&!(pileup(a)&&badWeather(a))||a.kind==='Object on road'&&!badWeather(a))continue;
     const city=cities.find(c=>c.rings.some(rings=>pointInRings(p,rings)))?.name??null;
-    reports.push({id:a.id,members:[a.id],kind:a.kind,street:a.street,town:a.city,city,lon:a.lon,lat:a.lat,reportedAt:a.reportedAt,lastSeen:seen,rain24:rain(p),known:null});
+    reports.push({id:a.id,members:[a.id],kind:a.kind,street:a.street,town:a.city,city,lon:a.lon,lat:a.lat,reportedAt:a.reportedAt,lastSeen:seen,rain24:rain(p),known:null,slow:slow(a)});
   }
   return reports;
 }
 
 /** @returns {Promise<object>} Validated snapshot. */
-export async function collectUnheard({county,waze,cities=[],rain,previous=null,fetchImpl=fetch,now=Date.now()}){
-  const at=new Date(now).toISOString(),rings=countyGeometry(county.geometry).rings,records={chp:null,nws:null,caltrans:null};
+export async function collectUnheard({county,waze,cities=[],rain,power=null,previous=null,fetchImpl=fetch,now=Date.now()}){
+  const at=new Date(now).toISOString(),rings=countyGeometry(county.geometry).rings,records={chp:null,nws:null,caltrans:null,power:null,chains:null};
   const get=async(url,label)=>(await bounded(await fetchImpl(url,{cache:'no-store',headers:{'User-Agent':'fresno-storm-watch'},signal:AbortSignal.timeout(TIMEOUT_MS)}),MAX_BYTES,label,`${label} response too large`)).toString('utf8');
   const read={
-    chp:async()=>fresnoLogs(await get(CHP_FEED,'CHP log')).map(l=>({type:l.type,category:chpCategory(l.type,l.details),point:l.point,at:chpTime(l.time)})),
+    chp:async()=>(await readChp(url=>get(url,'CHP log'),now)).map(l=>({type:l.type,category:chpCategory(l.type,l.details),point:l.point,at:chpTime(l.time)})),
     nws:async()=>{
       const list=JSON.parse(await get(LSR_LIST,'NWS storm report list'))['@graph'];
       if(!Array.isArray(list))throw new Error('NWS storm report list has no products');
@@ -100,16 +127,18 @@ export async function collectUnheard({county,waze,cities=[],rain,previous=null,f
       return (await Promise.all(recent.map(async p=>parseLsr(JSON.parse(await get('https://api.weather.gov/products/'+p.id,'NWS storm report')).productText)))).flat();
     },
     caltrans:async()=>parseClosures(await get(CLOSURES,'Caltrans closures')),
+    chains:async()=>parseChains(await get(CHAINS,'Caltrans chain controls')),
+    power:async()=>{const {checkedAt,outages}=powerOutages(power);checks.power={checkedAt,error:null};return outages;},
   };
   const checks={waze:{checkedAt:waze.checkedAt,error:waze.error}};
   await Promise.all(Object.keys(CHECKS).map(async key=>{
-    try{records[key]=await read[key]();checks[key]={checkedAt:at,error:null};}
+    try{records[key]=await read[key]();checks[key]??={checkedAt:at,error:null};}
     catch(error){checks[key]={checkedAt:previous?.checks?.[key]?.checkedAt??null,error:String(error?.message||'Not checked').slice(0,180)};}
   }));
   const reports=gather(previous?.reports??[],waze,{cities,rain},now).filter(r=>pointInRings([r.lon,r.lat],rings))
-    .map(({known,...r})=>({...r,known:known??matchReport({...r,known},records,now)}));
-  const {waze:first,chp,nws,caltrans}=checks;
-  return validateUnheard({schemaVersion:1,source:UNHEARD_SOURCE,note:UNHEARD_NOTE,generatedAt:at,checks:{waze:first,chp,nws,caltrans},reports},now);
+    .map(r=>({...r,known:r.known??matchReport(r,records,now),beside:r.lastSeen===waze.checkedAt?nearbyRecords(r,records):r.beside??[]}));
+  const {waze:first,chp,nws,caltrans,power:outages,chains}=checks;
+  return validateUnheard({schemaVersion:1,source:UNHEARD_SOURCE,note:UNHEARD_NOTE,generatedAt:at,checks:{waze:first,chp,nws,caltrans,power:outages,chains},reports},now);
 }
 
 const optional=async name=>{try{return await siteJson(name);}catch(error){if(error.code!=='ENOENT')throw error;return null;}};
@@ -121,12 +150,12 @@ export async function run({output=OUTPUT,fetchImpl=fetch,now=Date.now(),log=cons
   try{
     const found=await optional('waze-latest.json');
     if(!found){log(JSON.stringify({event:'unheard-collection',skipped:'no Waze reports published'}));return null;}
-    const waze=validateWazeSnapshot(found,now),[manifest,total,context]=await Promise.all(['mrms/latest.json','mrms/total-24h.json','command-context.json'].map(optional));
+    const waze=validateWazeSnapshot(found,now),[manifest,total,context,power]=await Promise.all(['mrms/latest.json','mrms/total-24h.json','command-context.json','power-latest.json'].map(optional));
     const previous=await loadPrevious(output,d=>validateUnheard(d,now),'Previous reports snapshot unavailable:',{url:PUBLISHED,future:'Published collection time is in the future.',warning:'Published prior reports snapshot unavailable; using local fallback:'});
-    const snapshot=await collectUnheard({county:await fresnoCounty(),waze,cities:cityOutlines(context),rain:rainReader(manifest,total,now),previous,fetchImpl,now});
+    const snapshot=await collectUnheard({county:await fresnoCounty(),waze,cities:cityOutlines(context),rain:rainReader(manifest,total,now),power,previous,fetchImpl,now});
     await writeAtomic(output,JSON.stringify(snapshot,null,2)+'\n');
     const by=key=>snapshot.reports.filter(r=>r.known?.by===key).length;
-    log(JSON.stringify({event:'unheard-collection',checks:snapshot.checks,reports:snapshot.reports.length,unmatched:snapshot.reports.filter(r=>!r.known).length,matched:{chp:by('chp'),nws:by('nws'),caltrans:by('caltrans')}}));
+    log(JSON.stringify({event:'unheard-collection',checks:snapshot.checks,reports:snapshot.reports.length,unmatched:snapshot.reports.filter(r=>!r.known).length,matched:{chp:by('chp'),nws:by('nws'),caltrans:by('caltrans'),power:by('power')},kinds:Object.fromEntries(KINDS.map(k=>[k,snapshot.reports.filter(r=>r.kind===k).length]))}));
     return snapshot;
   }catch(error){log(JSON.stringify({event:'unheard-collection',published:false,error:String(error?.message).slice(0,180)}));return null;}
 }

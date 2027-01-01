@@ -2,7 +2,7 @@
  * public incident layer. Writes site/data/calls-latest.json. Each source keeps its last good calls when its own check fails. */
 import {countyGeometry} from '../site/lib/model.js';
 import {pointInRings,validPoint} from '../site/lib/power-geometry.js';
-import {CALLS_SOURCE,CALLS_NOTE,CHP_FEED,CHP_CENTER,CHP_CENTER_ADDRESS,FIRE_LAYER,FIRE_TYPES,FIRE_WINDOW,chpCategory,callCounts,validateCallsSnapshot} from '../site/lib/calls-model.js';
+import {CALLS_SOURCE,CALLS_NOTE,CHP_FEED,CHP_BACKUP,CHP_CENTER,CHP_CENTER_ADDRESS,FIRE_LAYER,FIRE_TYPES,FIRE_WINDOW,chpCategory,callCounts,validateCallsSnapshot} from '../site/lib/calls-model.js';
 import {bounded,fresnoCounty,loadPrevious,writeAtomic} from './lib/snapshot-io.mjs';
 
 const OUTPUT=new URL('../site/data/calls-latest.json',import.meta.url);
@@ -45,6 +45,34 @@ export function fresnoLogs(xml){
   const logs=parseChp(xml);
   if(!logs.length)throw new Error('CHP sent no Fresno calls at all; not checked');
   return logs;
+}
+const plain=html=>html.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+/** QuickMap's copy of the CHP log, in the shape of parseChp(). A call number says which center took it. A copy with no time on it, or one over an
+ * hour old, is refused. @param {string} kml @returns {object[]} */
+export function parseChpBackup(kml,now=Date.now()){
+  if(!/<name>CHP Incidents<\/name>/.test(String(kml)))throw new Error('CHP copy is not the expected KML');
+  const blocks=kml.split('<Placemark>').slice(1),stamps=blocks.map(b=>{
+    const m=/Last updated:\s*<strong>(\d+)\/(\d+)\/(\d{4})<\/strong>\s*(\d+:\d\d)([ap])m/.exec(b);
+    return m?Date.parse(chpTime(`${Object.keys(MONTHS)[m[1]-1]} ${m[2]} ${m[3]} ${m[4]}${m[5].toUpperCase()}M`)??''):NaN;
+  }).filter(Number.isFinite);
+  if(!stamps.length||now-Math.max(...stamps)>3600_000)throw new Error('CHP copy is old');
+  return blocks.flatMap(b=>{
+    const id=/CHP Incident\s+(\d{6}FR\d+)/.exec(b)?.[1],p=/<coordinates>\s*([-\d.]+),([-\d.]+)/.exec(b),[when='',...details]=[...b.matchAll(/<p class="iw-text">([\s\S]*?)<\/p>/g)].map(m=>m[1]);
+    if(!id)return [];
+    const [time,...where]=when.split(/<br ?\/?>/);
+    return [{id,time:time.trim(),type:plain(/class="iw-title">([^<]*)</.exec(b)?.[1]??''),location:plain(where.join(' ')),area:'',point:p?[Number(p[1]),Number(p[2])]:null,details:details.map(plain)}];
+  });
+}
+/** Fresno's calls from CHP, or from QuickMap's copy when CHP's file fails or comes without them. When neither works, CHP's own error stands.
+ * @param {(url:string)=>Promise<string>} get @returns {Promise<object[]>} */
+export async function readChp(get,now=Date.now()){
+  try{return fresnoLogs(await get(CHP_FEED));}
+  catch(error){
+    let copy=[];
+    try{copy=parseChpBackup(await get(CHP_BACKUP),now);}catch{}
+    if(!copy.length)throw error;
+    return copy;
+  }
 }
 /** Allowlist, county polygon, then minimise: public log number, type, road location, rounded point. Free-text details never leave. */
 export function filterChp(logs,rings){
@@ -101,8 +129,7 @@ export async function collectCalls({county,previous=null,fetchImpl=fetch,now=Dat
   const sources={chp:state('chp'),fire:{...state('fire'),newest:previous?.sources?.fire?.newest||null,possiblyTruncated:previous?.sources?.fire?.possiblyTruncated||false}};
   let chp=prior('chp'),fire=prior('fire');
   try{
-    const r=await fetchImpl(CHP_FEED,{cache:'no-store',signal:AbortSignal.timeout(TIMEOUT_MS)});
-    const out=filterChp(fresnoLogs((await bounded(r,MAX_BYTES,'CHP log','CHP log too large')).toString('utf8')),rings);
+    const out=filterChp(await readChp(async url=>(await bounded(await fetchImpl(url,{cache:'no-store',signal:AbortSignal.timeout(TIMEOUT_MS)}),MAX_BYTES,'CHP log','CHP log too large')).toString('utf8'),now),rings);
     chp=out.calls;Object.assign(sources.chp,{checkedAt:at,counts:out.counts});
   }catch(error){sources.chp.error=String(error?.message||'CHP log unavailable').slice(0,180);}
   try{

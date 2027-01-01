@@ -9,6 +9,7 @@ anyone else is added. It is an extra copy, never a replacement for NWS or County
 | Our estimate rose | A scar's level for today or the next two days is higher than any already emailed for that day. |
 | Still running | Each morning after 7 AM Pacific while any scar needs watching, or our estimate is missing. |
 | Cannot check | NWS checks have failed for ten minutes, and again when they work. |
+| Driver reports | Waze reports that no public record shows, or near a scar or rising creek. Rules: [unheard-reports.md](unheard-reports.md#emails). |
 | Hello | Once, on the first run. |
 
 It checks every two minutes. The official part comes first; our estimate is labeled as ours.

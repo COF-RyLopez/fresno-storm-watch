@@ -48,7 +48,7 @@ export const FEEDS={
   'station-wind':{index:'station-wind-latest.json'},
   'city-posts':{index:'city-posts-latest.json'},
   // Live reports can be withdrawn by their publisher (or by WAZE_PUBLISH), so an old copy is never put back.
-  waze:null,calls:null,unheard:null,
+  waze:null,calls:null,unheard:null,'report-alerts':null,
   // Current for minutes only, or the app reads the publisher directly without them.
   'cloud-tops':null,'radar-volume':null,'prepared-rain':null,'weather-replay':null,'google-tiles':null,
 };

@@ -124,3 +124,16 @@ test('a CHP file without any Fresno calls is a failed check and keeps the last c
   assert.equal(next.sources.chp.checkedAt,first.sources.chp.checkedAt);
   assert.deepEqual(next.calls.filter(c=>c.source==='chp'),first.calls.filter(c=>c.source==='chp'));
 });
+
+test('when CHP sends no Fresno calls, the same calls are read from QuickMap, and an old or empty copy is refused',async()=>{
+  const {readChp,parseChpBackup}=await import('../scripts/collect-calls.mjs'),{CHP_BACKUP}=await import('../site/lib/calls-model.js'),at=Date.parse('2027-01-01T02:25:00Z');
+  const mark=(id,time='6:23pm')=>`<Placemark><description><![CDATA[CHP Incident ${id}
+    <h2 class="iw-title">FLOOD-Roadway Flooding</h2><p class="iw-text">Dec 31 2026  6:14PM <br> N Friant Rd / E Shaw Ave</p><p class="iw-text">Dec 31 2026  6:16PM [5] WATER ACROSS RD<br /></p>
+    Last updated: <strong>12/31/2026</strong> ${time}]]></description><Point><coordinates>-119.7,36.8,0</coordinates></Point></Placemark>`;
+  const copy=(...marks)=>`<kml><Document><name>CHP Incidents</name>${marks.join('')}</Document></kml>`,get=body=>async url=>url===CHP_BACKUP?body:'<State></State>';
+  const logs=await readChp(get(copy(mark('261231FR0001'),mark('261231SA0002'))),at);
+  assert.deepEqual(logs.map(l=>[l.id,l.type,l.location,l.point,l.time]),[['261231FR0001','FLOOD-Roadway Flooding','N Friant Rd / E Shaw Ave',[-119.7,36.8],'Dec 31 2026  6:14PM']]);
+  assert.match(logs[0].details[0],/WATER ACROSS RD/);
+  assert.throws(()=>parseChpBackup(copy(mark('261231FR0001','1:23pm')),at),/old/);
+  for(const bad of [copy(mark('261231SA0002')),copy(),'<html>'])await assert.rejects(readChp(get(bad),at),/no Fresno calls/);
+});
