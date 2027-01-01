@@ -1,5 +1,6 @@
 import type { ModuleLoader, Modules } from "./module-contracts.ts";
 import type { Op } from "../../site/lib/public-map.js";
+import { exportReviewed } from "./reviewed-export.ts";
 
 type Lib = Modules["public-map"];
 type Facts = ReturnType<Lib["publicMapFacts"]>;
@@ -66,15 +67,18 @@ export function createPublicMap({ moduleAt, host, root, notify, live }: { module
     }
   }
 
-  let kit: Awaited<ReturnType<typeof load>>, facts: Facts, rain: Awaited<ReturnType<Lib["loadRain"]>> | null = null, key = "", sheet: ReturnType<Lib["publicMapSheet"]>;
+  let kit: Awaited<ReturnType<typeof load>>, facts: Facts, rain: Awaited<ReturnType<Lib["loadRain"]>> | null = null, key = "", sheet: ReturnType<Lib["publicMapSheet"]>, reviewed: Reviewed;
   const signed = { prepared: "", approved: "", incident: "" };
   let typed: { headline?: string; advice?: string; cards: Record<string, string> } = { cards: {} };
   const words = () => ({ headline: typed.headline ?? facts.headline, cards: facts.cards.map(c => ({ name: c.name, text: typed.cards[c.name] ?? c.text })), advice: (typed.advice ?? facts.advice.join("\n")).split("\n"), ...signed });
+  /** Everything a file depends on, as it is this moment: the alerts, the words, the names, the approval and the paper. */
+  const current = () => { const now = live(); return JSON.stringify([opening, dialog.open, now.alertsMissing, kit.lib.alertsKey(now.concerns), rain?.issued ?? null, words(), cleared.checked, paper[0]]); };
   const stale = () => { const now = live(); return now.alertsMissing !== facts.alertsMissing || kit.lib.alertsKey(now.concerns) !== key; };
   async function draw() {
     const mine = opening, { publicMapSheet } = kit.lib;
-    cleared.disabled = facts.alertsMissing || !signed.prepared.trim() || !signed.approved.trim(); if (cleared.disabled) cleared.checked = false;
+    cleared.disabled = facts.alertsMissing || !signed.prepared.trim() || !signed.approved.trim() || stale(); if (cleared.disabled) cleared.checked = false;
     sheet = publicMapSheet({ facts, words: words(), rain, base: kit.base, draft: !cleared.checked, measure, clean });
+    reviewed = { state: current(), ops: sheet.ops, paper, approved: cleared.checked, day: new Date(facts.now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }), size: [kit.lib.WIDTH, kit.lib.HEIGHT] };
     const want = new Set(sheet.ops.flatMap(o => o.type === "image" && !pictures.has(o.name) ? [o.name] : []));
     await Promise.all([...want].map(async name => pictures.set(name, await createImageBitmap(new Blob([await file(name + ".png")], { type: "image/png" })))));
     if (mine !== opening) return;
@@ -111,27 +115,37 @@ export function createPublicMap({ moduleAt, host, root, notify, live }: { module
     rain = got; rainReady = true; state.textContent = ""; await draw();
   }
   again.addEventListener("click", () => void refresh().catch(failed));
-  const name = () => `fresno-county-public-map-${new Date(facts.now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })}-${paper[0]}${cleared.checked ? "" : "-draft"}`;
-  async function output(button: Calcite, doing: string, act: () => Promise<string>) {
+  type Reviewed = { state: string; ops: Op[]; paper: (typeof PAPERS)[number]; approved: boolean; day: string; size: [number, number] };
+  type Made = { blob: Blob; name: string; done: string };
+  const fileName = (r: Readonly<Reviewed>, kind: string) => `fresno-county-public-map-${r.day}-${kind}${r.approved ? "" : "-draft"}`;
+  async function output(button: Calcite, doing: string, make: (reviewed: Readonly<Reviewed>) => Promise<Made>) {
+    if (busy) return;
     // A change typed a moment ago must be in the file, and an alert that just changed must stop it.
     clearTimeout(timer);
     try { await draw(); } catch { failed(); return; }
-    if (pdf.disabled) return;
+    if (pdf.disabled || busy) return;
     busy = button.loading = true; pdf.disabled = save.disabled = true; state.textContent = doing;
-    try { state.textContent = await act(); } catch { state.textContent = "The file could not be made. Try again."; }
-    busy = button.loading = false; void draw().catch(failed);
+    let done = "", kept = true;
+    try {
+      kept = await exportReviewed({ snapshot: reviewed, state: current, make, save: (file: Made) => {
+        const a = document.createElement("a"), url = URL.createObjectURL(file.blob); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        done = file.done;
+      } });
+    } catch { done = "The file could not be made. Try again."; }
+    busy = button.loading = false;
+    if (!kept) { cleared.checked = false; done = "Something changed while the file was being made, so it was not saved. Review the map and approve it again."; }
+    state.textContent = done; void draw().catch(failed);
   }
-  pdf.addEventListener("click", () => void output(pdf, "Making the PDF…", async () => {
-    const [{ publicMapPdf }, { savePdf }] = await Promise.all([import("./public-map-pdf"), import("./city-pdf")]);
+  pdf.addEventListener("click", () => void output(pdf, "Making the PDF…", async r => {
+    const { publicMapPdf } = await import("./public-map-pdf");
     const fonts = Object.fromEntries(await Promise.all(Object.keys(WEIGHTS).map(async w => [w, await file(`sans-${w}.ttf`)] as const)));
-    savePdf(await publicMapPdf({ ops: sheet.ops, paper: paper[2], title: "Fresno County public information map", fonts, images: n => file(n + ".png") }), name() + ".pdf");
-    return `Saved. Print it at actual size on ${paper[1]} paper, wide side across.`;
+    const bytes = await publicMapPdf({ ops: r.ops, paper: r.paper[2], title: "Fresno County public information map", fonts, images: n => file(n + ".png") });
+    return { blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }), name: fileName(r, r.paper[0]) + ".pdf", done: `Saved. Print it at actual size on ${r.paper[1]} paper, wide side across.` };
   }));
-  save.addEventListener("click", () => void output(save, "Saving the picture…", async () => {
-    const canvas = document.createElement("canvas"); paint(canvas, sheet.ops, 2400, [kit.lib.WIDTH, kit.lib.HEIGHT]);
+  save.addEventListener("click", () => void output(save, "Saving the picture…", async r => {
+    const canvas = document.createElement("canvas"); paint(canvas, r.ops, 2400, r.size);
     const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/png")); if (!blob) throw Error("no picture");
-    const a = document.createElement("a"), url = URL.createObjectURL(blob); a.href = url; a.download = name().replace(paper[0], "picture") + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return "Saved.";
+    return { blob, name: fileName(r, "picture") + ".png", done: "Saved." };
   }));
   dialog.addEventListener("calciteDialogClose", () => { opening++; });
   let clean = (text: string) => text;

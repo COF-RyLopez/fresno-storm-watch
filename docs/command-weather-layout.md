@@ -184,7 +184,8 @@ Ryan shared an NWS Hanford storm briefing that County OES passes on: "these are 
 - **Table:** 12 Fresno County places by six-hour block, for rain, snow, gusts, thunder and snow level. Values are the NWS Hanford grid cell at each place (`api.weather.gov/gridpoints`). Blocks are the forecast's own (00, 06, 12, 18 UTC). A missing value is a dash and withholds the total; it is never zero.
 - **Gusts** are the strongest in the block. NWS briefing tables show the block average, so the two will differ.
 - **Snow level** is the expected level. The last column counts only blocks with precipitation in the forecast.
-- **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC/CPC hazard areas for days 3 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
+- **Below the table:** Winter Storm Severity Index and WPC chance of 4 inches of snow (days 1 to 3, highest category touching the county), WPC hazard areas for days 3 to 7, CPC's for days 8 to 14, and the CPC 6 to 10 and 8 to 14 day outlooks at Fresno. Each group fails on its own. "No area marked" means exactly that, not "no risk".
+- **Days 8 to 14** (`site/lib/week-two.js`) are read from CPC's own files, also shown in Key messages. NOAA's map service has the same outlook, but on 2026-12-31 its copy was two days old and missed the flooding area over the county, and it leaves out the risk level. Each line is the highest level touching the county and which of the 12 places it covers. CPC posts Monday to Friday, so a file is good for 5 days, and its posting time is shown. A file that is missing, older or changed is listed as not checked.
 - **Not covered:** best and worst case snow levels, chance of 47 mph gusts, and the briefing's 2 and 6 inch snow chances (WPC publishes 4, 8 and 12).
 
 ## Storm on the opening screen (2026-12-27)

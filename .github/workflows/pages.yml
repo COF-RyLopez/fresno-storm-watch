@@ -99,6 +99,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:wind -- --published
+      - name: Collect wind measured at Fresno County weather stations (NWS observations)
+        id: station-wind
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run collect:station-wind -- --published
       - name: Collect county Waze partner reports (skips without the secret; publishes only when WAZE_PUBLISH is 'true')
         id: waze
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

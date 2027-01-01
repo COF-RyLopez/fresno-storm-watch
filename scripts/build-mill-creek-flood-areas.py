@@ -64,7 +64,7 @@ def main(depths, buildings):
         inside = sum(shapely.intersection(h, area).area >= h.area / 2 for h in houses)
         sizes.append({"cfs": cfs, "acres": round(area.area / SQ_M_PER_ACRE), "buildings": int(inside)})
         print(sizes[-1])
-    document = {"schemaVersion": 1, "modeled": "2026-12-26", "ground": "summer 2022", "sizes": sizes, "features": features}
+    document = {"schemaVersion": 1, "modeled": "2026-12-27", "ground": "summer 2022", "sizes": sizes, "features": features}
     OUTPUT.write_text(json.dumps(document, separators=(",", ":")) + "\n")
     print(OUTPUT.stat().st_size, "bytes,", len(features), "shapes")
 

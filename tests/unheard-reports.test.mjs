@@ -85,6 +85,8 @@ test('a report that leaves Waze is kept as earlier, then dropped', async () => {
   const {current,earlier}=unheardReports(next,at);
   assert.equal(current.length,0);assert.equal(earlier.length,1);
   assert.equal(unheardConcerns(next,at)[0].report.rows.find(r=>r.label==='Still on Waze').value.slice(0,3),'No,');
+  const [f]=unheardConcerns(next,at)[0].features;
+  assert.equal(f.properties.left,true);assert.match(f.properties.hoverText,/No longer on Waze/);
   assert.equal(gather(first.reports,{checkedAt:iso(now+25*3600_000),error:null,alerts:[]},{},now+25*3600_000).length,0);
 });
 

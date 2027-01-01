@@ -43,6 +43,14 @@ export function changeWords(change: CardChange): HTMLElement[] {
   return out;
 }
 
+/** The color NWS gives this alert on weather.gov, for matching. The name beside it says what it is, so it is hidden from screen readers. */
+export function alertSwatch(color: string | null) {
+  if (!color) return null;
+  const mark = el("i", undefined, "nws-swatch");
+  mark.style.backgroundColor = color; mark.title = "The color for this alert on weather.gov"; mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
 /** One alert at a time: the way back, the way on, and one short card. docs/command-weather-layout.md */
 export function createFocusView({ host, back, next, more, say, forecast, call, resized }: FocusViewOptions) {
   let shown: FocusState | null = null, signature = "", calling = false;
@@ -55,7 +63,9 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
     const hadFocus = card.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.act : undefined;
     card.dataset.tone = c.tone;
     const who = el("p", undefined, "focus-who"), title = el("h2", c.headline);
-    who.append(el("strong", c.name), el("span", c.source));
+    const name = el("strong", c.name), mark = alertSwatch(c.swatch);
+    if (mark) name.prepend(mark);
+    who.append(name, el("span", c.source));
     title.tabIndex = -1;
     const out: Node[] = [who, title];
     if (c.gap) out.push(el("p", c.gap, "focus-gap"));

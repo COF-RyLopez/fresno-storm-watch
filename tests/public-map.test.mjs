@@ -5,6 +5,7 @@ import clipping from 'polygon-clipping';
 import {PDFDocument} from 'pdf-lib';
 import {publicMapFacts,publicMapSheet,readRain,alertsKey,project,clipRing,SYMBOLS} from '../site/lib/public-map.js';
 import {publicMapPdf} from '../command/src/public-map-pdf.ts';
+import {exportReviewed} from '../command/src/reviewed-export.ts';
 
 const site=new URL('../site/',import.meta.url),json=async name=>JSON.parse(await readFile(new URL('data/'+name,site)));
 const [base,{scars},{zones}]=await Promise.all([json('print-map.json'),json('burn-scars.json'),json('nws-zones.json')]);
@@ -77,4 +78,15 @@ test('every symbol is in the folder, and the PDF is one page at each paper size'
   const pdf=await PDFDocument.load(await publicMapPdf({ops,paper,title:'Map',fonts,images:name=>asset(name+'.png')}));
   assert.equal(pdf.getPageCount(),1);assert.deepEqual(pdf.getPage(0).getSize(),{width:paper[0]*72,height:paper[1]*72});
  }
+});
+test('a file is saved only when nothing changed while it was made, and from the locked copy',async()=>{
+ const run=async during=>{
+  const live={alerts:'blizzard',words:'Storm',approved:true,paper:'48x36'},state=()=>JSON.stringify(live),snapshot={state:state(),paper:live.paper},saved=[];
+  const kept=await exportReviewed({snapshot,state,save:file=>saved.push(file),make:async locked=>{await null;during(live,snapshot);await null;return locked.paper;}});
+  return {kept,saved};
+ };
+ assert.deepEqual(await run(()=>{}),{kept:true,saved:['48x36']});
+ for(const change of [l=>{l.alerts='flood';},l=>{l.words='Other';},l=>{l.approved=false;},l=>{l.paper='letter';}])assert.deepEqual(await run(change),{kept:false,saved:[]});
+ assert.deepEqual(await run((_,snapshot)=>{snapshot.paper='letter';}),{kept:true,saved:['48x36']});
+ let made=0;assert.equal(await exportReviewed({snapshot:{state:'old'},state:()=>'new',make:async()=>{made++;},save:()=>{}}),false);assert.equal(made,0);
 });

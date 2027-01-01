@@ -2,7 +2,7 @@ import type { Modules, ModuleLoader } from "./module-contracts.ts";
 
 type FunctionExports<T> = {[K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never}[keyof T];
 const exportsByModule = {
-  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance", "amountsLine"],
+  "alert-list": ["groupAlerts", "rankAlerts", "alertStage", "alertWhen", "alertWhere", "alertGlance", "amountsLine", "nwsAlertColor"],
   "auth": ["setupAuth"],
   "report-icon": ["reportIcon"],
   "say-it": ["sayIt", "areaFacts", "alertFacts", "alertAsk", "withPeople", "countyFacts", "heaviestRain"],
@@ -40,6 +40,7 @@ const exportsByModule = {
   "mill-creek-flood-areas": ["loadMillCreekFloodAreas", "millCreekPicture", "millCreekNotes"],
   "satellite-water": ["loadSatelliteWater", "loadSatelliteReplay", "loadSatelliteReplayDay", "satelliteWaterCaption", "satelliteWaterNotes"],
   "sdk": ["loadCoreSdk"],
+  "station-wind": ["loadStationWind", "stationFeatures", "windSummary", "loadMeasuredLine"],
   "soil-saturation": ["loadSoil", "loadSoilImage", "soilPoints", "soilFlagPoints", "soilTrends", "soilAnswer", "soilFlagSummary", "soakingAhead"],
   "storm-ahead": ["stormAhead", "loadFloodOutlook", "floodLine", "floodPeak", "floodNotable", "loadKeyMessages"],
   "storm-peak": ["stormPeak", "peakKinds"],
@@ -47,6 +48,7 @@ const exportsByModule = {
   "weather-readout": ["rainReader","gustReader","snowReader","keyReader","radarReader","cloudReader"],
   "weather-answers": ["loadRainAnswer", "loadGustAnswer", "loadRadarAnswer", "readCountyEcho", "echoNote", "snowAnswer", "loadPlaces", "gustPlaces", "rainPlaces", "rainPixels", "unavailable"],
   "week-ahead": ["loadWeek", "loadOutlooks", "weekTable", "weekDays", "blockHour", "weekTime", "shade"],
+  "week-two": ["loadWeekTwo", "weekTwoLines"],
   "who-affected": ["loadHomes", "affectedScope", "homesIn", "affected", "countyPower"],
   "watch-regional-radar-ui": ["installRegionalRadar"],
   "watch-forecast-cloud-ui": ["installForecastClouds"],

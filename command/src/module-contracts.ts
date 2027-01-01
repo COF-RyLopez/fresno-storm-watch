@@ -65,6 +65,7 @@ export interface Modules {
   "say-it": typeof import("../../site/lib/say-it.js");
   "command-assets": typeof import("../../site/lib/command-assets.js");
   "command-data": typeof import("../../site/lib/command-data.js");
+  "station-wind": typeof import("../../site/lib/station-wind.js");
   "command-gust": typeof import("../../site/lib/command-gust.js");
   "command-model": typeof import("../../site/lib/command-model.js");
   "command-rain": typeof import("../../site/lib/command-rain.js");
@@ -103,6 +104,7 @@ export interface Modules {
   "storm-peak": typeof import("../../site/lib/storm-peak.js");
   "weather-answers": typeof import("../../site/lib/weather-answers.js");
   "week-ahead": typeof import("../../site/lib/week-ahead.js");
+  "week-two": typeof import("../../site/lib/week-two.js");
   "weather-readout": typeof import("../../site/lib/weather-readout.js");
   "weather-field": typeof import("../../site/lib/weather-field.js");
   "who-affected": typeof import("../../site/lib/who-affected.js");

@@ -11,6 +11,7 @@ import { COUNTY_BOUNDS, createFrame } from './county3d/frame.js';
 import { IMAGERY, USGS_IMAGERY } from './county3d/terrain.js';
 import { createBuildings } from './county3d/buildings.js';
 import { createPowerGlow } from './county3d/power-glow.js';
+import { createCloudShade } from './county3d/cloud-shade.js';
 import { createForecastClouds } from './county3d/forecast-clouds.js';
 import { createGround, extractSources, overtureSources } from './county3d/ground.js';
 import { CONFIG } from '../config.js';
@@ -159,7 +160,8 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
       if (rings(f.geometry).length) { ctx.globalAlpha = 0.85; polygon(f.geometry, null, '#ffce91', 5); ctx.globalAlpha = 1; }
     }
   }
-  const drape = createDrape({ frame, paint, wide: [-180, 15, -85, 60] });
+  const shade = createCloudShade(); // forecast clouds' shadows on the ground
+  const drape = createDrape({ frame, paint, wide: [-180, 15, -85, 60], shade });
 
   let selectedName = '', selectedKind = '';
   const mode = groundMode(), dataRoot = CONFIG.county3dBaseUrl || new URL('../data/county3d/', import.meta.url);
@@ -174,9 +176,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     terrain: ground ? { decorate: drape.decorate, detail: 0.9, ground }
       : { decorate: drape.decorate, detail: 0.9, imagery: USGS_IMAGERY, imageryMaxZoom: 16, imageryFallback: IMAGERY } });
   const { scene, camera, controls, renderer } = county;
-  const clock = setInterval(() => county.setTime(new Date()), 60_000); // the sun follows real time
+  let shownHour = null; // the forecast cloud hour on the map, ms
+  const clock = setInterval(() => { if (shownHour === null) county.setTime(new Date()); }, 60_000); // the sun follows real time, or the forecast hour shown
   // County buildings (reference context, shown within about 14 km): the R2 bucket when configured, else locally built tiles.
-  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', dataRoot) });
+  const buildings = createBuildings({ county, baseUrl: new URL('buildings/', dataRoot), shade });
 
   // ---------- screen-sized markers ----------
   const markers = new THREE.Group(); markers.renderOrder = 10; scene.add(markers);
@@ -291,10 +294,10 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     for (const f of gustPts) for (const [lon, lat] of points(f.geometry)) {
       const p = f.properties;
       if (p?.bubble) {
-        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
-        bubbles.push(marker(t, lon, lat, { px: BUBBLE_PX, anchor: [0.5, 0], record: p, order: 4 })); continue;
+        const t = texture(`bubble:${p.color}:${p.unit}:${p.label}:${p.place ?? ''}:${p.size ?? ''}`, c => { const img = weatherBubble(p); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); });
+        bubbles.push(marker(t, lon, lat, { px: p.station ? t.image.height / 2 : BUBBLE_PX, anchor: [0.5, p.station ? 0.5 : 0], record: p, order: 4 })); continue;
       }
-      marker(dot(f.properties?.color || '#9fd2ff', 8, '#eef8ff'), lon, lat, { px: 20, record: f.properties, order: 2 });
+      marker(dot(p?.color || '#9fd2ff', p?.dot ?? 8, p?.rim ?? '#eef8ff'), lon, lat, { px: (p?.dot ?? 8) * 2 + 4, record: f.properties, order: 2 });
       if (f.properties?.label) marker(label(f.properties.label, '#eef8ff', 13), lon, lat, { px: 22, anchor: [0.5, -0.3], order: 2 });
     }
   }
@@ -323,9 +326,9 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     const W = host.clientWidth || 1, H = host.clientHeight || 1, kept = [];
     for (const m of far ? shown : [...shown].sort((a, b) => (b.record?.value ?? 0) - (a.record?.value ?? 0))) {
       screen.copy(m.sprite.position).project(camera);
-      const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect;
-      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < (far ? 16 : 42));
-      if (m.sprite.visible) kept.push({ x, y, w });
+      const x = (screen.x + 1) * W / 2, y = (1 - screen.y) * H / 2, w = m.px * m.aspect, h = far ? 16 : m.record?.station ? m.px : 42;
+      m.sprite.visible = !kept.some(k => Math.abs(k.x - x) < (k.w + w) / 2 - 4 && Math.abs(k.y - y) < (k.h + h) / 2);
+      if (m.sprite.visible) kept.push({ x, y, w, h });
     }
   });
 
@@ -487,12 +490,15 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   host.append(credit);
 
   // ---------- weather rasters: Mercator PNG + four corners, drawn into the drape ----------
+  const rasterTurn = new Map(); // a picture still decoding when its layer was cleared or replaced must not appear afterwards
   async function setRaster(id, image, opacity, nearest = false) {
     if (destroyed) return false;
+    const turn = (rasterTurn.get(id) ?? 0) + 1;
+    rasterTurn.set(id, turn);
     if (!image?.blob) { rasters.get(id)?.bitmap.close?.(); rasters.delete(id); drape.invalidate(); return true; }
     try {
       const bitmap = await createImageBitmap(image.blob);
-      if (destroyed) { bitmap.close(); return false; }
+      if (destroyed || rasterTurn.get(id) !== turn) { bitmap.close(); return false; }
       rasters.get(id)?.bitmap.close?.();
       rasters.set(id, { bitmap, coordinates: image.coordinates, opacity, nearest });
       drape.invalidate();
@@ -508,7 +514,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   county.onFrame(() => {
     const d = camera.position.distanceTo(controls.target) / k;
     drape.showWide(rasters.size > 0 || d > 400_000);
-    if (backdropAsked || rasters.size === 0 && d < 300_000) return;
+    if (backdropAsked || rasters.size === 0 && shownHour === null && d < 300_000) return;
     backdropAsked = true;
     createBackdrop({ frame, decorate: drape.decorate, url: new URL('../data/wide-backdrop.json', import.meta.url) }).then(made => {
       if (destroyed) { made.dispose(); return; }
@@ -773,7 +779,7 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
   }
 
 
-  const forecastCloudLayer = createForecastClouds({ county, frame, reduced });
+  const forecastCloudLayer = createForecastClouds({ county, frame, reduced, shade });
 
   const noop = () => {};
   const api = {
@@ -834,16 +840,25 @@ export async function createWatchTerrain({ container, onSelect, onError, onCamer
     cloud(image) { setRaster('goes', image, 0.55); },
     cloudTops, radarVolume,
     /** HRRR forecast cloud, rain and snow for one hour. Same signature as the MapLibre adapter (minDbz is unused). */
-    forecastClouds(volume, _minDbz, onFailure, options) { if (!destroyed) forecastCloudLayer.set(volume, onFailure, options); },
+    cloudsAround: true, // draws the coarser clouds around the county too
+    /** Get a cloud hour ready before it is shown; resolves when done. */
+    prepareClouds(volume) { return destroyed ? Promise.resolve() : forecastCloudLayer.prepare(volume); },
+    forecastClouds(volume, _minDbz, onFailure, options) {
+      if (destroyed) return;
+      const hour = Number.isFinite(volume?.valid) ? volume.valid : null;
+      if (hour !== shownHour) { shownHour = hour; county.setTime(hour === null ? new Date() : new Date(hour)); } // sunlight for the hour shown
+      forecastCloudLayer.set(volume, () => { shownHour = null; county.setTime(new Date()); onFailure?.(); }, options);
+    },
     /** HRRR 10 m wind for the shown cloud forecast hour, as trails (the gust forecast's wind is kept underneath). */
     forecastWind(field) { if (!destroyed) setWind(field, 'forecast'); },
+    windFlow(field) { if (!destroyed) setWind(field, 'gust'); },
     // Raw KHNX sample points are not ported: the reflectivity volume above shows the same scan. Nothing calls this in Command.
     radar: noop,
     destroy() {
       if (destroyed) return; destroyed = true;
       clearInterval(clock); clearTimeout(cameraTimer); preview.destroy(); credit.remove(); drape.dispose(); backdrop?.dispose(); buildings.dispose(); powerGlow.dispose();
       for (const r of rasters.values()) r.bitmap.close?.();
-      cloudTops(null); radarVolume(null); forecastCloudLayer.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
+      cloudTops(null); radarVolume(null); forecastCloudLayer.dispose(); shade.dispose(); setWind(null); setWind(null, 'forecast'); windGeom.dispose(); windLines.material.dispose(); windNote.remove();
       for (const t of textures.values()) t.dispose();
       county.destroy(); ground?.dispose();
       delete host.county3dMap;

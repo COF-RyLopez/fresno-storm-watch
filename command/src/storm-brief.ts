@@ -19,14 +19,15 @@ export function createStormBrief({ moduleAt, county, host, changed, say, print }
   const dialog = document.createElement("calcite-dialog") as HTMLElement & { open: boolean };
   dialog.id = "storm-brief"; dialog.setAttribute("modal", ""); dialog.setAttribute("heading", "Forecaster's key messages"); dialog.setAttribute("heading-level", "2");
   dialog.setAttribute("description", "NWS Hanford, in its own words. Covers its whole forecast area, not only Fresno County.");
-  const words = make("section", "", "storm-words"), worst = make("section", "", "storm-words"), flood = make("section", "", "storm-words");
+  const words = make("section", "", "storm-words"), worst = make("section", "", "storm-words"), flood = make("section", "", "storm-words"), later = make("section", "", "storm-words");
   worst.hidden = true;
   // On a phone the headline has room for one button, so the county version and the printed map are offered here.
   const tell = document.createElement("calcite-button"); tell.textContent = "Say it"; tell.slot = "footer-end";
   tell.addEventListener("click", () => { dialog.open = false; say(); });
   const map = document.createElement("calcite-button"); map.textContent = "Print map"; map.slot = "footer-end"; map.setAttribute("appearance", "outline");
   map.addEventListener("click", () => { dialog.open = false; print(); });
-  dialog.append(map, tell, words, worst, flood); host.append(dialog);
+  later.hidden = true;
+  dialog.append(map, tell, words, worst, flood, later); host.append(dialog);
 
   let wholeAt = 0, lib: Source | null = null, outlook: Awaited<ReturnType<Source["loadFloodOutlook"]>> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,11 +63,22 @@ export function createStormBrief({ moduleAt, county, host, changed, say, print }
       words.replaceChildren(make("p", `Issued ${when(issued!)}.${newest > issued! ? ` A newer discussion, ${when(newest)}, has no key messages.` : ""}`, "week-note"), list, more);
     } catch { words.replaceChildren(make("p", "The key messages could not be loaded."), more); }
   }
+  /** What could come after this storm: CPC's risk areas for days 8 to 14. */
+  async function drawLater() {
+    try {
+      const two = await moduleAt("week-two"), outlook = await two.loadWeekTwo(AbortSignal.timeout(60000), county).catch(() => null), list = make("ul");
+      list.append(...two.weekTwoLines(outlook).map(line => make("li", line)));
+      later.replaceChildren(make("h3", "Next: days 8 to 14"), list,
+        make("p", `Highest risk level that touches the county. An early signal, not a warning.${outlook?.posted ? ` Posted ${when(outlook.posted)}.` : ""}`, "week-note"),
+        link("CPC Hazards Outlook", two.WEEK_TWO_PAGE));
+      later.hidden = false;
+    } catch { /* The page itself could not load the reader; the rest of the dialog stands. */ }
+  }
   return {
     refresh,
     get outlook() { return outlook; },
     /** The sentence behind the headline's place and hours. */
     peak(detail: string) { worst.hidden = !detail; worst.replaceChildren(make("h3", "Where and when it is heaviest"), make("p", detail)); },
-    open() { dialog.open = true; void drawWords(); },
+    open() { dialog.open = true; void drawWords(); void drawLater(); },
   };
 }

@@ -72,3 +72,9 @@ test('nothing is written when the published set is incomplete, altered, unsafe o
     assert.match(String(from),reason);assert.deepEqual(names,[]);
   }
 });
+
+test('forecast clouds are put back with both the county copy and the coarser one around it',async()=>{
+  const index={frames:[{file:'a.gz',sha256:sha('near'),wide:{file:'a-wide.gz',sha256:sha('far')}},{file:'b.gz',sha256:sha('old')}]};
+  const files={'hrrr-clouds/latest.json':JSON.stringify(index),'hrrr-clouds/a.gz':'near','hrrr-clouds/a-wide.gz':'far','hrrr-clouds/b.gz':'old'};
+  assert.deepEqual((await run('hrrr-clouds',files)).names,['a-wide.gz','a.gz','b.gz','latest.json']);
+});
