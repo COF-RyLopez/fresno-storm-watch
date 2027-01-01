@@ -115,9 +115,11 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
     announce() { card.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }); },
     /** The room the card leaves for the map. */
     room() {
-      const box = host.getBoundingClientRect(), own = card.getBoundingClientRect();
+      // The map, and the top of what covers its foot: on a phone the two buttons sit on the card.
+      const box = (host.parentElement ?? host).getBoundingClientRect(), own = card.getBoundingClientRect(), bar = top.getBoundingClientRect();
+      const edge = bar.top > box.top + box.height * .2 ? Math.min(own.top, bar.top) : own.top;
       if (host.hidden || !own.height) return { top: 60, bottom: 50, left: 50, right: 50 };
-      return own.width > box.width * .7 ? { top: 70, bottom: box.bottom - own.top + 22, left: 26, right: 26 } : { top: 84, bottom: 50, left: own.right - box.left + 36, right: 60 };
+      return own.width > box.width * .7 ? { top: 70, bottom: box.bottom - edge + 22, left: 26, right: 26 } : { top: 84, bottom: 50, left: own.right - box.left + 36, right: 60 };
     },
   };
 }

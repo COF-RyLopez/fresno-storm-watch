@@ -3,7 +3,9 @@ import type { WeatherMode } from "./weather-controller.ts";
 
 /** The map's weather layers, one word each. Each also carries the answer to its question (screen readers and the tooltip read
  *  it): one tap shows the layer at the moment the answer is about. Wording and freshness rules live in site/lib/weather-answers.js. */
-export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string; extra?: string }
+export interface Answer { state: "expected" | "none" | "gap"; headline: string; detail: string; at: number | null; place?: string; extra?: string;
+  /** When `extra` names the heaviest hours, their start. */
+  peakAt?: number }
 /** The storm in the official alerts: the cards then cover all of it, and the wind card names its wind alert. */
 export interface StormSpan { end: number | null; wind: string | null }
 const STORM_CARDS = new Set(["rain", "wind", "snow"]);
@@ -26,6 +28,12 @@ export const LAYER_VIEWS: Readonly<Record<string, readonly [WeatherMode, string]
 export const cardFor = (mode: WeatherMode) => CARDS.find(c => c.mode === mode || LAYER_VIEWS[c.id]?.some(([view]) => view === mode));
 /** Refresh with the forecasts' own publishing rhythm; the answer text carries its own age when a check is late. */
 const REFRESH = 15 * 60000;
+/** An upright phone shows these first; the rest wait behind More unless one of them is on the map. */
+const PHONE_FIRST = ["rain", "snow", "wind", "radar", "creeks"];
+/** The open layer's answer in two short lines: the amount, then when or the caution. */
+export function answerLines({ headline, detail, extra }: Answer, id = "") {
+  return (id === "rain" || id === "snow") && extra ? [detail, extra] : extra ? [`${headline}. ${detail}`, extra] : [headline, detail];
+}
 /** What a tap does. An expected time opens there; rain then plays on, wind and snow hold on the moment they answered with.
  *  "None expected" opens the overview without playing through empty frames. */
 export function openOptions(card: Card, answer?: Answer) {
@@ -37,8 +45,10 @@ export function openOptions(card: Card, answer?: Answer) {
   return {};
 }
 
-export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, openWeek, county, schedule = setTimeout }: {
+export function createWeatherAnswers({ moduleAt, host, layerViews, line, open, close, openWeek, county, schedule = setTimeout }: {
   county?: Promise<any>; moduleAt: ModuleLoader; host: HTMLElement; layerViews: HTMLElement;
+  /** On an upright phone, the open layer's answer in words; a tap goes to the time it is about. */
+  line?: HTMLButtonElement;
   open(mode: WeatherMode, options: { at?: number; autoplay?: boolean }): void; close(): void; openWeek?(): void; schedule?: typeof setTimeout;
 }) {
   const request = new AbortController(), answers = new Map<string, Answer>();
@@ -66,7 +76,37 @@ export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, 
   weekIcon.className = "answer-icon"; weekIcon.dataset.icon = "week"; weekIcon.setAttribute("aria-hidden", "true");
   week.append(weekIcon, text("b", "7-day table", "answer-name"), text("strong", "Week ahead", "answer-headline"), text("small", "Rain, snow, wind, thunder", "answer-detail"));
   week.onclick = () => openWeek?.();
-  host.replaceChildren(...cards.map(c => c.node), ...(openWeek ? [week] : []));
+  const more = document.createElement("button") as HTMLButtonElement;
+  more.type = "button"; more.className = "answer-card"; more.dataset.answer = "more"; more.append(text("b", "More", "answer-name"));
+  more.onclick = () => { 
+    unfolded = true; arrange();
+    const first = cards.find(c => !PHONE_FIRST.includes(c.card.id))?.node;
+    first?.focus({ preventScroll: true });
+    if (first) host.scrollTo?.({ left: first.offsetLeft - 80 });
+  };
+  let phone = false, unfolded = false;
+  const behind = (id: string) => phone && !unfolded && !PHONE_FIRST.includes(id) && cardFor(mode)?.id !== id;
+  function arrange() {
+    const rank = (id: string) => PHONE_FIRST.includes(id) ? PHONE_FIRST.indexOf(id) : 9;
+    const order = phone ? [...cards].sort((a, b) => rank(a.card.id) - rank(b.card.id)) : cards;
+    for (const c of cards) c.node.hidden = behind(c.card.id);
+    more.hidden = !phone || !cards.some(c => c.node.hidden);
+    host.replaceChildren(...order.map(c => c.node), ...(phone ? [more] : openWeek ? [week] : []));
+  }
+  arrange();
+  /** Written for the phone's panel; elsewhere the line is hidden by the page. */
+  function drawLine() {
+    if (!line) return;
+    const card = cardFor(mode), answer = card && answers.get(card.id);
+    // Radar's own line already says how much of the county has rain, for the scan on the map.
+    line.hidden = !answer || card.id === "radar";
+    if (!card || !answer || line.hidden) return;
+    const [first, second] = answerLines(answer, card.id);
+    line.replaceChildren(text("strong", first, ""), ...(second ? [text("small", second, answer.extra ? "answer-when" : "")] : []));
+    const at = answer.peakAt ?? answer.at;
+    line.disabled = at === null || answer.state !== "expected";
+    line.onclick = () => open(card.mode, { at: at! });
+  }
   const views = Object.entries(LAYER_VIEWS).flatMap(([id, list]) => list.map(([value, name]) => {
     const node = text("button", name, "") as HTMLButtonElement;
     node.type = "button"; node.onclick = () => { if (mode !== value) open(value, {}); };
@@ -82,6 +122,8 @@ export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, 
     // NWS wind alerts can expect more than the forecast grid shows, so the number never stands alone.
     const extra = id === "wind" ? [storm.wind, measured].filter(Boolean).join(". ") : answer.extra || "";
     c.extra.textContent = extra; c.extra.hidden = !extra;
+    answers.set(id, { ...answer, extra });
+    if (cardFor(mode)?.id === id) drawLine();
     c.node.title = [`${answer.headline}. ${answer.detail}.`, extra && `${extra}.`, answer.place && `Most at ${answer.place} (NWS Hanford grid).`].filter(Boolean).join(" ");
   }
   async function refresh(only?: Set<string>) {
@@ -130,6 +172,8 @@ export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, 
     mode(value: WeatherMode) {
       mode = value;
       const active = cardFor(value);
+      if (phone) arrange();
+      drawLine();
       for (const { card, node } of cards) {
         node.setAttribute("aria-pressed", String(card === active));
         // On a phone the row scrolls: bring the open question fully into view. Only the row moves; scrollIntoView can also
@@ -142,6 +186,8 @@ export function createWeatherAnswers({ moduleAt, host, layerViews, open, close, 
       layerViews.hidden = !active || !LAYER_VIEWS[active.id];
       for (const v of views) { v.node.hidden = v.id !== active?.id; v.node.setAttribute("aria-pressed", String(v.value === value)); }
     },
+    /** An upright phone: fewer layers in the row, the likeliest first. */
+    phone(on: boolean) { if (on !== phone) { phone = on; arrange(); } },
     destroy() { request.abort(); clearTimeout(timer); },
   };
 }

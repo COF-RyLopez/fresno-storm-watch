@@ -8,7 +8,7 @@ const REFRESH = 15 * 60000;
 
 /** The week as one timeline: a number for each day and a bar for each six hours, for the layer on the map. A tap or drag on
  *  the bars moves the map to that time; a tap on the day lists what to look for. Rules for values live in site/lib/day-cards.js. */
-export function createDayCards({ moduleAt, host, note, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, toMap = () => {}, panel = () => {}, loaded = () => {}, schedule = setTimeout }: {
+export function createDayCards({ moduleAt, host, note, view, select, context, show, seek, ready = () => {}, clear, compact = () => false, backLabel = () => "‹ All days", toMap = () => {}, panel = () => {}, loaded = () => {}, schedule = setTimeout }: {
   moduleAt: ModuleLoader; host: HTMLElement; note?: HTMLElement; view: HTMLElement; select(id: string): void;
   context(): { alerts: any[]; alertsChecked: boolean; outlook: any; storm?: { start: number; end: number | null } | null };
   /** Move the map to a time; the first forecast is in, with the time of its heaviest rain within the map's reach. */
@@ -17,7 +17,7 @@ export function createDayCards({ moduleAt, host, note, view, select, context, sh
   /** A new forecast is in. */
   loaded?(): void;
   /** Phones show an open day under the map, and the phone's own Back closes it. */
-  compact?(): boolean; toMap?(): void;
+  compact?(): boolean; backLabel?(): string; toMap?(): void;
   /** A day opened or closed; elsewhere it has the side panel to itself. */
   panel?(open: boolean): void; schedule?: typeof setTimeout;
 }) {
@@ -109,7 +109,7 @@ export function createDayCards({ moduleAt, host, note, view, select, context, sh
     const head = make("header"), title = make("h2", day.title), body = make("div", "", "day-body"), table = make("table", "", "river-glance"), maps = make("div", "", "day-maps");
     const focused = view.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.move : undefined;
     title.id = "day-title"; body.tabIndex = 0; body.setAttribute("role", "group"); body.setAttribute("aria-labelledby", "day-title");
-    const at = days.indexOf(day), all = press("‹ All days", close, "day-back"); all.dataset.move = "all";
+    const at = days.indexOf(day), all = press(backLabel(), close, "day-back"); all.dataset.move = "all";
     const step = (to: number, move: string) => {
       const other = days[to], b = press(!other ? "" : to < at ? `‹ ${other.label}` : `${other.label} ›`, () => open(other!), "day-step");
       b.dataset.move = move;

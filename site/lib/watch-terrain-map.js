@@ -38,6 +38,10 @@ export async function createWatchTerrain({container,onSelect,onError,onNotice=()
   protocol.tiles.clear();throw e;
  }
  map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-left');
+ // Shown on upright phones only, where "where am I" is the usual question. The position stays on the phone.
+ const locate=new ml.GeolocateControl({positionOptions:{enableHighAccuracy:true},trackUserLocation:true,fitBoundsOptions:{maxZoom:12}});
+ locate.on('error',()=>onNotice({text:'Your location is not available. Check that this site may use it.'}));
+ map.addControl(locate,'top-right');
  map.addControl(new ml.ScaleControl({unit:'imperial'}),'bottom-right');
  const empty={type:'FeatureCollection',features:[]};
  map.addSource('watch-basin',{type:'geojson',data:empty});

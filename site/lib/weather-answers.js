@@ -49,7 +49,7 @@ function amountsFor(places,now,least,format,what,hours,storm){
   detail:`Up to ${format(most.total)} by ${shortTime(most.end,now)}`,place:most.name,places:totals.length,
   // The map reaches 72 hours: a later start opens its overview instead.
   at:first.start<now+ANSWER_HOURS*HOUR?Math.max(first.start,now):null,
-  ...(storm&&{extra:`Heaviest ${shortTime(Math.max(most.peak.start,now),now)} – ${clock.format(most.peak.end).replace(':00','')}`})};
+  ...(storm&&{peakAt:Math.max(most.peak.start,now),extra:`Heaviest ${shortTime(Math.max(most.peak.start,now),now)} – ${clock.format(most.peak.end).replace(':00','')}`})};
 }
 
 /** @param {any} snapshot data/comparison-latest.json @param {number} [now] @param {number | null} [stormEnd] */

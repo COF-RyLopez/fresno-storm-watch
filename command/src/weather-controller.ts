@@ -1,3 +1,4 @@
+import { UPRIGHT_PHONE } from "./phone-layout.ts";
 import type { Concern, FeedState } from "./contracts.ts";
 import type { ModuleLoader, Modules, TerrainMap, ForecastPlayback } from "./module-contracts.ts";
 export type WeatherMode = "off" | "rain" | "creeks" | "rivers" | "gust" | "gust-now" | "radar" | "clouds" | "snow-now" | "snow-pack" | "snow-forecast" | "ground";
@@ -537,7 +538,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     try { lines = await source.loadRiverLines(request.signal); }
     catch { if (active()) info.textContent = "River map unavailable · lake and river levels are in Details"; return; }
     if (!active()) return;
-    const fit = () => getMap()?.focus([...(phone.matches ? source.RIVER_VIEW_PHONE : source.RIVER_VIEW)] as [number, number, number, number], true, 20);
+    const fit = () => getMap()?.focus([...(phone.matches && !matchMedia(UPRIGHT_PHONE).matches ? source.RIVER_VIEW_PHONE : source.RIVER_VIEW)] as [number, number, number, number], true, 20);
     $("weather-extra").replaceChildren(button("Fit rivers", () => { fit(); pane("map"); }));
     const entry = (name: string, kind: string) => { const n = el("span", name, "legend-band"), mark = el("i", undefined, "legend-swatch"); mark.dataset.level = kind; n.prepend(mark); return n; };
     const key = (title: string, ...entries: HTMLElement[]) => { const n = el("div", undefined, "creek-key"); n.append(el("strong", title), ...entries); return n; };
@@ -694,7 +695,7 @@ export function createCommandWeather({root,moduleAt,model,createForecastPlayback
     if(indexed){
       const {createForecastTimeline}=await moduleAt('forecast-timeline');
       if(epoch!==weatherEpoch)return undefined;
-      timeline=createForecastTimeline({frames,selectedStart:(frames[requestedIndex] as any)?.start,
+      timeline=createForecastTimeline({frames,selectedStart:(frames[requestedIndex] as any)?.start,first:phone.matches?firstPlayable:0,
         label:weatherMode==='gust'?'Gust forecast timeline':'Rain forecast timeline',emptyLabel:'No matching forecast windows',
         format:(start:number,end:number,frame:any)=>frame.layer===''?'72-hour overview':start===end?localForecastTime.format(start):localForecastTime.formatRange(start,end)});
       picker=timeline.input;
