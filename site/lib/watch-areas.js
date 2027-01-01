@@ -174,7 +174,7 @@ export function areaCard({name,line='',state,pointer=.5,below=false,changed=fals
  const {c,text}=cardFrame({W,B,pointer,edge:CREEK_COLORS[state],strong:true,below,createCanvas});
  text(name,22,39,27,700,'#fff');if(line)text(line,22,69,23,600,state==='flood'?'#ffb3a8':'#ffcf94');
  if(changed){
-  const x=W-33,y=29+(below?26:0);
+  const x=W-33,y=29; // cardFrame already moved the words down for a label that hangs below
   c.fillStyle='#ffb84d';c.beginPath();c.arc(x,y,14,0,2*Math.PI);c.fill();
   c.fillStyle='#14191c';c.beginPath();c.moveTo(x,y-8);c.lineTo(x+8,y+6);c.lineTo(x-8,y+6);c.closePath();c.fill();
  }
