@@ -160,7 +160,7 @@ async function load() {
     const say = el('p', '', 'staff-say');
     say.setAttribute('role', 'status');
     const links = el('p', null, 'staff-pages');
-    links.append(...pages);
+    links.append(...pages, Object.assign(el('a', 'March 2023 storm replay', 'staff-link'), { href: '/staff/replay.html' }));
     box.replaceChildren(top,
       el('p', 'Demo with made-up data. Only Weather Service information is real.', 'staff-sample'),
       links,

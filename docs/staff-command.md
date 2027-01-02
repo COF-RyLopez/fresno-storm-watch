@@ -32,6 +32,7 @@ sample data only**. The public site is unchanged.
 - Nothing staff enter goes to the public site. Cal EOC360 keeps the official activity logs, shelters, damage estimates and after action
   reports, and requests to the state belong in its Resource Request System. Not here yet: photos and attachments, the 205A phone list, demobilization (221),
   claims and injuries, contracts and purchase orders, mutual aid, and time sheets with a signature.
+- **March 2023 storm replay** opens from the Staff button. It uses public records only. See `docs/storm-2023-replay.md`.
 - **Copilot** copies text for staff to paste into County Copilot: a task, rules, the active Weather Service alerts and the person's own notes.
   Copilot has web access turned off, so it cannot open Command. This site has no AI key and sends nothing to any AI. A person checks each draft.
 - `boot.js` runs first on every page. Command requests its own files without cookies, which here would send them to the sign-in page and

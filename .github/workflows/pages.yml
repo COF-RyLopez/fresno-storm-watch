@@ -10,10 +10,13 @@ permissions:
   contents: read
 concurrency:
   group: storm-pages-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a new update waits for the one running, so merges and timers stop restarting each other. Only the newest waits.
+  # A hung update would hold up the rest, so every job below needs a timeout-minutes (GitHub's default is 6 hours).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # longest good run on 2026-12-31: 8.3 minutes
     permissions:
       contents: read
       pages: read
@@ -361,6 +364,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pages: write
       id-token: write
@@ -378,7 +382,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

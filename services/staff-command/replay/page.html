@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>March 2023 storm replay · Storm Watch</title>
+<link rel="icon" href="/assets/frog-logo.png">
+<link rel="stylesheet" href="/vendor/maplibre-6.15.0/maplibre-gl.css?v=a90798a195">
+<link rel="stylesheet" href="/staff/replay.css">
+</head>
+<body>
+<header>
+  <a href="/command/index.html" aria-label="Back to Storm Watch"><img src="/assets/frog-logo.png" width="32" height="32" alt=""></a>
+  <h1>March 2023 storm replay</h1>
+  <p id="banner">Past storm. Not current conditions.</p>
+</header>
+<main>
+  <section id="map" aria-label="Map of Fresno County at the chosen hour"></section>
+  <div id="rain" role="group" aria-label="Rain shown on the map">
+    <button type="button" data-layer="hour" aria-pressed="false">Past hour</button><button type="button" data-layer="day" aria-pressed="true">Past 24 hours</button><button type="button" data-layer="forecast" aria-pressed="false">Forecast</button>
+    <div id="ramp" aria-hidden="true"></div><p id="rain-time"></p>
+    <ul id="key"><li class="report">Storm report</li><li class="closure">Closed road</li><li class="unknown" hidden>Not known yet</li></ul>
+  </div>
+  <aside>
+    <div id="tabs" role="tablist"><button type="button" role="tab" id="tab-now" aria-controls="now" aria-selected="true">At this hour</button><button type="button" role="tab" id="tab-learned" aria-controls="learned" aria-selected="false" tabindex="-1">What it shows</button></div>
+    <div id="now" role="tabpanel" aria-labelledby="tab-now" tabindex="0"><p id="loading" role="status">Opening the 2023 records.</p></div>
+    <div id="learned" role="tabpanel" aria-labelledby="tab-learned" tabindex="0" hidden></div>
+  </aside>
+  <section id="time" aria-label="Time">
+    <button type="button" id="play" aria-pressed="false" disabled>Play</button>
+    <output id="clock" for="hour"></output>
+    <div id="track"><canvas id="bars" aria-hidden="true"></canvas><input type="range" id="hour" min="0" max="1" value="0" step="1" aria-label="Hour" disabled></div>
+    <label id="reveal"><input type="checkbox" id="hindsight"> Show what was not known yet</label>
+  </section>
+</main>
+<script type="module" src="/staff/replay.js"></script>
+</body>
+</html>

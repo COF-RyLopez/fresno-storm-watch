@@ -1,5 +1,5 @@
 name = "storm-watch-staff"
-main = "worker.mjs"
+main = "main.mjs"
 compatibility_date = "2026-11-01"
 workers_dev = true
 # Preview addresses would be extra doors to watch.
@@ -10,3 +10,14 @@ preview_urls = false
 binding = "RECORD"
 database_name = "storm-watch-staff-record"
 database_id = "f1bc5d1e-86e4-459f-8a0f-b493c314a0d9"
+
+# The storm replay's files are sent to the browser as they are, never run here.
+[[rules]]
+type = "Text"
+globs = ["**/replay/*.html", "**/replay/*.css", "**/replay/*.js", "**/replay/*.json"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/replay/*.gz"]
+fallthrough = false

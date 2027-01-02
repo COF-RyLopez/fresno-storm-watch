@@ -42,7 +42,7 @@ async function record(request, ctx, db, origin, role, as) {
   }
 }
 
-export async function handle(request, ctx, fetcher = fetch, env = {}) {
+export async function handle(request, ctx, fetcher = fetch, env = {}, replay = {}) {
   // First, for every address: no Access check means no page, even if Access is switched off by mistake.
   if (!ctx.access) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
   const { pathname, search, searchParams, origin } = new URL(request.url);
@@ -67,6 +67,8 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
       if (!who?.email) return reply('Sign-in required.', 'text/plain; charset=utf-8', 403);
       return reply(JSON.stringify({ email: who.email, ...seeSamples(samples, role) }), 'application/json');
     }
+    // The March 2023 storm replay. The public site never receives it.
+    if (Object.hasOwn(replay, pathname)) return reply(...replay[pathname]);
     return reply('Not found.', 'text/plain; charset=utf-8', 404);
   }
 
@@ -97,5 +99,3 @@ export async function handle(request, ctx, fetcher = fetch, env = {}) {
   return new Response(pathname === COMMAND ? ready.replace('</body>', '<script type="module" src="/staff/panel.js"></script></body>') : ready,
     { status: 200, headers: out });
 }
-
-export default { fetch: (request, env, ctx) => handle(request, ctx, fetch, env) };
