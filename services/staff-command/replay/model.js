@@ -1,5 +1,4 @@
 /** The March 2023 storm, hour by hour, showing only what had been published by then. docs/storm-2023-replay.md */
-import {project} from './public-map.js';
 
 const HOUR=3600000,DAY=24*HOUR;
 export const ms=iso=>Date.parse(iso);
@@ -116,7 +115,7 @@ export function moments(d){
 }
 
 /** Base map lines come from the printed map's file, turned back from sheet points into longitude and latitude. */
-export function baseMap(sheet){
+export function baseMap(sheet,project){
   const back=line=>line.map(p=>project.back(p).map(v=>+v.toFixed(4)));
   const lines=key=>({type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:sheet[key].map(back)}});
   return {county:lines('county'),neighbors:lines('neighbors'),freeways:lines('freeways'),highways:lines('highways'),streets:lines('streets'),rivers:lines('rivers'),

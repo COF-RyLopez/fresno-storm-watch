@@ -25,7 +25,7 @@ import numpy as np
 
 UTC, PT, PST = timezone.utc, ZoneInfo('America/Los_Angeles'), timezone(timedelta(hours=-8))
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'site/data/storm-2023'
+OUT = ROOT / 'services/staff-command/replay'
 START = datetime(2023, 3, 7, tzinfo=PT).astimezone(UTC)
 END = datetime(2023, 3, 16, tzinfo=PT).astimezone(UTC)
 HOURS = int((END - START).total_seconds() // 3600)

@@ -1,6 +1,6 @@
 # March 2023 storm replay
 
-`site/replay-2023.html` steps through March 7 to 15, 2023, one hour at a time, and shows only what had been published by that hour. It is not linked from Command. All of it is public data and the page calls no other site.
+The replay (`services/staff-command/replay/`) steps through March 7 to 15, 2023, one hour at a time, and shows only what had been published by that hour. It opens only on the staff site, after sign-in, at `/staff/replay.html` (Staff button, then March 2023 storm replay). The public site never receives it. All of it is public data, which is why it can be in this public repository; crew records and anything else private cannot.
 
 ## The rule
 
@@ -33,4 +33,4 @@ Every record carries two times: when it was true and when it became known. The c
 
 ## Rebuilding
 
-`scripts/build-storm-2023-replay.py --cache <folder>` (needs `numpy` and `eccodes`) writes `site/data/storm-2023/`. The storm is over, so this is needed only if the page's contents change. The County closure map can change, so check the closure count after a rebuild.
+`scripts/build-storm-2023-replay.py --cache <folder>` (needs `numpy` and `eccodes`) writes the three data files in that folder. The storm is over, so this is needed only if the page's contents change. The County closure map can change, so check the closure count after a rebuild.

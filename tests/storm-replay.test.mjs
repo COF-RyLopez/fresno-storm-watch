@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import {validateReplay,grids,rainAt,countyRain,stateAt,readingAt,findings,moments,baseMap,span,cfs,when,ms} from '../site/lib/storm-replay-model.js';
+import {validateReplay,grids,rainAt,countyRain,stateAt,readingAt,findings,moments,baseMap,span,cfs,when,ms} from '../services/staff-command/replay/model.js';
+import {project} from '../site/lib/public-map.js';
 
-const file=name=>fs.readFileSync(new URL('../site/data/'+name,import.meta.url));
-const d=validateReplay(JSON.parse(file('storm-2023/replay.json')));
-const rain=grids(zlib.gunzipSync(file('storm-2023/rain.bin.gz')),d,'rain'),forecast=grids(zlib.gunzipSync(file('storm-2023/forecast.bin.gz')),d,'forecast');
+const file=name=>fs.readFileSync(new URL('../services/staff-command/replay/'+name,import.meta.url)),print=fs.readFileSync(new URL('../site/data/print-map.json',import.meta.url));
+const d=validateReplay(JSON.parse(file('replay.json')));
+const rain=grids(zlib.gunzipSync(file('rain.bin.gz')),d,'rain'),forecast=grids(zlib.gunzipSync(file('forecast.bin.gz')),d,'forecast');
 const begin=ms(d.start),HOUR=3600000,hours=[...Array(d.hours+1).keys()].map(i=>begin+i*HOUR);
 
 test('no hour shows anything published later',()=>{
@@ -62,13 +63,25 @@ test('a record known before it happened is refused',()=>{
 });
 
 test('the base map turns back into Fresno County',()=>{
-  const base=baseMap(JSON.parse(file('print-map.json'))),all=base.county.geometry.coordinates.flat();
+  const base=baseMap(JSON.parse(print),project),all=base.county.geometry.coordinates.flat();
   assert.ok(Math.abs(Math.min(...all.map(p=>p[0]))+120.92)<.02);assert.ok(Math.abs(Math.max(...all.map(p=>p[1]))-37.58)<.02);
 });
 
 test('wording',()=>{assert.equal(span(113*60000),'113 minutes');assert.equal(span(5*HOUR),'5 hours');assert.equal(cfs(13409),'13,400');});
 
 test('the page asks nothing of any other site and keeps the past labeled',()=>{
-  const html=fs.readFileSync(new URL('../site/replay-2023.html',import.meta.url),'utf8'),js=fs.readFileSync(new URL('../site/replay-2023.js',import.meta.url),'utf8');
+  const html=String(file('page.html')),js=String(file('page.js'));
   assert.match(html,/Past storm\. Not current conditions\./);assert.match(html,/noindex/);assert.doesNotMatch(html+js.replace('http://www.w3.org/2000/svg',''),/https?:\/\//);
+});
+
+test('the replay opens only after sign-in and is not on the public site',async()=>{
+  const {handle}=await import('../services/staff-command/worker.mjs'),replay={'/staff/replay.html':['page','text/html; charset=utf-8']};
+  const ask=(ctx,path='/staff/replay.html')=>handle(new Request('https://staff.example'+path),ctx,()=>assert.fail('must not reach the public site'),{},replay);
+  const inside={access:{getIdentity:async()=>({email:'staff@example.com'})}};
+  assert.equal((await ask({})).status,403);
+  const answer=await ask(inside);assert.equal(await answer.text(),'page');assert.equal(answer.headers.get('cache-control'),'private, no-store');
+  assert.equal((await ask(inside,'/staff/replay-nope.bin')).status,404);
+  assert.deepEqual(fs.readdirSync(new URL('../site/',import.meta.url),{recursive:true}).filter(n=>/replay-2023|storm-2023|storm-replay/.test(n)),[]);
+  const main=fs.readFileSync(new URL('../services/staff-command/main.mjs',import.meta.url),'utf8'),all=String(file('page.html'))+file('page.js');
+  for(const path of all.match(/\/staff\/[\w.-]+/g))assert.ok(main.includes(`'${path}'`),path);
 });

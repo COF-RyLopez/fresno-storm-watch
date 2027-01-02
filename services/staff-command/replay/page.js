@@ -1,4 +1,4 @@
-import {validateReplay,grids,rainAt,countyRain,stateAt,readingAt,findings,moments,baseMap,ms,when,day,clock,cfs,span} from './lib/storm-replay-model.js';
+import {validateReplay,grids,rainAt,countyRain,stateAt,readingAt,findings,moments,baseMap,ms,when,day,clock,cfs,span} from './replay-model.js';
 
 const $=id=>document.getElementById(id),HOUR=3600000;
 const node=(tag,text,className)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(className)e.className=className;return e;};
@@ -14,17 +14,18 @@ async function bytes(url){
   return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error(`${r.status} ${url}`);return r.json();};
-const data=new URL('./data/',import.meta.url);
+// The storm's own files come with the staff site. Everything else here is the public site, passed through.
+import {project} from '/lib/public-map.js';
 
 async function start(){
-  const [replay,sheet,rainBytes,runBytes,ml]=await Promise.all([json(new URL('storm-2023/replay.json',data)),json(new URL('print-map.json',data)),bytes(new URL('storm-2023/rain.bin.gz',data)),bytes(new URL('storm-2023/forecast.bin.gz',data)),import('./vendor/maplibre-6.15.0/maplibre-gl.mjs')]);
+  const [replay,sheet,rainBytes,runBytes,ml]=await Promise.all([json('/staff/replay.json'),json('/data/print-map.json'),bytes('/staff/replay-rain.bin'),bytes('/staff/replay-forecast.bin'),import('/vendor/maplibre-6.15.0/maplibre-gl.mjs')]);
   const d=validateReplay(replay),rain=grids(rainBytes,d,'rain'),forecast=grids(runBytes,d,'forecast'),begin=ms(d.start),found=findings(d),stops=moments(d);
   const mill=d.rivers.find(r=>r.id==='MLPC1'),pineFlat=d.rivers.find(r=>r.id==='PNF-IN');
   const view={hour:0,layer:'day',hindsight:false,playing:null},now=()=>begin+view.hour*HOUR;
   const hourly=d.rain.hours.map((h,i)=>({known:ms(h.known),end:ms(h.end),mean:countyRain(d,rain(i)).mean})),most=Math.max(...hourly.map(h=>h.mean));
 
   // Map: every line is a file on this site, so the replay needs no outside map service.
-  const base=baseMap(sheet),empty={type:'FeatureCollection',features:[]},g=d.grid;
+  const base=baseMap(sheet,project),empty={type:'FeatureCollection',features:[]},g=d.grid;
   const west=g.west-g.step/2,north=g.north+g.step/2,east=west+g.nx*g.step,south=north-g.ny*g.step;
   const picture=document.createElement('canvas');picture.width=g.nx*8;picture.height=g.ny*10;const ink=picture.getContext('2d');
   const mercator=y=>Math.log(Math.tan(Math.PI/4+y*Math.PI/360)),down=y=>(mercator(north)-mercator(y))/(mercator(north)-mercator(south));
