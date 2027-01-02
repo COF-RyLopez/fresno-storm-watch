@@ -71,7 +71,7 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
     if (c.gap) out.push(el("p", c.gap, "focus-gap"));
     if (calling) out.push(...call());
     else if (!forecastOn) {
-      if (change) { const [tag, ...rest] = changeWords(change); out.push(tag); if (c.text) out.push(el("p", c.text)); out.push(...rest); }
+      if (change) { const [tag, ...rest] = changeWords(change); if (tag.textContent!.replace(/^\W+/, "") !== c.headline) out.push(tag); if (c.text) out.push(el("p", c.text)); out.push(...rest); }
       else if (c.text) out.push(el("p", c.text));
       // The old and new numbers already say what a creek's strip would.
       if (c.strip && !change?.table) {
@@ -89,7 +89,7 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
     }
     const row = el("div", undefined, "focus-actions"), add = (name: string, act: () => void, id: string, className?: string) => {
       const b = button(name, act, className); b.dataset.act = id; row.append(b); return b; };
-    if (canCall) add(calling ? "Back to the alert" : "Who to call", () => { calling = !calling; draw(); resized(); }, "call", "focus-main").setAttribute("aria-expanded", String(calling));
+    if (canCall) add(calling ? "Back to the alert" : "Who to call", () => { calling = !calling; draw(); card.scrollTop = 0; resized(); }, "call", "focus-main").setAttribute("aria-expanded", String(calling));
     if (c.forecast) add(forecastOn ? `Hide ${c.forecast[0].toLowerCase()}${c.forecast.slice(1)}` : c.forecast, forecast, "forecast", "focus-main").setAttribute("aria-pressed", String(forecastOn));
     add("Say it", say, "say");
     add("More", more, "more");
@@ -115,9 +115,11 @@ export function createFocusView({ host, back, next, more, say, forecast, call, r
     announce() { card.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }); },
     /** The room the card leaves for the map. */
     room() {
-      const box = host.getBoundingClientRect(), own = card.getBoundingClientRect();
+      // The map, and the top of what covers its foot: on a phone the two buttons sit on the card.
+      const box = (host.parentElement ?? host).getBoundingClientRect(), own = card.getBoundingClientRect(), bar = top.getBoundingClientRect();
+      const edge = bar.top > box.top + box.height * .2 ? Math.min(own.top, bar.top) : own.top;
       if (host.hidden || !own.height) return { top: 60, bottom: 50, left: 50, right: 50 };
-      return own.width > box.width * .7 ? { top: 70, bottom: box.bottom - own.top + 22, left: 26, right: 26 } : { top: 84, bottom: 50, left: own.right - box.left + 36, right: 60 };
+      return own.width > box.width * .7 ? { top: 70, bottom: box.bottom - edge + 22, left: 26, right: 26 } : { top: 84, bottom: 50, left: own.right - box.left + 36, right: 60 };
     },
   };
 }

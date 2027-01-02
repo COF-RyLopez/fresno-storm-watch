@@ -56,7 +56,7 @@ test('a river: the trend in words, and a forecast that starts off the gauge is n
 test('the layer: lakes keep their cards first, a river past its stage joins them, and a tap opens the river record',()=>{
  const high=display({value:9,thresholds:[{level:'action',value:8}]}),layer=riverLayer(lines,sources({gauges:[gauge('SJXC1',high),gauge('KREC1'),gauge('ELSE')]}),now);
  assert.deepEqual(layer.cards.map(c=>[c.properties.key,c.properties.rank]),[['MIL',0],['PNF',0],['SJXC1',0],['KREC1',2]]);
- assert.equal(layer.cards[1].properties.id,'river:kings-lower');assert.equal(layer.cards[2].properties.gauge,'SJXC1');assert.equal(layer.cards[0].properties.gauge,undefined);
+ assert.equal(layer.cards[1].properties.id,'river:kings-lower');assert.equal(layer.cards[2].properties.gauge,'SJXC1');assert.equal(layer.cards[0].properties.gauge,undefined);assert.deepEqual(layer.cards.map(c=>!!c.properties.lake),[true,true,false,false]);
  assert.equal(layer.lines.length,4);
  assert.deepEqual(riverLayer(lines,{reservoirs:null,settings:null},now).cards,[]);
  assert.equal(riverOffset(layer.cards[0].properties.card)[0],0);assert(riverOffset(layer.cards[0].properties.card,true)[0]<0);

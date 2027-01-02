@@ -29,6 +29,7 @@ site/data/prepared-weather/
 site/data/waze-latest.json
 site/data/calls-latest.json
 site/data/unheard-latest.json
+site/data/state-roads-latest.json
 site/data/report-alerts.json
 site/data/city-posts-latest.json
 site/data/basin-rain-latest.json
@@ -43,3 +44,6 @@ site/command/
 
 # three.js county scene products, uploaded to R2 (scripts/upload-county3d.mjs)
 site/data/county3d/
+
+xcuserdata/
+*.xcuserstate

@@ -47,16 +47,17 @@ export function fresnoLogs(xml){
   return logs;
 }
 const plain=html=>html.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+/** Milliseconds since the newest "Last updated" in a QuickMap file, or 0 when no entry has one. @param {string} kml */
+export function quickmapAge(kml,now=Date.now()){
+  const stamps=[...kml.matchAll(/Last updated:\s*<strong>(\d+)\/(\d+)\/(\d{4})<\/strong>\s*(\d+:\d\d)([ap])m/g)].map(m=>Date.parse(chpTime(`${Object.keys(MONTHS)[m[1]-1]} ${m[2]} ${m[3]} ${m[4]}${m[5].toUpperCase()}M`)??'')).filter(Number.isFinite);
+  return stamps.length?now-Math.max(...stamps):0;
+}
 /** QuickMap's copy of the CHP log, in the shape of parseChp(). A call number says which center took it. A copy with no time on it, or one over an
  * hour old, is refused. @param {string} kml @returns {object[]} */
 export function parseChpBackup(kml,now=Date.now()){
   if(!/<name>CHP Incidents<\/name>/.test(String(kml)))throw new Error('CHP copy is not the expected KML');
-  const blocks=kml.split('<Placemark>').slice(1),stamps=blocks.map(b=>{
-    const m=/Last updated:\s*<strong>(\d+)\/(\d+)\/(\d{4})<\/strong>\s*(\d+:\d\d)([ap])m/.exec(b);
-    return m?Date.parse(chpTime(`${Object.keys(MONTHS)[m[1]-1]} ${m[2]} ${m[3]} ${m[4]}${m[5].toUpperCase()}M`)??''):NaN;
-  }).filter(Number.isFinite);
-  if(!stamps.length||now-Math.max(...stamps)>3600_000)throw new Error('CHP copy is old');
-  return blocks.flatMap(b=>{
+  if(!/Last updated:/.test(kml)||quickmapAge(kml,now)>3600_000)throw new Error('CHP copy is old');
+  return kml.split('<Placemark>').slice(1).flatMap(b=>{
     const id=/CHP Incident\s+(\d{6}FR\d+)/.exec(b)?.[1],p=/<coordinates>\s*([-\d.]+),([-\d.]+)/.exec(b),[when='',...details]=[...b.matchAll(/<p class="iw-text">([\s\S]*?)<\/p>/g)].map(m=>m[1]);
     if(!id)return [];
     const [time,...where]=when.split(/<br ?\/?>/);

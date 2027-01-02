@@ -1,5 +1,6 @@
 import {loadForecastClouds,loadForecastCloudHour} from './forecast-cloud-data.js';
 import {createWeatherFrameCache} from './weather-frame-cache.js';
+import {createTimelineRuler} from './timeline-ruler.js';
 import {createWatershedPlayback} from './watershed-playback.js';
 
 const time=new Intl.DateTimeFormat('en-US',{
@@ -19,7 +20,8 @@ export function installForecastClouds({session,info,items,source,visible,describ
  windButton.title='Show HRRR forecast wind direction at 10 meters above ground';
  const hours=document.createElement('input');hours.type='range';hours.min='0';hours.step='1';hours.value='0';
  hours.setAttribute('aria-label','Forecast cloud hour');
- controls.append(play,hours,windButton);
+ const ruler=createTimelineRuler();
+ controls.append(play,hours,windButton,ruler.element);
  const cache=createWeatherFrameCache(4);
  let active=false,catalog,displayed,volume,request,refreshTimer,loading=false,gpuFailed=false;
  let windWanted=true,windFailed=false;
@@ -32,6 +34,7 @@ export function installForecastClouds({session,info,items,source,visible,describ
 
  function sync(){
   play.textContent=player.playing?'Pause':'Play';play.iconStart=player.playing?'pause':'play';
+  ruler.set((catalog?.frames??[]).map(f=>f.valid));
   play.disabled=!displayed||(!player.playing&&loading);hours.disabled=!catalog||gpuFailed;
   hours.max=String(Math.max(0,(catalog?.frames.length??1)-1));
   if(!loading)hours.value=String(displayed?displayed.lead-1:0);

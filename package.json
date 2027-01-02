@@ -29,6 +29,7 @@
     "collect:waze": "node --use-system-ca scripts/collect-waze.mjs",
     "collect:calls": "node --use-system-ca scripts/collect-calls.mjs",
     "collect:unheard": "node --use-system-ca scripts/collect-unheard.mjs",
+    "collect:state-roads": "node --use-system-ca scripts/collect-state-roads.mjs",
     "collect:city-posts": "node --use-system-ca scripts/collect-city-posts.mjs",
     "collect:basin-rain": "node --use-system-ca scripts/collect-basin-rain.mjs",
     "collect:creek-ranges": "node --use-system-ca scripts/collect-creek-ranges.mjs",
@@ -45,6 +46,7 @@
   },
   "devDependencies": {
     "@mapbox/vector-tile": "2.0.4",
+    "@pdf-lib/fontkit": "1.1.1",
     "@terraformer/arcgis": "2.2.2",
     "geographiclib-geodesic": "2.2.0",
     "geojson-vt": "4.0.2",

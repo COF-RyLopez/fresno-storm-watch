@@ -303,6 +303,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: npm run collect:unheard -- --published
+      - name: Collect Caltrans storm closures and chain controls
+        id: state-roads
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: npm run collect:state-roads -- --published
       - name: Pick the reports that the email alert sends
         id: report-alerts
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

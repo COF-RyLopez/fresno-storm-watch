@@ -84,6 +84,7 @@ export interface Modules {
   "creek-map": typeof import("../../site/lib/creek-map.js");
   "report-icon": typeof import("../../site/lib/report-icon.js");
   "watch-areas": typeof import("../../site/lib/watch-areas.js");
+  "public-map": typeof import("../../site/lib/public-map.js");
   "report-picture": typeof import("../../site/lib/report-picture.js");
   "agency-report": typeof import("../../site/lib/agency-report.js");
   "burn-scar-watch": typeof import("../../site/lib/burn-scar-watch.js");

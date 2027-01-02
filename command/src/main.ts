@@ -12,6 +12,7 @@ import { createAgencyReports, type ReportAgency, type Seeing } from "./agency-re
 import { createDayCards } from "./day-cards";
 import { createCommandInspector } from "./inspector";
 import { createCommandLayout } from "./layout";
+import { createPhoneLayout } from "./phone-layout";
 import { releaseTrendSection } from "./release-trend";
 import { createCameraPanel } from "./camera-panel.ts";
 import { createCityPanel, type CityRow } from "./city-panel";
@@ -19,7 +20,9 @@ import { startClock } from "./clock";
 import { createCommandStatus } from "./status";
 import { alertSwatch, changeWords, createFocusView } from "./focus-view";
 import { createSayIt } from "./say-it";
+import { createPublicMap } from "./public-map";
 import { createReportView } from "./report-view";
+import { createStateRoadView } from "./state-road-view";
 import { litCircle, litShape } from "./spotlight-shape";
 import { createCommandFocus, bindFocusInput } from "./focus";
 import { chooseGround, chooseRenderer, fallbackNote, groundSwitchHref, groundSwitchLabel, switchHref, switchLabel, MODULE, type RendererId, type RendererReason } from "./renderer";
@@ -168,6 +171,8 @@ let focusId: string | null = null, focusName = "", focusDetails = false;
 /** Its forecast was asked for from its card, and is on the map now. `weatherBefore` is what the county map showed until then. */
 let focusWeather = false, forecastOn = false, weatherBefore: { mode: WeatherMode; at: number | null } | null = null;
 let weatherAt: number | null = null, openingAt: number | null = null, weatherOpened = false;
+/** Set just below, once the weather row it arranges exists. */
+let phone: ReturnType<typeof createPhoneLayout> | undefined;
 const layout = createCommandLayout({resize:()=>{placeFocus();requestAnimationFrame(()=>map?.resize());},onPane:value=>pane(value)});
 const status = createCommandStatus({resize:()=>requestAnimationFrame(()=>map?.resize())});
 $("attention-toggle").onclick=()=>layout.toggleAttention();
@@ -190,7 +195,7 @@ let weatherAsked = false;
 let touched = false;
 const openWeather = (mode: WeatherMode, options: { at?: number; autoplay?: boolean } = {}) => { touched = weatherOpened = true; void weather.select(mode, options); };
 const weekAhead = createWeekAhead({ moduleAt, county, host: document.body });
-const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); }, say: () => sayCounty() });
+const stormBrief = createStormBrief({ moduleAt, county, host: document.body, changed: () => { if (feeds) renderCoverage(); }, say: () => sayCounty(), print: () => printMap() });
 const dayCards = createDayCards({
   moduleAt, host: $("day-cards"), note: $("day-more"), view: $("day-view"), select: id => select(id),
   context: () => ({ alerts: feeds?.concerns.filter(c => c.kind === "alert") ?? [], alertsChecked: !!feeds?.checked["NWS alerts"] && !feeds.errors["NWS alerts"], outlook: stormBrief.outlook, storm: stormTools.stormAhead(feeds?.concerns ?? []) }),
@@ -200,7 +205,7 @@ const dayCards = createDayCards({
   clear: () => openWeather("off"),
   // The storm is the first thing on the map: the heaviest six hours it can show, held still.
   ready: at => { openingAt = at; if (at !== null && !touched && !current() && state.value.view === "watch") openWeather("rain", { at }); },
-  compact: () => matchMedia(COMPACT_VIEW_QUERY).matches,
+  compact: () => matchMedia(COMPACT_VIEW_QUERY).matches, backLabel: () => phone?.on ? "‹ Map" : "‹ All days",
   toMap: () => { if (state.value.mobile !== "map") pane("map"); },
   panel: open => { if (!open || !matchMedia(COMPACT_VIEW_QUERY).matches) inspector.day(open); },
 });
@@ -215,7 +220,7 @@ function placeDayView() {
 }
 placeDayView();
 const weatherAnswers = createWeatherAnswers({
-  moduleAt, county, host: $("weather-answers"), layerViews: $("layer-views"),
+  moduleAt, county, host: $("weather-answers"), layerViews: $("layer-views"), line: $<HTMLButtonElement>("phone-answer"),
   open: (mode, options) => {
     // On a phone the answer is on the map, so go there; the layer starts once the map is visible.
     if (matchMedia(COMPACT_VIEW_QUERY).matches && state.value.mobile !== "map") pane("map");
@@ -223,6 +228,14 @@ const weatherAnswers = createWeatherAnswers({
   },
   close: () => openWeather("off"), openWeek: () => weekAhead.open(),
 });
+phone = createPhoneLayout({
+  changed: on => { weatherAnswers.phone(on); layout.refresh(); },
+  resized: () => keepHome(),
+  find: openAttention,
+  week: () => weekAhead.open(), key: () => inspector.show("key"), wide: () => setWide(true), fit: () => fitMap(),
+});
+phone.place();
+$("attention-map").onclick = () => pane("map");
 $("weather-close").onclick = () => { if (focusWeather) hideForecast(); else openWeather("off"); };
 const creekRecords = () => ({ concerns: feeds?.reference ?? [], gauges: feeds?.features.filter((f: any) => f.properties?.gaugeDisplay) ?? [] });
 /** The Creeks button's answer follows the river records, whether or not its layer is open. */
@@ -341,6 +354,9 @@ function reportSeeing(area: WatchArea, now: number) {
 }
 const sayDialog = createSayIt({ moduleAt, host: document.body, notify });
 const alertsUnread = () => !feeds.checked["NWS alerts"] || !!feeds.errors["NWS alerts"];
+/** The map the EOC prints for the press, from the alerts as they are now. */
+const publicMap = createPublicMap({ moduleAt, host: document.body, root, notify, live: () => ({ concerns: feeds.concerns, alertsMissing: alertsUnread() }) });
+const printMap = () => void publicMap.open();
 /** The open alert or area, in words for someone who cannot see the map. */
 function sayPlace() {
   const c = current(), area = c && areaFor(c);
@@ -349,6 +365,7 @@ function sayPlace() {
 }
 const reportView = createReportView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => { renderList(); renderEvidence(); updateMap(); },
   ask: c => void sayDialog.open({ name: c.name, contacts: areaContacts, area: null, form: "phone", alertsMissing: false, facts: () => c.report!.say, ask: () => c.report!.sayAsk }) });
+const stateRoadView = createStateRoadView({ moduleAt, feeds: () => feeds, select: id => select(id), changed: () => renderList() });
 /** The whole county, from the same lines the headline shows. */
 let countyLines = { peak: "", flood: "", until: "" };
 async function sayCounty() {
@@ -429,6 +446,8 @@ function syncFocus() {
 function placeFocus() {
   const details = focusId !== null && !$("evidence").hidden, shown = focusId !== null && !details && !$("map-panel").hidden;
   $("focus-view").hidden = !shown;
+  // On an upright phone the bar floats over the map, and sits above everything else.
+  document.body.classList.toggle("phone-map", !!phone?.on && !$("map-panel").hidden && state.value.view === "watch");
   document.body.classList.toggle("one-alert", shown);
   document.body.classList.toggle("alert-open", focusId !== null);
   document.body.classList.toggle("alert-weather", focusId !== null && forecastOn);
@@ -593,6 +612,7 @@ function renderRendererToggle() {
   toggle.addEventListener("click", (event) => { event.preventDefault(); location.assign(toggle.href); });
   const ground = $<HTMLAnchorElement>("ground-toggle");
   ground.addEventListener("click", (event) => { event.preventDefault(); location.assign(ground.href); });
+  $("print-map").addEventListener("click", (event) => { event.preventDefault(); printMap(); });
   document.querySelectorAll<HTMLAnchorElement>(".views-panel a").forEach((a) => a.addEventListener("click", () => $<HTMLDetailsElement>("views-menu").open = false));
 }
 privateView = privateUI.mountCommandPrivate({
@@ -782,7 +802,10 @@ document
 document
   .querySelectorAll<HTMLButtonElement>("[data-place]")
   .forEach((b) => (b.onclick = () => select(b.dataset.place!)));
+/** What the reader tapped, where its record goes by another name. */
+let openedAs: { id: string; name: string } | null = null;
 function select(id: string) {
+  if (openedAs?.id !== id) openedAs = null;
   touched = true;
   const alone = areas.some(a => a.id === id) || feeds.concerns.some(c => c.id === id && c.kind === "alert");
   if (alone) inspector.hide();
@@ -966,6 +989,7 @@ function renderList() {
     target.append(b);
   }
   if (shown.length) rows = rows.filter(c => !shown.some(a => a.id === c.id));
+  if (!q && (filter === "all" || filter === "road")) target.append(...stateRoadView.section(state.value.selected));
   const reported = !q && (filter === "all" || filter === "waze") ? reportView.section(state.value.selected) : [];
   target.append(...reported);
   if (reported.length) { const covered = reportView.covered(); rows = rows.filter(c => !covered.has(c.id)); }
@@ -1273,6 +1297,11 @@ function ownersFold(who: WhoToCall, open: boolean) {
   fold.append(el("p", who.lead), el("p", "From published sources, not an official County call list.", "quality"), ...who.sources.map(s => link(s.label, s.url)));
   return fold;
 }
+// A section opened near the foot of a panel would otherwise open where nobody sees it.
+for (const id of ["evidence", "attention"]) $(id).addEventListener("click", event => {
+  const fold = (event.target as Element).closest("summary")?.parentElement as HTMLDetailsElement | null;
+  if (fold && !fold.open) requestAnimationFrame(() => requestAnimationFrame(() => fold.scrollIntoView({ block: "nearest" })));
+});
 let evidenceId = "";
 const cameraPanel = createCameraPanel({ tools: referenceTools, select });
 const cityPanel = createCityPanel({ tools: cityTools, moduleAt, feeds: () => feeds, watching: () => ({ areas, contacts: areaContacts }), backdrop: async signal => {
@@ -1300,7 +1329,7 @@ function renderEvidence() {
   const change = openedChange?.id === c.id && !area ? openedChange.change : null;
   // An area past its limit opens with why, then who to bring in, whatever else is known about it.
   const city = cityPanel.glance(c), reached = cityPanel.affected(c);
-  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null));
+  const alert = alertList.alertGlance(c), glance = alert ?? (c.kind === "camera" ? { title: c.name, headline: null, rows: [] } : null) ?? (area ? { title: area.name, headline: area.headline, rows: area.rows ?? known?.rows ?? [] } : known ?? city ?? (c.report ? { title: c.name, headline: c.report.headline, rows: c.report.rows } : null) ?? (c.stateRoad ? { title: c.name, headline: c.stateRoad.headline, rows: c.stateRoad.rows } : null));
   const who = areaTools?.whoToCall(areaContacts, c.id) ?? null;
   const inside = c.kind === "alert"
     ? areas.filter(a => areaTools!.alertsFor([c], [{ name: a.name, at: a.point, shape: areaTools!.areaShape(a, areaShapes) }])[0]?.reaches.length) : [];
@@ -1308,6 +1337,7 @@ function renderEvidence() {
   const cameras = c.cameras ?? camerasFor(area, c), pictures = cameraPanel.section(c.id, cameras, c.kind !== "camera");
   const signature = JSON.stringify([
     c.id,
+    openedAs?.name,
     cameras,
     c.revision,
     c.change,
@@ -1341,7 +1371,7 @@ function renderEvidence() {
   ]);
   if (lastEvidence === signature) return;
   lastEvidence = signature;
-  inspector.name(glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
+  inspector.name((openedAs?.id === c.id ? openedAs.name : null) ?? glance?.title ?? c.name, c.kind === "alert" ? alertSwatch(alertList.nwsAlertColor(c.name)) : null);
   const out = $("evidence-content");
   // A new reading redraws the panel: keep the sections open that the reader opened.
   const opened = new Set(evidenceId === c.id ? [...out.querySelectorAll<HTMLDetailsElement>("details.river-fold[open]")].map(d => d.dataset.fold) : []);
@@ -1374,7 +1404,7 @@ function renderEvidence() {
       ...(glance.rows.length ? [tableOf(glance.rows as CityRow[])] : []),
       ...(people?.rows.length ? [el("h3", people.label), tableOf(people.rows)] : []), ...(people?.gaps ? [el("p", people.gaps, "quality")] : []),
       // An official alert says so in its title; anything else about its standing stays in view.
-      ...(city || c.report || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
+      ...(city || c.report || c.stateRoad || alert && c.quality.startsWith("Official NWS ") ? [] : [el("p", area?.quality ?? (alert ? c.quality : `${c.change} · ${c.quality}`), "quality")]));
     for (const { title, lines, links = [] } of area?.folds ?? []) put(title, ...lines.map(line => el("p", line)), ...links.map(l => link(l.label, l.url)));
   } else out.replaceChildren(
     ...(c.utilityUpdate ? [el("p", `${c.utilityUpdate.publisher}: ${c.utilityUpdate.text}`, "utility-update")] : []),
@@ -1604,6 +1634,7 @@ function renderCoverage() {
     ? `Coverage · ${Object.keys(feeds.errors).length} checks need review`
     : "Coverage & sources";
   renderNwsBadge();
+  publicMap.check();
   const warnings = feeds.concerns.filter((c) => c.kind === "alert"),
     due = privateTasks().filter(
       (c) => c.quality === "Overdue" || c.quality === "Conflicting versions" || c.id.startsWith("private-pio:"),
@@ -1623,7 +1654,7 @@ function renderCoverage() {
   if (storm || floodAhead) {
     const risk = scarTools?.officialRisk(feeds.burnRain?.briefing) ?? null, amounts = alertList.amountsLine(warnings);
     const actions = el("div", undefined, "important-actions");
-    actions.append(button("Key messages", () => stormBrief.open()), button("Say it", sayCounty, "say-county"));
+    actions.append(button("Key messages", () => stormBrief.open()), button("Say it", sayCounty, "say-county"), button("Print map", printMap, "say-county"));
     const flood = stormTools.floodPeak(outlook), words = el("strong", storm ? storm.title : "Flash flood risk ahead");
     // Without an alert, the days the flash flood outlook marks are the storm.
     const days = outlook?.days ?? [], span = storm ?? { start: Math.min(...days.map(d => d.start)), end: Math.max(...days.map(d => d.end)) };
@@ -1671,6 +1702,7 @@ function renderCoverage() {
     () => select(changedEstimates[0].id),
   ));
   if (changes.length) important.append(changeBar());
+  phone?.news(changes.length > 0);
 }
 function renderIncident() {
   const s = privateController.state;
@@ -1717,7 +1749,7 @@ function updateMap() {
       }),
     ];
   }
-  features = [...reportView.features(c?.id ?? null), ...features];
+  features = [...stateRoadView.features(), ...reportView.features(c?.id ?? null), ...features];
   const featureKey = (f: any) => JSON.stringify([f.id, f.properties?.id, f.geometry]);
   features = [...new Map(features.map((f) => [featureKey(f), f])).values()];
   // Mark the selected place so a renderer can emphasise it (MapLibre ignores the property).
@@ -1822,6 +1854,8 @@ async function ensureMap() {
         onInspect: value=>inspector.reading(value),
         onSelect: (p) => {
           if (!p.id) return;
+          // A lake opens the record of the river below it, so its panel keeps the lake's name: what was tapped is what opens.
+          openedAs = p.lake && typeof p.name === "string" ? { id: p.id, name: p.name } : null;
           if (p.kind === "power-line" && powerNetwork) {
             const network = powerNetwork;
             void referenceTools.then(tools => {
@@ -1864,6 +1898,12 @@ async function ensureMap() {
         renderRendererToggle();
         map = await (await moduleAt(MODULE.maplibre)).createWatchTerrain(options);
       }
+      // On an upright phone the map runs under the bar and the panel, so what is framed goes in the clear part between them.
+      if (rendererChoice.id !== "three") {
+        const whole = map, frame = whole.focus;
+        whole.focus = (bounds, animate, padding, how) => phone?.on && typeof padding !== "object"
+          ? frame(bounds, animate, phone.room(padding), { flat: true }) : frame(bounds, animate, padding, how);
+      }
       clearTimeout(mapRetry);
       $("map-failure").hidden = true;
       showTilt();
@@ -1896,20 +1936,13 @@ async function ensureMap() {
   })();
   return mapLoading;
 }
-$("map-fit").onclick = () => {
+function fitMap() {
   if (current()) {
     focus.request(current()?.id);
     updateMap();
   } else goHome();
-};
-/** On a phone the headline has its own band above the map, where no map label can run into it. */
-const headlineBand = matchMedia("(max-width:700px) and (min-height:521px)");
-function placeHeadline() {
-  const important = $("important"), home = headlineBand.matches ? $("map-panel") : $("map-panel").querySelector(".map-words")!;
-  if (important.parentElement !== home) home.prepend(important);
 }
-placeHeadline();
-headlineBand.addEventListener("change", placeHeadline);
+$("map-fit").onclick = fitMap;
 /** The whole county, whatever the screen. The 3D scene keeps its own working view. */
 const HOME: Bounds = [-120.92, 35.9, -118.36, 37.59];
 function goHome() {
@@ -2139,6 +2172,16 @@ function renderNwsBadge() {
   badge.dataset.tone = b.tone;
   badge.setAttribute("aria-label", b.label);
   badge.title = b.label;
+  // An upright phone names the worst alert in its own button, which opens it; the count beside it opens the list.
+  const alerts = feeds.concerns.filter(c => c.kind === "alert"), worst = b.tone === "gap" ? undefined : alerts.find(c => c.name === b.worst), top = $("top-alert");
+  top.hidden = !worst;
+  if (worst) {
+    const when = alertList.alertWhen(worst).replace(/^Now until/, "until");
+    top.replaceChildren(el("b", worst.name), el("small", when));
+    top.setAttribute("aria-label", `${worst.name}, ${when}. Open it on the map`);
+    top.dataset.tone = b.tone;
+    top.onclick = () => select(worst.id);
+  }
   badge.onclick = () => {
     openAttention();
     if (b.tone === "gap") notify("NWS alerts could not be checked. See Coverage.");

@@ -34,6 +34,7 @@ import { contextRecords } from "./command-context.js";
 import { GAPS as CITY_GAPS, POSTS_FILE as CITY_POSTS_FILE, cityConcerns, cityOutlook, validateCityPosts } from "./city-model.js";
 import { forecastOverdue, loadBurnScars, scarRecords } from "./burn-scar-watch.js";
 import { REGISTRY_FILE as AGENCY_REGISTRY, LOCAL_KEY as AGENCY_LOCAL_KEY, validateRegistry as validateAgencyRegistry, localConnections, mergedAgencies, tokenAllowed, agencyQuery, normalizeAgency, agencyConcerns } from "./agency-calls-model.js";
+import { STATE_ROADS_FILE, stateRoadConcerns, stateRoadsOld, validateStateRoads } from "./state-roads-model.js";
 import { UNHEARD_FILE, unheardConcerns, unheardOld, validateUnheard } from "./unheard-model.js";
 import { CAMERA_FEED, cameraConcerns, loadRidgeCameras, sandbagConcerns, loadDwrFloodFight, dwrConcerns, waterwayConcerns, planningQuestionConcerns, fleetConcerns, FLEET_FILE, wazeConcerns, WAZE_FILE, callConcerns, CALLS_FILE, creekSensorConcerns, SENSORS_FILE } from "./command-reference.js";
 import { describePlace } from "./place-description.js";
@@ -529,6 +530,7 @@ export function createCommandFeeds({
     callsSnapshot = null,
     cityPosts = null,
     unheard = null,
+    stateRoads = null,
     sensorSnapshot = null,
     rangeSnapshot = null,
     basinSnapshot = null,
@@ -577,7 +579,7 @@ export function createCommandFeeds({
     const features = [...assessment.features, ...(sources.sensors?.[0]?.features || [])];
     const cities = cityOutlook({ alerts: sources.alerts || [], features: assessment.features, gaps: [
       ...(!sources.alerts || errors["NWS alerts"] ? [CITY_GAPS.alerts] : []), ...(!bundle || checkError ? [CITY_GAPS.creeks] : [])], outlines: mapContext?.cities }, now);
-    const all = [...assessment.rows, ...Object.values(sources).flat(), ...unheardConcerns(unheard, now), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
+    const all = [...assessment.rows, ...Object.values(sources).flat(), ...unheardConcerns(unheard, now), ...stateRoadConcerns(stateRoads, now), ...scarRecords(burnRain?.reference, mapContext), ...cityConcerns(cities, mapContext?.cities)];
     onChange({
       concerns: orderedConcerns(all.filter((c) => c.review)),
       reference: all,
@@ -586,6 +588,7 @@ export function createCommandFeeds({
       cities,
       cityPosts,
       reportsOld: unheardOld(unheard, now),
+      stateRoadsOld: stateRoadsOld(stateRoads, now),
       errors: { ...errors },
       checked: { ...checked },
       loading: busy,
@@ -719,6 +722,13 @@ export function createCommandFeeds({
         if (r.status !== 404 && !r.ok) throw Error(`Reports comparison HTTP ${r.status}`);
         const next = r.status === 404 ? null : validateUnheard(await r.json());
         if (alive) unheard = next;
+      }),
+      job("Caltrans storm closures and chain controls", async () => {
+        // 404: not collected yet. A failed check keeps the last copy, whose own check times age out.
+        const r = await fetchImpl(new URL("data/" + STATE_ROADS_FILE, baseUrl), { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000) });
+        if (r.status !== 404 && !r.ok) throw Error(`State roads HTTP ${r.status}`);
+        const next = r.status === 404 ? null : validateStateRoads(await r.json());
+        if (alive) stateRoads = next;
       }),
       job("City website posts", async () => {
         // 404: the collector has not published yet. A failed check keeps the last copy, which carries its own check times.

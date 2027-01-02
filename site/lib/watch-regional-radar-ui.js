@@ -1,6 +1,7 @@
 import {loadMosaicCatalog,loadMosaicImage,MOSAIC_URL} from './regional-radar-data.js';
 import {regionalForecastBounds} from './watch-watershed-data.js';
 import {createForecastPlayback} from './command-weather-player.js';
+import {createTimelineRuler} from './timeline-ruler.js';
 import {installWatchClouds} from './watch-cloud-ui.js';
 import {loadRadarVolumeTimeline,loadRadarVolumeFrame} from './radar-volume-data.js';
 const stamp=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
@@ -22,6 +23,7 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
  const previous=step('Previous radar scan','chevron-left',-1),next=step('Next radar scan','chevron-right',1);
  slider.type='range';slider.min='0';slider.step='1';slider.setAttribute('aria-label','NWS radar observation');
  controls.append(...(stepControls?[play,previous,slider,next,latest]:[play,slider,latest]));
+ const ruler=createTimelineRuler();controls.append(ruler.element);
  play.disabled=true;slider.disabled=true;
  // 3D renderers (session.volumetric) draw GOES cloud tops as a surface at their altitude; MapLibre Command keeps 2D infrared.
  const clouds=cloudFactory(session,{allowSurface:session.volumetric===true,startOn:startClouds});
@@ -86,7 +88,7 @@ export function installRegionalRadar({session,info,items,renderColors,visible,so
   request?.abort();const current=request=new AbortController();
   try{
    const catalog=await loadCatalog(current.signal);if(current.signal.aborted||request!==current||!active||suspended)return;
-   frames=catalog.frames;gaps=catalog.gaps;ramp=catalog.ramp||[];legend=catalog.legend;
+   frames=catalog.frames;ruler.set(frames.map(f=>f.time));gaps=catalog.gaps;ramp=catalog.ramp||[];legend=catalog.legend;
    renderColors('Radar echo strength · dBZ',catalog.legend.map(b=>({...b,label:WORDS[b.value]?`${b.value} ${WORDS[b.value]}`:b.value})));
    const animate=autoplay&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
    await mount(animate?0:frames.length-1,animate);

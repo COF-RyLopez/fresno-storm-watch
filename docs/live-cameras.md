@@ -8,7 +8,9 @@ Ryan (2026-12-30) asked for live camera feeds from ALERTCalifornia and Caltrans 
 - **Any other creek or river with a camera**: folded as "Cameras nearby". Nothing loads until it is opened.
 - **Explore, Live cameras** (it was "River-area cameras"): every camera as a dot on the map. Blue works, grey does not. A tap opens its picture.
 
-A picture loads only while it is on screen, then about once a minute. A tap enlarges it. Caltrans cameras also have live video.
+A picture loads only while it is on screen, then about once a minute. 
+
+**A tap acts on the picture itself** (Ryan, 2027-01-01: "I'd just expect it to play when I click on the thumbnail"). A Caltrans picture carries a play mark, and a tap plays its live video in the picture's own place, over the still until the first frame. Any other picture grows where it is. One is large at a time, so one video plays at a time. Stop video, or a video that fails, goes back to the picture, with the reason under it. Do not add a second player or a separate play button.
 Working cameras come first; an offline ridge camera drops to the end.
 
 ## The two sources

@@ -1,5 +1,29 @@
 # Command weather controls and Details
 
+## Upright phones (2026-12-31)
+
+Ryan sent a recording of a weather app's map and wondered if it is the experience users expect. Ryan said of a mockup in that style: "It feels right to me." This section wins over older phone rules on this page. It applies to an upright phone only (`UPRIGHT_PHONE` in `command/src/phone-layout.ts`). Computers, tablets and a phone on its side keep their layout.
+
+- **The map fills the screen.** One bar floats over its top and one panel over its foot. Whatever is framed goes in the clear part between them (`room()`), including the whole county, creeks, rivers and the wide view.
+- **The worst alert is always in the bar,** with its end time, on every screen. A tap opens it. The count beside it opens the list. With no alert, or when NWS could not be checked, the count says so across the whole bar.
+- **The panel holds one layer:** its answer in two lines, Play, and a slider. Rain, Snow, Wind, Radar and Creeks come first, and More shows the rest. A tap on the answer goes to the time it names. A second tap on a layer closes it.
+- **The slider's track** (`site/lib/timeline-ruler.js`) marks what is past, a line at Now, and the days. It sits on the published times, so uneven gaps stay true. The rain overview is left out because it has no time of its own. Each layer says Forecast or Measured.
+- **The legend** waits on the left edge.
+- **Everything else is in the menu:** the storm headline, the week, search, the map key, the wide view, Views, Account and the clock. These are the page's own parts, moved by `phone-layout.ts` and put back when the window changes. A dot on the menu means a forecast changed.
+- **No dead ends:** the list has "‹ Map", an open day has "‹ Map" and the phone's own Back, and an alert has Whole county on top of its card.
+- **The location button** asks the phone for its position and draws it on the map. The position is not sent anywhere.
+
+## What you tap is what opens (2027-01-01)
+
+Ryan, on a camera picture that needed a second tap on a link and then played further down: "These are the details that we need to try to prevent across our app." For every new control:
+
+- **The obvious thing is the button.** A picture, card or row does its main job on the first tap, with no second link below it for the same job.
+- **The result shows where the tap was,** in view. A section opened near the foot of a panel scrolls up to show what it opened. Who to call starts at its top.
+- **It keeps the name that was tapped.** The Millerton Lake card opens the San Joaquin record, and the panel says Millerton Lake.
+- **Nothing moves under the finger.** Pictures keep their room while they load.
+- **Chrome gives way to content.** On an upright phone the panel's tabs and Return to map share one row.
+- **Said once.** A card's change tag is left out when it repeats the headline.
+
 ## Calm dark opening (2026-12-28)
 
 Ryan: Command "is still really text heavy and it feels visually overwhelming", then, of two mockups, "I like that calmed down redesign in the dark mode. We can add some of the other elements slowly or as closed panels that we can open as we build this out". Where a later section disagrees with this one, this one is current.
@@ -19,7 +43,7 @@ Ryan asked whether EOCs run a military-time clock, then said yes to one in the h
 
 - **24-hour Fresno time with seconds, the zone and the date**, whatever time zone the device is set to. PST and PDT change by themselves. It reads the device's own clock, so a device set wrong shows the wrong time.
 - **No Zulu**, to keep the header calm. Forecast and alert times still use AM and PM; changing those is a separate choice.
-- **On an upright phone** it is a thin line under the header buttons, because that row is full. It hides with the header while one alert is open.
+- **On an upright phone** it is at the foot of the menu.
 
 ## One side panel at a time (2026-12-30)
 
